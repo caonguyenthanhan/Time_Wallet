@@ -62,6 +62,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.CustomizationSettings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -89,6 +91,8 @@ import com.timewallet.mvp.domain.usecase.TaskHabitEngine
 import com.timewallet.mvp.domain.usecase.TaskSmartFilter
 import com.timewallet.mvp.domain.usecase.TodoRiskAlert
 import com.timewallet.mvp.domain.usecase.TodoRiskKind
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletBg
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletDangerBg
@@ -109,18 +113,19 @@ import com.timewallet.mvp.ui.theme.WalletUntrackedBar
 import com.timewallet.mvp.ui.theme.WalletWarningBg
 import com.timewallet.mvp.ui.theme.WalletWarningBorder
 import com.timewallet.mvp.ui.theme.WalletWarningText
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private enum class TasksHubSection(val label: String) {
-    TASKS("Công việc"),
-    HABITS("Thói quen"),
-    GOALS("Mục tiêu"),
-    KANBAN("Kanban"),
-    EISENHOWER("Ma trận")
+private enum class TasksHubSection(val labelVi: String, val labelEn: String) {
+    TASKS("Công việc", "Tasks"),
+    HABITS("Thói quen", "Habits"),
+    GOALS("Mục tiêu", "Goals"),
+    KANBAN("Kanban", "Board"),
+    EISENHOWER("Ma trận", "Matrix");
+
+    fun localizedLabel(locale: AppLocale): String = locale.tr(labelVi, labelEn)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -167,6 +172,7 @@ fun TasksHabitsScreen(
     onDismissTodoProposal: (String) -> Unit = {},
     onDismissTodoApprovalReceipt: () -> Unit = {}
 ) {
+    val appLocale = LocalAppLocale.current
     val visibleSections = remember(customization.enableHabits, customization.enableKanban, customization.enableEisenhower) {
         buildList {
             add(TasksHubSection.TASKS)
@@ -205,8 +211,9 @@ fun TasksHabitsScreen(
             ) {
                 visibleSections.forEach { sec ->
                     val isSel = activeSection == sec
+                    val secLabel = sec.localizedLabel(appLocale)
                     WalletPill(
-                        onClickLabel = sec.label,
+                        onClickLabel = secLabel,
                         containerColor = if (isSel) WalletMintDark else WalletCardBg,
                         borderColor = if (isSel) WalletMintDark else WalletStroke,
                         selected = isSel,
@@ -215,7 +222,7 @@ fun TasksHabitsScreen(
                         onClick = { selectedSection = sec }
                     ) {
                         Text(
-                            text = sec.label,
+                            text = secLabel,
                             fontSize = if (narrowScreen) 10.5.sp else 11.5.sp,
                             fontWeight = if (isSel) FontWeight.Bold else FontWeight.SemiBold,
                             color = if (isSel) Color.White else WalletMuted,
@@ -226,7 +233,7 @@ fun TasksHabitsScreen(
                 }
             }
             WalletPill(
-                onClickLabel = "Thêm mới",
+                onClickLabel = tr("Thêm mới", "Add new"),
                 containerColor = WalletMintDark,
                 contentPadding = PaddingValues(horizontal = if (narrowScreen) 8.dp else 11.dp, vertical = 6.dp),
                 onClick = {
@@ -239,9 +246,9 @@ fun TasksHabitsScreen(
             ) {
                 Text(
                     text = when (activeSection) {
-                        TasksHubSection.GOALS -> if (narrowScreen) "+ Mục tiêu" else "+ Mục tiêu"
-                        TasksHubSection.HABITS -> if (narrowScreen) "+ Thói quen" else "+ Thói quen"
-                        else -> "+ Việc"
+                        TasksHubSection.GOALS -> tr("+ Mục tiêu", "+ Goal")
+                        TasksHubSection.HABITS -> tr("+ Thói quen", "+ Habit")
+                        else -> tr("+ Việc", "+ Task")
                     },
                     fontSize = if (narrowScreen) 10.5.sp else 11.5.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -286,7 +293,14 @@ fun TasksHabitsScreen(
                         OutlinedTextField(
                             value = naturalTodoText,
                             onValueChange = { naturalTodoText = it },
-                            placeholder = { Text("Thêm nhanh (vd 15h mai 45p P1)", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = {
+                                Text(
+                                    text = tr("Thêm nhanh (vd 15h mai 45p P1)", "Quick add (e.g. 3pm tomorrow 45m P1)"),
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(13.dp),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -304,7 +318,7 @@ fun TasksHabitsScreen(
                                         .clip(RoundedCornerShape(9.dp))
                                         .background(if (hasInput) WalletMint else WalletMintSoft)
                                         .walletClickable(
-                                            onClickLabel = if (hasInput) "Thêm công việc nhanh" else "Bắt đầu nhập công việc"
+                                            onClickLabel = if (hasInput) tr("Thêm công việc nhanh", "Quick add task") else tr("Bắt đầu nhập công việc", "Start typing task")
                                         ) {
                                             val clean = naturalTodoText.trim()
                                             if (clean.isNotEmpty()) {
@@ -329,13 +343,13 @@ fun TasksHabitsScreen(
                                 .focusRequester(quickTaskFocusRequester)
                         )
                         WalletPill(
-                            onClickLabel = "Wally phân tích To-do & xếp lịch",
+                            onClickLabel = tr("Wally phân tích To-do & xếp lịch", "Wally analyze tasks & schedule"),
                             containerColor = WalletMintSoft,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             onClick = { if (!todoAiAnalyzing) onAnalyzeTodoPlanWithWally() }
                         ) {
                             Text(
-                                text = if (todoAiAnalyzing) "Đang..." else "✦ Wally",
+                                text = if (todoAiAnalyzing) tr("Đang...", "Working...") else "✦ Wally",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = WalletMintAccent,
@@ -361,15 +375,16 @@ fun TasksHabitsScreen(
                     ) {
                         TaskSmartFilter.entries.forEach { f ->
                             val isSel = f == taskFilter
+                            val fLabel = f.localizedLabel(appLocale)
                             WalletPill(
-                                onClickLabel = "Lọc ${f.labelVi}",
+                                onClickLabel = tr("Lọc $fLabel", "Filter $fLabel"),
                                 containerColor = if (isSel) WalletMintSoft else WalletCardBg,
                                 selected = isSel,
                                 contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
                                 onClick = { onSelectTaskFilter(f) }
                             ) {
                                 Text(
-                                    text = f.labelVi,
+                                    text = fLabel,
                                     fontSize = 11.5.sp,
                                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSel) WalletMintAccent else WalletMuted,
@@ -394,7 +409,8 @@ fun TasksHabitsScreen(
                     val bannerState = buildTodoSummaryBannerState(
                         todoRiskAlerts = todoRiskAlerts,
                         proposalCount = if (hasActiveProposals) todoAiReport!!.proposals.size else 0,
-                        inboxCount = inboxCount
+                        inboxCount = inboxCount,
+                        locale = appLocale
                     )
                     Row(
                         modifier = Modifier
@@ -422,23 +438,23 @@ fun TasksHabitsScreen(
                         )
                         if (hasAiSummary || todoRiskAlerts.isNotEmpty()) {
                             WalletPill(
-                                onClickLabel = "Xem chi tiết gợi ý và lưu ý To-do",
+                                onClickLabel = tr("Xem chi tiết gợi ý và lưu ý To-do", "View task tips and alerts"),
                                 containerColor = WalletCardBg,
                                 borderColor = WalletStroke,
                                 contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
                                 onClick = { aiPanelExpanded = true }
                             ) {
-                                Text("Xem", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = WalletMintAccent)
+                                Text(tr("Xem", "View"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = WalletMintAccent)
                             }
                         }
                         if (inboxCount > 0 && !hasActiveProposals) {
                             WalletPill(
-                                onClickLabel = "Wally gợi ý xếp lịch Inbox",
+                                onClickLabel = tr("Wally gợi ý xếp lịch Inbox", "Wally schedule Inbox tasks"),
                                 containerColor = WalletMintDark,
                                 contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
                                 onClick = onRequestWallyReplanInbox
                             ) {
-                                Text("✦ Xếp lịch", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text(tr("✦ Xếp lịch", "✦ Schedule"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             }
                         }
                     }
@@ -455,9 +471,9 @@ fun TasksHabitsScreen(
                             ) {
                                 Text(
                                     text = when {
-                                        todoAiReport?.fromCloudAi == true -> "✦ AI đề xuất · Chờ bạn duyệt"
-                                        hasAiSummary -> "⚡ Gợi ý trên máy · Chờ bạn duyệt"
-                                        else -> "⚠ Lưu ý khối lượng & hạn"
+                                        todoAiReport?.fromCloudAi == true -> tr("✦ AI đề xuất · Chờ bạn duyệt", "✦ AI proposals · Needs approval")
+                                        hasAiSummary -> tr("⚡ Gợi ý trên máy · Chờ bạn duyệt", "⚡ On-device tips · Needs approval")
+                                        else -> tr("⚠ Lưu ý khối lượng & hạn", "⚠ Workload & deadline alerts")
                                     },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -467,22 +483,22 @@ fun TasksHabitsScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (todoAiReport != null && todoAiReport.proposals.size > 1) {
                                         WalletPill(
-                                            onClickLabel = "Áp dụng tất cả đề xuất hợp lệ",
+                                            onClickLabel = tr("Áp dụng tất cả đề xuất hợp lệ", "Apply all valid proposals"),
                                             containerColor = WalletMintDark,
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
                                             onClick = onApplyAllTodoProposals
                                         ) {
-                                            Text("✓ Áp dụng hết", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                            Text(tr("✓ Áp dụng hết", "✓ Apply all"), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                         }
                                     }
                                     WalletPill(
-                                        onClickLabel = "Thu gọn gợi ý",
+                                        onClickLabel = tr("Thu gọn gợi ý", "Collapse suggestions"),
                                         containerColor = WalletBg,
                                         borderColor = WalletStroke,
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
                                         onClick = { aiPanelExpanded = false }
                                     ) {
-                                        Text("Thu gọn", fontSize = 10.5.sp, color = WalletMuted)
+                                        Text(tr("Thu gọn", "Hide"), fontSize = 10.5.sp, color = WalletMuted)
                                     }
                                 }
                             }
@@ -529,14 +545,14 @@ fun TasksHabitsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "${prop.kind.labelVi}: ${prop.taskTitle}",
+                                            text = "${prop.kind.localizedLabel(appLocale)}: ${prop.taskTitle}",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = WalletInk,
                                             modifier = Modifier.weight(1f)
                                         )
                                         Text(
-                                            text = if (isCloudSource) "AI · Chờ duyệt" else "Gợi ý máy · Chờ duyệt",
+                                            text = if (isCloudSource) tr("AI · Chờ duyệt", "AI · Pending") else tr("Gợi ý máy · Chờ duyệt", "Local tip · Pending"),
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = WalletMintAccent,
@@ -581,21 +597,21 @@ fun TasksHabitsScreen(
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         WalletPill(
-                                            onClickLabel = "Xác nhận áp dụng ${prop.taskTitle}",
+                                            onClickLabel = tr("Xác nhận áp dụng ${prop.taskTitle}", "Confirm applying ${prop.taskTitle}"),
                                             containerColor = WalletMintDark,
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                             onClick = { onApplyTodoProposal(prop) }
                                         ) {
-                                            Text("✓ Áp dụng", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                            Text(tr("✓ Áp dụng", "✓ Apply"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                         }
                                         WalletPill(
-                                            onClickLabel = "Bỏ qua đề xuất ${prop.taskTitle}",
+                                            onClickLabel = tr("Bỏ qua đề xuất ${prop.taskTitle}", "Dismiss ${prop.taskTitle} proposal"),
                                             containerColor = WalletCardBg,
                                             borderColor = WalletStroke,
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                             onClick = { onDismissTodoProposal(prop.id) }
                                         ) {
-                                            Text("Bỏ qua", fontSize = 11.sp, color = WalletMuted)
+                                            Text(tr("Bỏ qua", "Dismiss"), fontSize = 11.sp, color = WalletMuted)
                                         }
                                     }
                                 }
@@ -615,13 +631,17 @@ fun TasksHabitsScreen(
                     SoftCard {
                         EmptyState(
                             glyph = WalletGlyph.CONFIRM,
-                            title = if (taskFilter == TaskSmartFilter.ALL_OPEN) "Chưa có công việc nào" else "Không có việc nào khớp bộ lọc \"${taskFilter.labelVi}\"",
-                            hint = if (taskFilter == TaskSmartFilter.ALL_OPEN) {
-                                "Bấm '+ Việc' ở góc trên hoặc nhập nhanh bằng tiếng Việt."
+                            title = if (taskFilter == TaskSmartFilter.ALL_OPEN) {
+                                tr("Chưa có công việc nào", "No tasks yet")
                             } else {
-                                "Thử chọn mục \"Chưa xong\" hoặc bấm '+ Việc' để thêm công việc mới."
+                                tr("Không có việc nào khớp bộ lọc \"${taskFilter.localizedLabel(appLocale)}\"", "No tasks match \"${taskFilter.localizedLabel(appLocale)}\"")
                             },
-                            actionLabel = if (taskFilter == TaskSmartFilter.ALL_OPEN) "+ Việc" else "Xem Chưa xong",
+                            hint = if (taskFilter == TaskSmartFilter.ALL_OPEN) {
+                                tr("Bấm '+ Việc' ở góc trên hoặc nhập nhanh phía trên.", "Tap '+ Task' above or use quick add.")
+                            } else {
+                                tr("Thử chọn mục \"Chưa xong\" hoặc bấm '+ Việc' để thêm công việc mới.", "Try 'Open' or tap '+ Task' to add a new task.")
+                            },
+                            actionLabel = if (taskFilter == TaskSmartFilter.ALL_OPEN) tr("+ Việc", "+ Task") else tr("Xem Chưa xong", "Show Open"),
                             onAction = {
                                 if (taskFilter == TaskSmartFilter.ALL_OPEN) showCreateTaskDialog = true
                                 else onSelectTaskFilter(TaskSmartFilter.ALL_OPEN)
@@ -630,7 +650,8 @@ fun TasksHabitsScreen(
                     }
                 } else {
                     val nowEvalMs = remember(records, tasks) { System.currentTimeMillis() }
-                    filteredTasks.forEach { task ->
+                    val firstOpenIndex = remember(filteredTasks) { filteredTasks.indexOfFirst { !it.isDone } }
+                    filteredTasks.forEachIndexed { idx, task ->
                         val linkedPlanned = records
                             .filter {
                                 !it.isCancelled &&
@@ -641,6 +662,7 @@ fun TasksHabitsScreen(
                             .minByOrNull { it.startedAt ?: Long.MAX_VALUE }
                         TaskCard(
                             task = task,
+                            isPriorityFocus = idx == firstOpenIndex,
                             loggedSeconds = TaskHabitEngine.computeTaskLoggedSeconds(task.id, records),
                             plannedRecord = linkedPlanned,
                             riskAlerts = risksByTaskId[task.id].orEmpty(),
@@ -660,27 +682,22 @@ fun TasksHabitsScreen(
 
             TasksHubSection.HABITS -> {
                 val todayDate = remember(todayDateLocal) { runCatching { LocalDate.parse(todayDateLocal) }.getOrDefault(LocalDate.now()) }
-                val habitWeekdays = remember(todayDate) {
+                val habitWeekdays = remember(todayDate, appLocale) {
                     (6 downTo 0).map { offset ->
-                        val d = todayDate.minusDays(offset.toLong())
-                        when (d.dayOfWeek) {
-                            DayOfWeek.MONDAY -> "T2"
-                            DayOfWeek.TUESDAY -> "T3"
-                            DayOfWeek.WEDNESDAY -> "T4"
-                            DayOfWeek.THURSDAY -> "T5"
-                            DayOfWeek.FRIDAY -> "T6"
-                            DayOfWeek.SATURDAY -> "T7"
-                            DayOfWeek.SUNDAY -> "CN"
-                        }
+                        AppTimeFormat.shortWeekday(todayDate.minusDays(offset.toLong()), appLocale)
                     }
                 }
+                val minSfx = AppTimeFormat.minuteSuffix(appLocale)
                 if (habits.isEmpty()) {
                     SoftCard {
                         EmptyState(
                             glyph = WalletGlyph.GOAL,
-                            title = "Chưa có thói quen nào",
-                            hint = "Gắn Tag để Wally tự đánh dấu hoàn thành mỗi khi bạn đo đồng hồ hoặc ghi Sổ cái!",
-                            actionLabel = "+ Tạo thói quen",
+                            title = tr("Chưa có thói quen nào", "No habits yet"),
+                            hint = tr(
+                                "Gắn Tag để Wally tự đánh dấu hoàn thành mỗi khi bạn đo đồng hồ hoặc ghi Sổ cái!",
+                                "Link a Tag so Wally checks off this habit whenever you timer-track or log it!"
+                            ),
+                            actionLabel = tr("+ Tạo thói quen", "+ Add habit"),
                             onAction = { showCreateHabitDialog = true }
                         )
                     }
@@ -703,19 +720,19 @@ fun TasksHabitsScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
-                                text = "Hôm nay: $doneTodayCount/${habits.size} thói quen",
+                                text = tr("Hôm nay: $doneTodayCount/${habits.size} thói quen", "Today: $doneTodayCount/${habits.size} habits"),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = WalletInk
                             )
                             Text(
-                                text = "Tích lũy 7 ngày: $totalStreakPoints lượt hoàn thành",
+                                text = tr("Tích lũy 7 ngày: $totalStreakPoints lượt hoàn thành", "7-day total: $totalStreakPoints completions"),
                                 fontSize = 11.sp,
                                 color = WalletMuted
                             )
                         }
                         Text(
-                            text = if (doneTodayCount == habits.size) "✓ Đạt đủ" else "Đang theo dõi",
+                            text = if (doneTodayCount == habits.size) tr("✓ Đạt đủ", "✓ All done") else tr("Đang theo dõi", "Active"),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMintAccent
@@ -739,21 +756,21 @@ fun TasksHabitsScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(habit.title, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
                                         val meta = buildString {
-                                            append(habit.frequency.labelVi)
-                                            append(" · ≥${habit.minSessionMinutes}p")
+                                            append(habit.frequency.localizedLabel(appLocale))
+                                            append(" · ≥${habit.minSessionMinutes}$minSfx")
                                             if (linkedTag != null) append(" · Tag #${linkedTag.name}")
                                         }
                                         Text(meta, fontSize = 11.sp, color = WalletMuted)
                                     }
                                     WalletPill(
-                                        onClickLabel = "Đánh dấu ${habit.title}",
+                                        onClickLabel = tr("Đánh dấu ${habit.title}", "Check ${habit.title}"),
                                         containerColor = if (doneToday) WalletMint else WalletMintTint,
                                         borderColor = if (doneToday) WalletMint else WalletStroke,
                                         contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp),
                                         onClick = { onToggleHabitForToday(habit) }
                                     ) {
                                         Text(
-                                            text = if (doneToday) "✓ Đã xong" else "Đánh dấu",
+                                            text = if (doneToday) tr("✓ Đã xong", "✓ Done") else tr("Đánh dấu", "Check"),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (doneToday) Color.White else WalletMintAccent,
@@ -764,7 +781,10 @@ fun TasksHabitsScreen(
                                 }
                                 if (autoRec != null) {
                                     Text(
-                                        text = "⚡ Tự khớp từ Sổ cái hôm nay (${autoRec.title})",
+                                        text = tr(
+                                            "⚡ Tự khớp từ Sổ cái hôm nay (${autoRec.title})",
+                                            "⚡ Auto-matched from today's log (${autoRec.title})"
+                                        ),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = WalletMintAccent
@@ -811,21 +831,24 @@ fun TasksHabitsScreen(
                 }
                 if (habits.size <= 2) {
                     val habitPresets = listOf(
-                        Triple("Ngủ đủ ≥ 7 giờ", TimeCategory.REST.key, 420),
-                        Triple("Đọc sách 20 phút", TimeCategory.LEARN.key, 20),
-                        Triple("Đi bộ vận động 20p", TimeCategory.HEALTH.key, 20)
+                        Triple(tr("Ngủ đủ ≥ 7 giờ", "Sleep ≥ 7 hours"), TimeCategory.REST.key, 420),
+                        Triple(tr("Đọc sách 20 phút", "Read for 20 mins"), TimeCategory.LEARN.key, 20),
+                        Triple(tr("Đi bộ vận động 20p", "Walk / move 20 mins"), TimeCategory.HEALTH.key, 20)
                     ).filter { (title, _, _) -> habits.none { h -> h.title.equals(title, ignoreCase = true) } }
                     if (habitPresets.isNotEmpty()) {
                         SoftCard(padding = 12.dp) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "Gợi ý thói quen lành mạnh",
+                                    text = tr("Gợi ý thói quen lành mạnh", "Healthy habit ideas"),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = WalletInk
                                 )
                                 Text(
-                                    text = "Thêm nhanh để cân đối nhịp nghỉ ngơi, học tập và vận động mỗi ngày.",
+                                    text = tr(
+                                        "Thêm nhanh để cân đối nhịp nghỉ ngơi, học tập và vận động mỗi ngày.",
+                                        "Quick-add daily habits to balance rest, learning, and movement."
+                                    ),
                                     fontSize = 11.sp,
                                     color = WalletMuted
                                 )
@@ -835,7 +858,7 @@ fun TasksHabitsScreen(
                                 ) {
                                     habitPresets.forEach { (pTitle, pCat, pMins) ->
                                         WalletPill(
-                                            onClickLabel = "Thêm nhanh thói quen $pTitle",
+                                            onClickLabel = tr("Thêm nhanh thói quen $pTitle", "Quick add habit $pTitle"),
                                             containerColor = WalletMintTint,
                                             borderColor = WalletStroke,
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -861,9 +884,12 @@ fun TasksHabitsScreen(
                     SoftCard {
                         EmptyState(
                             glyph = WalletGlyph.GOAL,
-                            title = "Chưa có mục tiêu thời gian",
-                            hint = "Đặt mục tiêu tối thiểu (tăng giờ học/tập) hoặc giới hạn tối đa (ngân sách tuần).",
-                            actionLabel = "+ Tạo mục tiêu",
+                            title = tr("Chưa có mục tiêu thời gian", "No time goals yet"),
+                            hint = tr(
+                                "Đặt mục tiêu tối thiểu (tăng giờ học/tập) hoặc giới hạn tối đa (ngân sách tuần).",
+                                "Set minimum targets (study/workout) or maximum caps (weekly limits)."
+                            ),
+                            actionLabel = tr("+ Tạo mục tiêu", "+ Create goal"),
                             onAction = { onOpenGoalEditor(null) }
                         )
                     }
@@ -873,7 +899,7 @@ fun TasksHabitsScreen(
                         val isLegacyViewOnly = goal.id.startsWith("budget_view_")
                         val used = summary.progress?.usedSeconds ?: 0L
                         val frac = summary.progress?.fraction ?: 0f
-                        val math = GoalDisplayMath.from(used, goal.targetSeconds)
+                        val math = GoalDisplayMath.from(used, goal.targetSeconds, appLocale)
 
                         SoftCard(padding = 14.dp) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -889,8 +915,10 @@ fun TasksHabitsScreen(
                                         color = WalletInk,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    val kindLabel = if (goal.kind == GoalKind.MIN) tr("≥ Tối thiểu", "≥ Minimum") else tr("≤ Giới hạn", "≤ Cap")
+                                    val periodLabel = if (goal.period == GoalPeriod.DAY) tr("Ngày", "Day") else tr("Tuần", "Week")
                                     Text(
-                                        text = "${if (goal.kind == GoalKind.MIN) "≥ Tối thiểu" else "≤ Giới hạn"} · ${if (goal.period == GoalPeriod.DAY) "Ngày" else "Tuần"}",
+                                        text = "$kindLabel · $periodLabel",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = WalletMintAccent
@@ -927,39 +955,39 @@ fun TasksHabitsScreen(
                                     if (!isLegacyViewOnly) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             Text(
-                                                text = "Sửa",
+                                                text = tr("Sửa", "Edit"),
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = WalletMintAccent,
-                                                modifier = Modifier.walletClickable(onClickLabel = "Sửa mục tiêu ${summary.name}") {
+                                                modifier = Modifier.walletClickable(onClickLabel = tr("Sửa mục tiêu ${summary.name}", "Edit ${summary.name}")) {
                                                     onOpenGoalEditor(summary.groupId)
                                                 }
                                             )
                                             if (summary.state == GoalGroupState.ACTIVE) {
                                                 Text(
-                                                    text = "Tạm dừng",
+                                                    text = tr("Tạm dừng", "Pause"),
                                                     fontSize = 11.5.sp,
                                                     color = WalletMuted,
-                                                    modifier = Modifier.walletClickable(onClickLabel = "Tạm dừng ${summary.name}") {
+                                                    modifier = Modifier.walletClickable(onClickLabel = tr("Tạm dừng ${summary.name}", "Pause ${summary.name}")) {
                                                         onPauseGoal(summary.groupId)
                                                     }
                                                 )
                                             } else if (summary.state == GoalGroupState.PAUSED) {
                                                 Text(
-                                                    text = "Tiếp tục",
+                                                    text = tr("Tiếp tục", "Resume"),
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = WalletMintAccent,
-                                                    modifier = Modifier.walletClickable(onClickLabel = "Tiếp tục ${summary.name}") {
+                                                    modifier = Modifier.walletClickable(onClickLabel = tr("Tiếp tục ${summary.name}", "Resume ${summary.name}")) {
                                                         onResumeGoal(summary.groupId)
                                                     }
                                                 )
                                             }
                                             Text(
-                                                text = "Kết thúc",
+                                                text = tr("Kết thúc", "End"),
                                                 fontSize = 11.5.sp,
                                                 color = WalletDangerText,
-                                                modifier = Modifier.walletClickable(onClickLabel = "Kết thúc ${summary.name}") {
+                                                modifier = Modifier.walletClickable(onClickLabel = tr("Kết thúc ${summary.name}", "End ${summary.name}")) {
                                                     onEndGoal(summary.groupId)
                                                 }
                                             )
@@ -982,9 +1010,9 @@ fun TasksHabitsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         listOf(
-                            TaskStatus.TODO to "Cần làm",
-                            TaskStatus.DOING to "Đang làm",
-                            TaskStatus.DONE to "Đã xong"
+                            TaskStatus.TODO to TaskStatus.TODO.localizedLabel(appLocale),
+                            TaskStatus.DOING to TaskStatus.DOING.localizedLabel(appLocale),
+                            TaskStatus.DONE to TaskStatus.DONE.localizedLabel(appLocale)
                         ).forEach { (colStatus, colTitle) ->
                             val colTasks = tasks.filter {
                                 if (colStatus == TaskStatus.TODO) it.status == TaskStatus.TODO || it.status == TaskStatus.INBOX
@@ -1007,15 +1035,14 @@ fun TasksHabitsScreen(
                                     color = WalletInk
                                 )
                                 if (colTasks.isEmpty()) {
-                                    Text("Trống", fontSize = 11.5.sp, color = WalletMuted)
+                                    Text(tr("Trống", "Empty"), fontSize = 11.5.sp, color = WalletMuted)
                                 } else {
                                     colTasks.forEach { task ->
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(WalletBg)
-                                                .border(1.dp, WalletStroke, RoundedCornerShape(12.dp))
+                                                .background(WalletSoftNeutral)
                                                 .padding(10.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
@@ -1033,33 +1060,33 @@ fun TasksHabitsScreen(
                                             ) {
                                                 if (colStatus != TaskStatus.DOING) {
                                                     Text(
-                                                        text = "→ Đang làm",
+                                                        text = tr("→ Đang làm", "→ Doing"),
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.walletClickable(onClickLabel = "Chuyển Đang làm") {
+                                                        modifier = Modifier.walletClickable(onClickLabel = tr("Chuyển Đang làm", "Move to Doing")) {
                                                             onUpdateTaskStatus(task, TaskStatus.DOING)
                                                         }
                                                     )
                                                 }
                                                 if (colStatus != TaskStatus.DONE) {
                                                     Text(
-                                                        text = "✓ Xong",
+                                                        text = tr("✓ Xong", "✓ Done"),
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.walletClickable(onClickLabel = "Đánh dấu Xong") {
+                                                        modifier = Modifier.walletClickable(onClickLabel = tr("Đánh dấu Xong", "Mark Done")) {
                                                             onToggleTaskDone(task)
                                                         }
                                                     )
                                                 }
                                                 if (colStatus != TaskStatus.DONE) {
                                                     Text(
-                                                        text = "▶ Đo",
+                                                        text = tr("▶ Đo", "▶ Focus"),
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = WalletInk,
-                                                        modifier = Modifier.walletClickable(onClickLabel = "Tập trung") {
+                                                        modifier = Modifier.walletClickable(onClickLabel = tr("Tập trung", "Focus")) {
                                                             onStartFocusOnTask(task)
                                                         }
                                                     )
@@ -1098,19 +1125,29 @@ fun TasksHabitsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("${quad.name}: ${quad.labelVi}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
-                                Text(quad.shortHint, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                                Text(
+                                    text = "${quad.name}: ${quad.localizedLabel(appLocale)}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = WalletInk,
+                                    modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                )
+                                Text(
+                                    text = quad.localizedShortHint(appLocale),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentColor
+                                )
                             }
                             if (qTasks.isEmpty()) {
-                                Text("Không có việc nào trong ô này.", fontSize = 11.5.sp, color = WalletMuted)
+                                Text(tr("Không có việc nào trong ô này.", "No tasks in this quadrant."), fontSize = 11.5.sp, color = WalletMuted)
                             } else {
                                 qTasks.forEach { t ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(WalletBg)
-                                            .border(1.dp, WalletStroke, RoundedCornerShape(10.dp))
+                                            .background(WalletSoftNeutral)
                                             .padding(horizontal = 10.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
@@ -1131,7 +1168,7 @@ fun TasksHabitsScreen(
                                                     fontSize = 10.5.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = WalletDangerText,
-                                                    modifier = Modifier.walletClickable(onClickLabel = "Đưa lên Q1") {
+                                                    modifier = Modifier.walletClickable(onClickLabel = tr("Đưa lên Q1", "Move to Q1")) {
                                                         onSetTaskEisenhower(t, EisenhowerQuad.Q1)
                                                     }
                                                 )
@@ -1141,7 +1178,7 @@ fun TasksHabitsScreen(
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.walletClickable(onClickLabel = "Tập trung ${t.title}") {
+                                                modifier = Modifier.walletClickable(onClickLabel = tr("Tập trung ${t.title}", "Focus ${t.title}")) {
                                                     onStartFocusOnTask(t)
                                                 }
                                             )
@@ -1210,6 +1247,7 @@ fun TasksHabitsScreen(
 @Composable
 private fun TaskCard(
     task: TaskItem,
+    isPriorityFocus: Boolean = false,
     loggedSeconds: Long,
     plannedRecord: LedgerRecord? = null,
     riskAlerts: List<TodoRiskAlert> = emptyList(),
@@ -1223,11 +1261,13 @@ private fun TaskCard(
     onPostpone: (Long) -> Unit = {},
     onDelete: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val minSfx = AppTimeFormat.minuteSuffix(appLocale)
     var expanded by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var newSubTitle by remember { mutableStateOf("") }
 
-    SoftCard(padding = 10.dp) {
+    SoftCard(padding = 10.dp, tint = if (isPriorityFocus) WalletMintTint else WalletCardBg) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1236,8 +1276,8 @@ private fun TaskCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .semantics { contentDescription = "Hoàn thành ${task.title}" }
-                        .walletClickable(onClickLabel = "Đánh dấu hoàn thành ${task.title}") { onToggleDone() },
+                        .semantics { contentDescription = appLocale.tr("Hoàn thành ${task.title}", "Complete ${task.title}") }
+                        .walletClickable(onClickLabel = tr("Đánh dấu hoàn thành ${task.title}", "Mark ${task.title} done")) { onToggleDone() },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -1256,10 +1296,16 @@ private fun TaskCard(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .walletClickable(onClickLabel = if (expanded) "Thu gọn ${task.title}" else "Xem bước con ${task.title}") {
+                        .walletClickable(
+                            onClickLabel = if (expanded) {
+                                tr("Thu gọn ${task.title}", "Collapse ${task.title}")
+                            } else {
+                                tr("Xem bước con ${task.title}", "Show subtasks for ${task.title}")
+                            }
+                        ) {
                             expanded = !expanded
                         },
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
@@ -1272,30 +1318,53 @@ private fun TaskCard(
                                 .background(if (task.priority == TaskPriority.P1) WalletDangerBg else WalletMintTint)
                                 .padding(horizontal = 5.dp, vertical = 1.5.dp)
                         )
-                        Text(
-                            text = task.title,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (task.isDone) WalletMuted else WalletInk,
-                            textDecoration = if (task.isDone) TextDecoration.LineThrough else TextDecoration.None,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        if (isPriorityFocus) {
+                            Text(
+                                text = tr("Tiếp theo", "Next up"),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = WalletMintAccent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(WalletMintSoft)
+                                    .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                            )
+                        }
                     }
+                    Text(
+                        text = task.title,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (task.isDone) WalletMuted else WalletInk,
+                        textDecoration = if (task.isDone) TextDecoration.LineThrough else TextDecoration.None,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val duePrefix = tr("Hạn ", "Due ")
                     val metaParts = buildList {
-                        add(task.category.displayName)
-                        task.estimatedMinutes?.let { add("~${it}p") }
+                        add(task.category.localizedName(appLocale))
+                        task.estimatedMinutes?.let { add("~${it}$minSfx") }
                         if (loggedSeconds > 0L) {
-                            add("Thực tế ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(loggedSeconds)}")
+                            add(
+                                tr(
+                                    "Thực tế ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(loggedSeconds, appLocale)}",
+                                    "Logged ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(loggedSeconds, appLocale)}"
+                                )
+                            )
                         }
                         if (task.subtasks.isNotEmpty()) {
-                            add("${task.subtasks.count { it.isDone }}/${task.subtasks.size} bước")
+                            add(
+                                tr(
+                                    "${task.subtasks.count { it.isDone }}/${task.subtasks.size} bước",
+                                    "${task.subtasks.count { it.isDone }}/${task.subtasks.size} steps"
+                                )
+                            )
                         }
                         task.dueDateLocal?.let { d ->
-                            add(if (task.dueTimeLocal != null) "Hạn ${d.substring(5)} ${task.dueTimeLocal}" else "Hạn ${d.substring(5)}")
+                            add(if (task.dueTimeLocal != null) "$duePrefix${d.substring(5)} ${task.dueTimeLocal}" else "$duePrefix${d.substring(5)}")
                         }
-                        if (task.postponedCount > 0) add("Hoãn ${task.postponedCount}x")
+                        if (task.postponedCount > 0) add(tr("Hoãn ${task.postponedCount}x", "Deferred ${task.postponedCount}x"))
                     }
                     // Dùng FlowRow để các cụm như "Hạn 11-25 15:00" hoặc "Thực tế 2p" xuống dòng trọn vẹn ở 320dp thay vì cắt "Hạn 11-2…".
                     FlowRow(
@@ -1304,7 +1373,7 @@ private fun TaskCard(
                     ) {
                         metaParts.forEachIndexed { idx, part ->
                             val label = if (idx < metaParts.lastIndex) "$part ·" else part
-                            val isDeadlinePart = part.startsWith("Hạn ")
+                            val isDeadlinePart = part.startsWith(duePrefix)
                             Text(
                                 text = label,
                                 fontSize = 11.sp,
@@ -1328,12 +1397,12 @@ private fun TaskCard(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(100.dp))
-                                    .background(WalletMint)
+                                    .background(if (isPriorityFocus) WalletMintDark else WalletMint)
                                     .semantics {
-                                        contentDescription = "Bắt đầu tập trung ${task.title}"
+                                        contentDescription = appLocale.tr("Bắt đầu tập trung ${task.title}", "Start focus for ${task.title}")
                                         role = Role.Button
                                     }
-                                    .clickable(onClickLabel = "Bắt đầu tập trung ${task.title}", onClick = onStartFocus)
+                                    .clickable(onClickLabel = tr("Bắt đầu tập trung ${task.title}", "Start focus for ${task.title}"), onClick = onStartFocus)
                                     .padding(horizontal = 11.dp, vertical = 7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1347,10 +1416,10 @@ private fun TaskCard(
                                     .clip(RoundedCornerShape(100.dp))
                                     .background(WalletSoftNeutral)
                                     .semantics {
-                                        contentDescription = "Thao tác khác cho ${task.title}"
+                                        contentDescription = appLocale.tr("Thao tác khác cho ${task.title}", "More actions for ${task.title}")
                                         role = Role.Button
                                     }
-                                    .clickable(onClickLabel = "Thao tác khác cho ${task.title}") { menuOpen = true }
+                                    .clickable(onClickLabel = tr("Thao tác khác cho ${task.title}", "More actions for ${task.title}")) { menuOpen = true }
                                     .padding(horizontal = 10.dp, vertical = 7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1364,42 +1433,42 @@ private fun TaskCard(
                     ) {
                         if (!task.isDone) {
                             DropdownMenuItem(
-                                text = { Text("▶ Bắt đầu tập trung", fontSize = 13.sp, color = WalletInk) },
+                                text = { Text(tr("▶ Bắt đầu tập trung", "▶ Start focus"), fontSize = 13.sp, color = WalletInk) },
                                 onClick = {
                                     menuOpen = false
                                     onStartFocus()
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("📅 Xếp lịch lên Lịch trình", fontSize = 13.sp, color = WalletInk) },
+                                text = { Text(tr("📅 Xếp lịch lên Lịch trình", "📅 Add to Schedule"), fontSize = 13.sp, color = WalletInk) },
                                 onClick = {
                                     menuOpen = false
                                     onSchedule()
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("✦ Đề xuất chia nhỏ (Wally)", fontSize = 13.sp, color = WalletMintAccent) },
+                                text = { Text(tr("✦ Đề xuất chia nhỏ (Wally)", "✦ Break down with Wally"), fontSize = 13.sp, color = WalletMintAccent) },
                                 onClick = {
                                     menuOpen = false
                                     onBreakDown()
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("✎ Sửa công việc", fontSize = 13.sp, color = WalletInk) },
+                                text = { Text(tr("✎ Sửa công việc", "✎ Edit task"), fontSize = 13.sp, color = WalletInk) },
                                 onClick = {
                                     menuOpen = false
                                     onEdit()
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("⏭ Hoãn +1 ngày", fontSize = 13.sp, color = WalletWarningText) },
+                                text = { Text(tr("⏭ Hoãn +1 ngày", "⏭ Defer +1 day"), fontSize = 13.sp, color = WalletWarningText) },
                                 onClick = {
                                     menuOpen = false
                                     onPostpone(1L)
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("⏭ Hoãn sang tuần sau (+7 ngày)", fontSize = 13.sp, color = WalletWarningText) },
+                                text = { Text(tr("⏭ Hoãn sang tuần sau (+7 ngày)", "⏭ Defer next week (+7d)"), fontSize = 13.sp, color = WalletWarningText) },
                                 onClick = {
                                     menuOpen = false
                                     onPostpone(7L)
@@ -1407,14 +1476,14 @@ private fun TaskCard(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text(if (expanded) "Thu gọn bước con" else "Mở bước con & thêm bước", fontSize = 13.sp, color = WalletInk) },
+                            text = { Text(if (expanded) tr("Thu gọn bước con", "Collapse steps") else tr("Mở bước con & thêm bước", "Steps & add step"), fontSize = 13.sp, color = WalletInk) },
                             onClick = {
                                 menuOpen = false
                                 expanded = !expanded
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Xóa công việc", fontSize = 13.sp, color = WalletDangerText) },
+                            text = { Text(tr("Xóa công việc", "Delete task"), fontSize = 13.sp, color = WalletDangerText) },
                             onClick = {
                                 menuOpen = false
                                 onDelete()
@@ -1437,9 +1506,15 @@ private fun TaskCard(
                         val st = Instant.ofEpochMilli(plannedRecord.startedAt).atZone(zone).format(hmFmt)
                         val et = Instant.ofEpochMilli(plannedRecord.endedAt).atZone(zone).format(hmFmt)
                         val planText = if (plannedRecord.source == "todo_ai_plan") {
-                            "✓ Đã duyệt AI → Lịch dự kiến ${plannedRecord.date.substring(5)} $st–$et"
+                            tr(
+                                "✓ Đã duyệt AI → Lịch dự kiến ${plannedRecord.date.substring(5)} $st–$et",
+                                "✓ AI approved → Planned ${plannedRecord.date.substring(5)} $st–$et"
+                            )
                         } else {
-                            "📅 Lịch dự kiến: ${plannedRecord.date.substring(5)} $st–$et"
+                            tr(
+                                "📅 Lịch dự kiến: ${plannedRecord.date.substring(5)} $st–$et",
+                                "📅 Planned: ${plannedRecord.date.substring(5)} $st–$et"
+                            )
                         }
                         Box(
                             modifier = Modifier
@@ -1470,7 +1545,7 @@ private fun TaskCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "⚠ ${topRisk.kind.shortLabel}: ${topRisk.detailVi}",
+                                text = "⚠ ${topRisk.kind.localizedLabel(appLocale)}: ${topRisk.detailVi}",
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = riskFg,
@@ -1489,7 +1564,7 @@ private fun TaskCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .walletClickable(onClickLabel = "Bước ${sub.title}") { onToggleSubtask(sub) }
+                            .walletClickable(onClickLabel = tr("Bước ${sub.title}", "Step ${sub.title}")) { onToggleSubtask(sub) }
                             .padding(vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1515,7 +1590,7 @@ private fun TaskCard(
                     OutlinedTextField(
                         value = newSubTitle,
                         onValueChange = { newSubTitle = it },
-                        placeholder = { Text("Thêm bước con...", fontSize = 12.sp) },
+                        placeholder = { Text(tr("Thêm bước con...", "Add a step..."), fontSize = 12.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
@@ -1548,6 +1623,7 @@ private fun CreateTaskDialog(
     onCreate: (title: String, categoryKey: String, priority: TaskPriority, estimatedMinutes: Int?, dueDateLocal: String?, tagId: String?, quad: EisenhowerQuad?, subtasksRaw: List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     var title by remember { mutableStateOf("") }
     var categoryKey by remember { mutableStateOf(TimeCategory.WORK.key) }
     var priority by remember { mutableStateOf(TaskPriority.P2) }
@@ -1560,7 +1636,7 @@ private fun CreateTaskDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
-        title = { Text("Thêm công việc", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+        title = { Text(tr("Thêm công việc", "New task"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -1569,7 +1645,7 @@ private fun CreateTaskDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    placeholder = { Text("VD: Hoàn thành báo cáo tuần") },
+                    placeholder = { Text(tr("VD: Hoàn thành báo cáo tuần", "e.g. Finish weekly report")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1589,26 +1665,26 @@ private fun CreateTaskDialog(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(100.dp))
                                 .background(if (isSel) WalletMintDark else WalletMintTint)
-                                .walletClickable(onClickLabel = p.labelVi) { priority = p }
+                                .walletClickable(onClickLabel = p.localizedLabel(appLocale)) { priority = p }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                     Text(
-                        text = if (dueToday) "✓ Hôm nay" else "Để Inbox",
+                        text = if (dueToday) tr("✓ Hôm nay", "✓ Today") else tr("Để Inbox", "Keep in Inbox"),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (dueToday) Color.White else WalletMintAccent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(100.dp))
                             .background(if (dueToday) WalletMint else WalletMintTint)
-                            .walletClickable(onClickLabel = "Chuyển Hôm nay hoặc Inbox") { dueToday = !dueToday }
+                            .walletClickable(onClickLabel = tr("Chuyển Hôm nay hoặc Inbox", "Toggle Today or Inbox")) { dueToday = !dueToday }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
                 OutlinedTextField(
                     value = estMinsText,
                     onValueChange = { s -> estMinsText = s.filter(Char::isDigit).take(3) },
-                    label = { Text("Dự kiến (phút)") },
+                    label = { Text(tr("Dự kiến (phút)", "Estimate (minutes)")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1636,7 +1712,7 @@ private fun CreateTaskDialog(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(100.dp))
                                     .background(if (isSel) WalletMintDark else WalletMintTint)
-                                    .walletClickable(onClickLabel = q.labelVi) {
+                                    .walletClickable(onClickLabel = q.localizedLabel(appLocale)) {
                                         selectedQuad = if (selectedQuad == q) null else q
                                     }
                                     .padding(horizontal = 9.dp, vertical = 5.dp)
@@ -1647,7 +1723,7 @@ private fun CreateTaskDialog(
                 OutlinedTextField(
                     value = subtasksText,
                     onValueChange = { subtasksText = it },
-                    label = { Text("Các bước nhỏ (phân cách bằng dấu phẩy)") },
+                    label = { Text(tr("Các bước nhỏ (phân cách bằng dấu phẩy)", "Steps (comma-separated)")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1673,11 +1749,11 @@ private fun CreateTaskDialog(
                 enabled = title.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = WalletMintDark, contentColor = Color.White)
             ) {
-                Text("Tạo việc", fontWeight = FontWeight.Bold)
+                Text(tr("Tạo việc", "Create"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Hủy", color = WalletMuted) }
+            TextButton(onClick = onDismiss) { Text(tr("Hủy", "Cancel"), color = WalletMuted) }
         }
     )
 }
@@ -1689,6 +1765,7 @@ private fun CreateHabitDialog(
     onCreate: (title: String, categoryKey: String, tagId: String?, frequency: HabitFrequency, minSessionMinutes: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     var title by remember { mutableStateOf("") }
     var categoryKey by remember { mutableStateOf(TimeCategory.HEALTH.key) }
     var selectedTagId by remember { mutableStateOf<String?>(null) }
@@ -1698,7 +1775,7 @@ private fun CreateHabitDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
-        title = { Text("Thêm thói quen", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+        title = { Text(tr("Thêm thói quen", "New habit"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -1707,7 +1784,7 @@ private fun CreateHabitDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    placeholder = { Text("VD: Đọc sách / Chạy bộ 20p") },
+                    placeholder = { Text(tr("VD: Đọc sách / Chạy bộ 20p", "e.g. Read / Run 20m")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1719,15 +1796,16 @@ private fun CreateHabitDialog(
                 ) {
                     listOf(HabitFrequency.DAILY, HabitFrequency.WEEKDAYS, HabitFrequency.TIMES_PER_WEEK).forEach { f ->
                         val isSel = freq == f
+                        val fLabel = f.localizedLabel(appLocale)
                         Text(
-                            text = f.labelVi,
+                            text = fLabel,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isSel) Color.White else WalletInk,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(100.dp))
                                 .background(if (isSel) WalletMintDark else WalletMintTint)
-                                .walletClickable(onClickLabel = f.labelVi) { freq = f }
+                                .walletClickable(onClickLabel = fLabel) { freq = f }
                                 .padding(horizontal = 9.dp, vertical = 6.dp)
                         )
                     }
@@ -1735,14 +1813,18 @@ private fun CreateHabitDialog(
                 OutlinedTextField(
                     value = minMinsText,
                     onValueChange = { s -> minMinsText = s.filter(Char::isDigit).take(3) },
-                    label = { Text("Số phút tối thiểu để tự đánh dấu") },
+                    label = { Text(tr("Số phút tối thiểu để tự đánh dấu", "Min minutes to auto-check")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 CategoryChipRow(selectedKey = categoryKey, onSelectCategory = { categoryKey = it })
                 if (tags.isNotEmpty()) {
-                    Text("Liên kết Tag (tự hoàn thành khi đo/ghi tag này):", fontSize = 11.sp, color = WalletMuted)
+                    Text(
+                        text = tr("Liên kết Tag (tự hoàn thành khi đo/ghi tag này):", "Link Tag (auto-checks when timed/logged):"),
+                        fontSize = 11.sp,
+                        color = WalletMuted
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         tags.filter { !it.isArchived }.take(6).forEach { t ->
                             ChoiceChip(t.name, selectedTagId == t.id, "Tag ${t.name}", leadingCategory = t.category) {
@@ -1763,11 +1845,11 @@ private fun CreateHabitDialog(
                 enabled = title.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = WalletMintDark, contentColor = Color.White)
             ) {
-                Text("Lưu thói quen", fontWeight = FontWeight.Bold)
+                Text(tr("Lưu thói quen", "Save habit"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Hủy", color = WalletMuted) }
+            TextButton(onClick = onDismiss) { Text(tr("Hủy", "Cancel"), color = WalletMuted) }
         }
     )
 }
@@ -1781,6 +1863,7 @@ private fun EditTaskDialog(
     onSave: (title: String, categoryKey: String, priority: TaskPriority, estimatedMinutes: Int?, dueDateLocal: String?, dueTimeLocal: String?, tagId: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     var title by remember(task.id) { mutableStateOf(task.title) }
     var categoryKey by remember(task.id) { mutableStateOf(task.category.key) }
     var priority by remember(task.id) { mutableStateOf(task.priority) }
@@ -1792,7 +1875,7 @@ private fun EditTaskDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
-        title = { Text("Sửa công việc", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+        title = { Text(tr("Sửa công việc", "Edit task"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -1801,7 +1884,7 @@ private fun EditTaskDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Tên công việc") },
+                    label = { Text(tr("Tên công việc", "Task name")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1821,19 +1904,19 @@ private fun EditTaskDialog(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(100.dp))
                                 .background(if (isSel) WalletMintDark else WalletMintTint)
-                                .walletClickable(onClickLabel = p.labelVi) { priority = p }
+                                .walletClickable(onClickLabel = p.localizedLabel(appLocale)) { priority = p }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                     Text(
-                        text = if (dueDateText == todayDateLocal) "Hôm nay" else "Đặt Hôm nay",
+                        text = if (dueDateText == todayDateLocal) tr("Hôm nay", "Today") else tr("Đặt Hôm nay", "Set Today"),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (dueDateText == todayDateLocal) Color.White else WalletMintAccent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(100.dp))
                             .background(if (dueDateText == todayDateLocal) WalletMint else WalletMintTint)
-                            .walletClickable(onClickLabel = "Đặt hạn hôm nay") {
+                            .walletClickable(onClickLabel = tr("Đặt hạn hôm nay", "Set due today")) {
                                 dueDateText = todayDateLocal
                             }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1846,7 +1929,7 @@ private fun EditTaskDialog(
                     OutlinedTextField(
                         value = dueDateText,
                         onValueChange = { dueDateText = it.take(10) },
-                        label = { Text("Ngày (YYYY-MM-DD)") },
+                        label = { Text(tr("Ngày (YYYY-MM-DD)", "Date (YYYY-MM-DD)")) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1.3f)
@@ -1854,7 +1937,7 @@ private fun EditTaskDialog(
                     OutlinedTextField(
                         value = dueTimeText,
                         onValueChange = { dueTimeText = it.take(5) },
-                        label = { Text("Giờ (HH:mm)") },
+                        label = { Text(tr("Giờ (HH:mm)", "Time (HH:mm)")) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
@@ -1863,7 +1946,7 @@ private fun EditTaskDialog(
                 OutlinedTextField(
                     value = estMinsText,
                     onValueChange = { s -> estMinsText = s.filter(Char::isDigit).take(3) },
-                    label = { Text("Thời lượng dự kiến (phút)") },
+                    label = { Text(tr("Thời lượng dự kiến (phút)", "Estimated duration (mins)")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1898,11 +1981,11 @@ private fun EditTaskDialog(
                 enabled = title.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = WalletMintDark, contentColor = Color.White)
             ) {
-                Text("Lưu", fontWeight = FontWeight.Bold)
+                Text(tr("Lưu", "Save"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Hủy", color = WalletMuted) }
+            TextButton(onClick = onDismiss) { Text(tr("Hủy", "Cancel"), color = WalletMuted) }
         }
     )
 }
@@ -1917,7 +2000,8 @@ internal data class TodoSummaryBannerState(
 internal fun buildTodoSummaryBannerState(
     todoRiskAlerts: List<TodoRiskAlert>,
     proposalCount: Int,
-    inboxCount: Int
+    inboxCount: Int,
+    locale: AppLocale = AppLocale.VI
 ): TodoSummaryBannerState {
     val overdueAlerts = todoRiskAlerts.filter { it.kind == TodoRiskKind.OVERDUE }
     val soonAlerts = todoRiskAlerts.filter { it.kind == TodoRiskKind.DUE_TODAY_SOON }
@@ -1925,23 +2009,23 @@ internal fun buildTodoSummaryBannerState(
         it.kind != TodoRiskKind.OVERDUE && it.kind != TodoRiskKind.DUE_TODAY_SOON
     }
     val label = buildList {
-        if (proposalCount > 0) add("✦ $proposalCount gợi ý xếp lịch")
+        if (proposalCount > 0) add(locale.tr("✦ $proposalCount gợi ý xếp lịch", "✦ $proposalCount schedule tips"))
         if (overdueAlerts.isNotEmpty()) {
             val who = if (overdueAlerts.size == 1 && soonAlerts.isEmpty() && otherAlerts.isEmpty()) {
                 " (${overdueAlerts.first().taskTitle})"
             } else ""
-            add("⚠ ${overdueAlerts.size} quá hạn$who")
+            add(locale.tr("⚠ ${overdueAlerts.size} quá hạn$who", "⚠ ${overdueAlerts.size} overdue$who"))
         }
         if (soonAlerts.isNotEmpty()) {
             val prefix = if (overdueAlerts.isEmpty()) "⚠ " else ""
             val who = if (soonAlerts.size == 1 && overdueAlerts.isEmpty() && otherAlerts.isEmpty()) {
                 " (${soonAlerts.first().taskTitle})"
             } else ""
-            add("$prefix${soonAlerts.size} gần hạn$who")
+            add(locale.tr("$prefix${soonAlerts.size} gần hạn$who", "$prefix${soonAlerts.size} due soon$who"))
         }
         if (otherAlerts.isNotEmpty()) {
             val prefix = if (overdueAlerts.isEmpty() && soonAlerts.isEmpty()) "⚠ " else ""
-            add("$prefix${otherAlerts.size} lưu ý")
+            add(locale.tr("$prefix${otherAlerts.size} lưu ý", "$prefix${otherAlerts.size} alerts"))
         }
         if (inboxCount > 0) add("$inboxCount Inbox")
     }.joinToString(" · ")

@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.CategoryTimeBudget
 import com.timewallet.mvp.domain.model.TimeBudgetProgress
 import com.timewallet.mvp.domain.model.TimeCategory
@@ -9,11 +10,19 @@ object BudgetPolicy {
     const val MAX_PRIORITY = 3
 
     /** @return thông báo lỗi nếu việc lưu sẽ vượt giới hạn ưu tiên; null nếu hợp lệ. */
-    fun priorityViolation(existing: List<CategoryTimeBudget>, category: TimeCategory, wantsPriority: Boolean): String? {
+    fun priorityViolation(
+        existing: List<CategoryTimeBudget>,
+        category: TimeCategory,
+        wantsPriority: Boolean,
+        locale: AppLocale = AppLocale.VI
+    ): String? {
         if (!wantsPriority) return null
         val otherPriority = existing.count { it.isPriority && it.category != category }
         return if (otherPriority >= MAX_PRIORITY) {
-            "Chỉ được đặt tối đa $MAX_PRIORITY ngân sách ưu tiên. Hãy tắt \"Ưu tiên\" ở một mục khác trước."
+            locale.tr(
+                "Chỉ được đặt tối đa $MAX_PRIORITY ngân sách ưu tiên. Hãy tắt \"Ưu tiên\" ở một mục khác trước.",
+                "You can set at most $MAX_PRIORITY priority budgets. Disable \"Priority\" on another item first."
+            )
         } else null
     }
 

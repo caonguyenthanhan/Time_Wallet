@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.ConfirmationState
 import com.timewallet.mvp.domain.model.LedgerRecord
@@ -69,13 +70,21 @@ object ConfirmationEngine {
         existingRecords: List<LedgerRecord>,
         activeTimer: ActiveTimerSession? = null,
         nowEpochMs: Long,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): ConfirmationActionResult {
-        if (record.isCancelled) return ConfirmationActionResult.Invalid("Hoạt động đã bị hủy.")
+        if (record.isCancelled) {
+            return ConfirmationActionResult.Invalid(locale.tr("Hoạt động đã bị hủy.", "This activity was cancelled."))
+        }
         val startMs = record.startedAt ?: nowEpochMs
         val endMs = record.endedAt ?: (nowEpochMs + record.durationSeconds * 1000L)
         if (endMs <= nowEpochMs) {
-            return ConfirmationActionResult.Invalid("Giờ kết thúc dự kiến đã qua; hãy xác nhận hoàn thành, điều chỉnh hoặc tiếp tục kéo dài.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Giờ kết thúc dự kiến đã qua; hãy xác nhận hoàn thành, điều chỉnh hoặc tiếp tục kéo dài.",
+                    "Planned end time has already passed; confirm completion, adjust, or extend it."
+                )
+            )
         }
         val effectiveStart = if (startMs > nowEpochMs) nowEpochMs else startMs
         val effectiveEnd = max(effectiveStart + 60_000L, endMs)
@@ -108,7 +117,13 @@ object ConfirmationEngine {
         return if (conflicts.isNotEmpty()) {
             ConfirmationActionResult.Overlap(candidate, conflicts)
         } else {
-            ConfirmationActionResult.Applied(listOf(candidate), "Đã chuyển \"${record.title}\" sang Đang diễn ra.")
+            ConfirmationActionResult.Applied(
+                listOf(candidate),
+                locale.tr(
+                    "Đã chuyển \"${record.title}\" sang Đang diễn ra.",
+                    "Moved \"${record.title}\" to In Progress."
+                )
+            )
         }
     }
 
@@ -120,22 +135,40 @@ object ConfirmationEngine {
         nowEpochMs: Long,
         zoneId: ZoneId,
         overrideTagId: String? = record.tagId,
-        overrideCategoryKey: String? = null
+        overrideCategoryKey: String? = null,
+        locale: AppLocale = AppLocale.VI
     ): ConfirmationActionResult {
-        if (record.isCancelled) return ConfirmationActionResult.Invalid("Hoạt động đã bị hủy.")
+        if (record.isCancelled) {
+            return ConfirmationActionResult.Invalid(locale.tr("Hoạt động đã bị hủy.", "This activity was cancelled."))
+        }
         val resolvedCategory = overrideCategoryKey?.let { com.timewallet.mvp.domain.model.TimeCategory.fromKeyOrDefault(it) } ?: record.category
         val todayLocal = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
         val parsedDate = runCatching { LocalDate.parse(record.date) }.getOrDefault(todayLocal)
         if (parsedDate.isAfter(todayLocal)) {
-            return ConfirmationActionResult.Invalid("Hoạt động thuộc ngày tương lai (${record.date}), chưa thể xác nhận hoàn thành.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Hoạt động thuộc ngày tương lai (${record.date}), chưa thể xác nhận hoàn thành.",
+                    "This activity is scheduled for a future date (${record.date}) and cannot be completed yet."
+                )
+            )
         }
         if (record.startedAt != null && record.endedAt != null) {
             if (record.startedAt > nowEpochMs) {
-                return ConfirmationActionResult.Invalid("Chưa tới giờ bắt đầu, chưa thể xác nhận hoàn thành.")
+                return ConfirmationActionResult.Invalid(
+                    locale.tr(
+                        "Chưa tới giờ bắt đầu, chưa thể xác nhận hoàn thành.",
+                        "Start time hasn't arrived yet; cannot confirm completion."
+                    )
+                )
             }
             val effectiveEnd = minOf(record.endedAt, nowEpochMs)
             if (effectiveEnd - record.startedAt < 60_000L) {
-                return ConfirmationActionResult.Invalid("Thời gian thực tế đã diễn ra chưa đủ 1 phút.")
+                return ConfirmationActionResult.Invalid(
+                    locale.tr(
+                        "Thời gian thực tế đã diễn ra chưa đủ 1 phút.",
+                        "Actual elapsed time must be at least 1 minute."
+                    )
+                )
             }
             val actualSeconds = ((effectiveEnd - record.startedAt) / 1000L).coerceAtLeast(60L)
             val candidate = record.copy(
@@ -165,7 +198,13 @@ object ConfirmationEngine {
             return if (conflicts.isNotEmpty()) {
                 ConfirmationActionResult.Overlap(candidate, conflicts)
             } else {
-                ConfirmationActionResult.Applied(listOf(candidate), "Đã xác nhận hoàn thành \"${record.title}\".")
+                ConfirmationActionResult.Applied(
+                    listOf(candidate),
+                    locale.tr(
+                        "Đã xác nhận hoàn thành \"${record.title}\".",
+                        "Confirmed completion of \"${record.title}\"."
+                    )
+                )
             }
         } else {
             val updated = record.copy(
@@ -178,7 +217,13 @@ object ConfirmationEngine {
                 overlapResolutionRaw = if (record.isNeedsReconciliation) null else record.overlapResolutionRaw,
                 overlapWithTitle = if (record.isNeedsReconciliation) null else record.overlapWithTitle
             )
-            return ConfirmationActionResult.Applied(listOf(updated), "Đã xác nhận hoàn thành \"${record.title}\".")
+            return ConfirmationActionResult.Applied(
+                listOf(updated),
+                locale.tr(
+                    "Đã xác nhận hoàn thành \"${record.title}\".",
+                    "Confirmed completion of \"${record.title}\"."
+                )
+            )
         }
     }
 
@@ -200,18 +245,29 @@ object ConfirmationEngine {
         nowEpochMs: Long,
         zoneId: ZoneId,
         newMarkedWaste: Boolean = existing.isMarkedWaste,
-        newTagId: String? = existing.tagId
+        newTagId: String? = existing.tagId,
+        locale: AppLocale = AppLocale.VI
     ): ConfirmationActionResult {
         val st = newStartHm.trim()
         val en = newEndHm.trim()
         if ((st.isNotEmpty() && en.isEmpty()) || (st.isEmpty() && en.isNotEmpty())) {
-            return ConfirmationActionResult.Invalid("Hãy nhập cả giờ bắt đầu và giờ kết thúc, hoặc bỏ trống cả hai.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Hãy nhập cả giờ bắt đầu và giờ kết thúc, hoặc bỏ trống cả hai.",
+                    "Enter both start and end time, or leave both empty."
+                )
+            )
         }
         var startMs: Long? = null
         var endMs: Long? = null
         if (st.isNotEmpty() && en.isNotEmpty()) {
             val range = LedgerValidator.parseTimeRangeToEpochMillis(newDateLocal, st, en, zoneId)
-                ?: return ConfirmationActionResult.Invalid("Giờ bắt đầu/kết thúc không hợp lệ (định dạng HH:mm).")
+                ?: return ConfirmationActionResult.Invalid(
+                    locale.tr(
+                        "Giờ bắt đầu/kết thúc không hợp lệ (định dạng HH:mm).",
+                        "Invalid start/end time (expected HH:mm format)."
+                    )
+                )
             startMs = range.first
             endMs = range.second
         }
@@ -249,7 +305,8 @@ object ConfirmationEngine {
             plannedDurationSeconds = origPlanDur,
             isMarkedWaste = newMarkedWaste,
             taskId = existing.taskId,
-            habitId = existing.habitId
+            habitId = existing.habitId,
+            locale = locale
         )
         val built = when (validatedNoOverlap) {
             is ValidationResult.Invalid -> return ConfirmationActionResult.Invalid(validatedNoOverlap.message)
@@ -257,7 +314,10 @@ object ConfirmationEngine {
         }
         if (!allowFutureAsPlanned && existing.layer != TimeLayer.PLANNED && built.layer == TimeLayer.PLANNED) {
             return ConfirmationActionResult.Invalid(
-                "Không thể dời hoạt động thực tế sang khung giờ tương lai (tránh tự chuyển thành Dự kiến). Hãy tạo mới ở mục Dự kiến."
+                locale.tr(
+                    "Không thể dời hoạt động thực tế sang khung giờ tương lai (tránh tự chuyển thành Dự kiến). Hãy tạo mới ở mục Dự kiến.",
+                    "Cannot move an actual activity to a future window. Create a new Planned item instead."
+                )
             )
         }
         val hadPlan = hasExplicitPlan(existing)
@@ -287,7 +347,13 @@ object ConfirmationEngine {
                 return ConfirmationActionResult.Overlap(candidate, conflicts)
             }
         }
-        return ConfirmationActionResult.Applied(listOf(candidate), "Đã lưu điều chỉnh \"${candidate.title}\".")
+        return ConfirmationActionResult.Applied(
+            listOf(candidate),
+            locale.tr(
+                "Đã lưu điều chỉnh \"${candidate.title}\".",
+                "Saved changes to \"${candidate.title}\"."
+            )
+        )
     }
 
     /** Kết thúc sớm / gián đoạn (INTERRUPTED): giữ phần thực tế từ startedAt tới actualEndedAtMs. */
@@ -297,17 +363,35 @@ object ConfirmationEngine {
         existingRecords: List<LedgerRecord>,
         activeTimer: ActiveTimerSession? = null,
         nowEpochMs: Long,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): ConfirmationActionResult {
-        if (existing.isCancelled) return ConfirmationActionResult.Invalid("Hoạt động đã bị hủy.")
+        if (existing.isCancelled) {
+            return ConfirmationActionResult.Invalid(locale.tr("Hoạt động đã bị hủy.", "This activity was cancelled."))
+        }
         val start = existing.startedAt
-            ?: return ConfirmationActionResult.Invalid("Chỉ hoạt động có mốc giờ mới ghi nhận điểm gián đoạn theo giờ.")
+            ?: return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Chỉ hoạt động có mốc giờ mới ghi nhận điểm gián đoạn theo giờ.",
+                    "Only timed activities support marking a stop time."
+                )
+            )
         if (start > nowEpochMs) {
-            return ConfirmationActionResult.Invalid("Hoạt động chưa bắt đầu; hãy dùng Hủy nếu không diễn ra.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Hoạt động chưa bắt đầu; hãy dùng Hủy nếu không diễn ra.",
+                    "Activity hasn't started yet; choose Cancel if it won't happen."
+                )
+            )
         }
         val cappedEnd = minOf(actualEndedAtMs, nowEpochMs)
         if (cappedEnd - start < 60_000L) {
-            return ConfirmationActionResult.Invalid("Thời gian đã diễn ra dưới 1 phút; hãy dùng Hủy kế hoạch nếu không thực hiện.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Thời gian đã diễn ra dưới 1 phút; hãy dùng Hủy kế hoạch nếu không thực hiện.",
+                    "Elapsed time is under 1 minute; cancel the plan if it didn't happen."
+                )
+            )
         }
         val actualSeconds = ((cappedEnd - start) / 1000L).coerceAtMost(86_400L)
         val effectiveDate = Instant.ofEpochMilli(start).atZone(zoneId).toLocalDate().toString()
@@ -337,7 +421,13 @@ object ConfirmationEngine {
         return if (conflicts.isNotEmpty()) {
             ConfirmationActionResult.Overlap(candidate, conflicts)
         } else {
-            ConfirmationActionResult.Applied(listOf(candidate), "Đã ghi nhận gián đoạn / kết thúc sớm \"${candidate.title}\".")
+            ConfirmationActionResult.Applied(
+                listOf(candidate),
+                locale.tr(
+                    "Đã ghi nhận gián đoạn / kết thúc sớm \"${candidate.title}\".",
+                    "Recorded early stop for \"${candidate.title}\"."
+                )
+            )
         }
     }
 
@@ -348,16 +438,29 @@ object ConfirmationEngine {
         existingRecords: List<LedgerRecord>,
         activeTimer: ActiveTimerSession? = null,
         nowEpochMs: Long,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): ConfirmationActionResult {
-        if (existing.isCancelled) return ConfirmationActionResult.Invalid("Hoạt động đã bị hủy.")
+        if (existing.isCancelled) {
+            return ConfirmationActionResult.Invalid(locale.tr("Hoạt động đã bị hủy.", "This activity was cancelled."))
+        }
         val start = existing.startedAt ?: nowEpochMs
         if (newEndedAtMs <= nowEpochMs) {
-            return ConfirmationActionResult.Invalid("Giờ kết thúc mới phải lớn hơn thời điểm hiện tại.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Giờ kết thúc mới phải lớn hơn thời điểm hiện tại.",
+                    "New end time must be later than now."
+                )
+            )
         }
         val totalSecs = ((newEndedAtMs - start) / 1000L)
         if (totalSecs < 60L || totalSecs > 86_400L) {
-            return ConfirmationActionResult.Invalid("Tổng thời lượng sau khi tiếp tục phải từ 1 phút đến 24 giờ.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Tổng thời lượng sau khi tiếp tục phải từ 1 phút đến 24 giờ.",
+                    "Total duration after extending must be between 1 minute and 24 hours."
+                )
+            )
         }
         val effectiveDate = Instant.ofEpochMilli(start).atZone(zoneId).toLocalDate().toString()
         val candidate = existing.copy(
@@ -387,7 +490,13 @@ object ConfirmationEngine {
         return if (conflicts.isNotEmpty()) {
             ConfirmationActionResult.Overlap(candidate, conflicts)
         } else {
-            ConfirmationActionResult.Applied(listOf(candidate), "Tiếp tục \"${candidate.title}\"; sẽ nhắc xác nhận lại khi tới giờ kết thúc mới.")
+            ConfirmationActionResult.Applied(
+                listOf(candidate),
+                locale.tr(
+                    "Tiếp tục \"${candidate.title}\"; sẽ nhắc xác nhận lại khi tới giờ kết thúc mới.",
+                    "Extended \"${candidate.title}\"; we'll remind you to confirm at the new end time."
+                )
+            )
         }
     }
 
@@ -399,18 +508,34 @@ object ConfirmationEngine {
         existing: LedgerRecord,
         deltaMinutes: Int,
         nowEpochMs: Long,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): ConfirmationActionResult {
         if (existing.isCancelled || existing.resolveLayerAt(nowEpochMs) != TimeLayer.PLANNED) {
-            return ConfirmationActionResult.Invalid("Chỉ điều chỉnh nhanh thời lượng cho hoạt động Dự kiến.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Chỉ điều chỉnh nhanh thời lượng cho hoạt động Dự kiến.",
+                    "Quick duration resize is only available for Planned activities."
+                )
+            )
         }
         val currentMinutes = ((existing.durationSeconds + 30L) / 60L).toInt().coerceAtLeast(1)
         val newMinutes = currentMinutes + deltaMinutes
         if (newMinutes < 5) {
-            return ConfirmationActionResult.Invalid("Hoạt động dự kiến cần tối thiểu 5 phút.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Hoạt động dự kiến cần tối thiểu 5 phút.",
+                    "A planned activity must be at least 5 minutes."
+                )
+            )
         }
         if (newMinutes > 1440) {
-            return ConfirmationActionResult.Invalid("Hoạt động dự kiến tối đa 24 giờ trong một thẻ.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Hoạt động dự kiến tối đa 24 giờ trong một thẻ.",
+                    "A planned activity cannot exceed 24 hours."
+                )
+            )
         }
         val hasTimedRange = existing.startedAt != null && existing.endedAt != null
         val newStart = existing.startedAt
@@ -436,7 +561,8 @@ object ConfirmationEngine {
             plannedEndedAt = newEnd,
             plannedDurationSeconds = newMinutes * 60L,
             taskId = existing.taskId,
-            habitId = existing.habitId
+            habitId = existing.habitId,
+            locale = locale
         )
         return when (built) {
             is ValidationResult.Invalid -> ConfirmationActionResult.Invalid(built.message)
@@ -450,11 +576,13 @@ object ConfirmationEngine {
                     taskId = existing.taskId,
                     habitId = existing.habitId
                 )
+                val durStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(updated.durationSeconds, locale)
                 ConfirmationActionResult.Applied(
                     updatedRecords = listOf(updated),
-                    messageVi = "Đã điều chỉnh dự kiến \"${updated.title}\" thành ${
-                        LedgerAnalyticsCalculator.formatCompactDurationSeconds(updated.durationSeconds)
-                    }."
+                    messageVi = locale.tr(
+                        "Đã điều chỉnh dự kiến \"${updated.title}\" thành $durStr.",
+                        "Updated planned duration for \"${updated.title}\" to $durStr."
+                    )
                 )
             }
         }
@@ -468,20 +596,34 @@ object ConfirmationEngine {
         existing: LedgerRecord,
         deltaMinutes: Int,
         nowEpochMs: Long,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): ConfirmationActionResult {
         if (deltaMinutes == 0) {
-            return ConfirmationActionResult.Applied(listOf(existing), "Khung giờ không đổi.")
+            return ConfirmationActionResult.Applied(
+                listOf(existing),
+                locale.tr("Khung giờ không đổi.", "Time window unchanged.")
+            )
         }
         val isPlannedRecord = (existing.layer == TimeLayer.PLANNED ||
             existing.status.equals("PLANNED", ignoreCase = true)) && !existing.isCancelled
         if (!isPlannedRecord) {
-            return ConfirmationActionResult.Invalid("Chỉ dùng nút dịch khung giờ cho hoạt động Dự kiến.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Chỉ dùng nút dịch khung giờ cho hoạt động Dự kiến.",
+                    "Time shifting is only available for Planned activities."
+                )
+            )
         }
         val oldStart = existing.startedAt
         val oldEnd = existing.endedAt
         if (oldStart == null || oldEnd == null || oldEnd <= oldStart) {
-            return ConfirmationActionResult.Invalid("Mục này chưa có mốc giờ cố định để dịch; hãy bấm Điều chỉnh.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Mục này chưa có mốc giờ cố định để dịch; hãy bấm Điều chỉnh.",
+                    "This item has no fixed time range to shift; tap Edit instead."
+                )
+            )
         }
         val deltaMs = deltaMinutes.toLong() * 60_000L
         val newStart = oldStart + deltaMs
@@ -509,7 +651,8 @@ object ConfirmationEngine {
             plannedEndedAt = newEnd,
             plannedDurationSeconds = durSecs,
             taskId = existing.taskId,
-            habitId = existing.habitId
+            habitId = existing.habitId,
+            locale = locale
         )
         return when (built) {
             is ValidationResult.Invalid -> ConfirmationActionResult.Invalid(built.message)
@@ -528,11 +671,13 @@ object ConfirmationEngine {
                 val formatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
                 val startHm = formatter.format(Instant.ofEpochMilli(newStart).atZone(zoneId))
                 val endHm = formatter.format(Instant.ofEpochMilli(newEnd).atZone(zoneId))
+                val durStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(durSecs, locale)
                 ConfirmationActionResult.Applied(
                     updatedRecords = listOf(updated),
-                    messageVi = "Đã dịch khung giờ \"${updated.title}\" sang ${startHm}–${endHm} (giữ nguyên ${
-                        LedgerAnalyticsCalculator.formatCompactDurationSeconds(durSecs)
-                    })."
+                    messageVi = locale.tr(
+                        "Đã dịch khung giờ \"${updated.title}\" sang ${startHm}–${endHm} (giữ nguyên $durStr).",
+                        "Shifted \"${updated.title}\" to ${startHm}–${endHm} (kept $durStr)."
+                    )
                 )
             }
         }
@@ -541,7 +686,8 @@ object ConfirmationEngine {
     /** Hủy hoạt động (CANCELLED): 0s thực tế, không chiếm overlap, giữ bản ghi cho AI Coach phân tích. */
     fun cancelRecord(
         existing: LedgerRecord,
-        nowEpochMs: Long
+        nowEpochMs: Long,
+        locale: AppLocale = AppLocale.VI
     ): ConfirmationActionResult {
         val cancelled = existing.copy(
             layer = TimeLayer.PLANNED,
@@ -554,7 +700,13 @@ object ConfirmationEngine {
             overlapResolutionRaw = OverlapResolution.NONE.name,
             overlapWithTitle = null
         )
-        return ConfirmationActionResult.Applied(listOf(cancelled), "Đã đánh dấu hủy \"${existing.title}\" (không tính vào thực tế).")
+        return ConfirmationActionResult.Applied(
+            listOf(cancelled),
+            locale.tr(
+                "Đã đánh dấu hủy \"${existing.title}\" (không tính vào thực tế).",
+                "Cancelled \"${existing.title}\" (excluded from actuals)."
+            )
+        )
     }
 
     /**
@@ -571,19 +723,40 @@ object ConfirmationEngine {
         existingRecords: List<LedgerRecord>,
         activeTimer: ActiveTimerSession? = null,
         nowEpochMs: Long,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): ConfirmationActionResult {
         if (existing.isCancelled) {
-            return ConfirmationActionResult.Invalid("Hoạt động đã bị hủy, không thể kéo đổi giờ.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Hoạt động đã bị hủy, không thể kéo đổi giờ.",
+                    "Cancelled activities cannot be moved or resized."
+                )
+            )
         }
         val parsed = LedgerValidator.parseTimeRangeToEpochMillis(newDateLocal, newStartHm, newEndHm, zoneId)
-            ?: return ConfirmationActionResult.Invalid("Khung giờ mới không hợp lệ ($newStartHm – $newEndHm).")
+            ?: return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Khung giờ mới không hợp lệ ($newStartHm – $newEndHm).",
+                    "Invalid time range ($newStartHm – $newEndHm)."
+                )
+            )
         val durSecs = (parsed.second - parsed.first) / 1000L
         if (durSecs < 5 * 60L) {
-            return ConfirmationActionResult.Invalid("Thời lượng tối thiểu khi kéo trên lịch là 5 phút.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Thời lượng tối thiểu khi kéo trên lịch là 5 phút.",
+                    "Minimum duration when dragging on the schedule is 5 minutes."
+                )
+            )
         }
         if (durSecs > 86_400L) {
-            return ConfirmationActionResult.Invalid("Một hoạt động trên lịch không vượt quá 24 giờ.")
+            return ConfirmationActionResult.Invalid(
+                locale.tr(
+                    "Một hoạt động trên lịch không vượt quá 24 giờ.",
+                    "A scheduled activity cannot exceed 24 hours."
+                )
+            )
         }
 
         val isPlanOnly = existing.layer == TimeLayer.PLANNED || existing.status.equals("PLANNED", ignoreCase = true)
@@ -609,7 +782,8 @@ object ConfirmationEngine {
                 plannedEndedAt = parsed.second,
                 plannedDurationSeconds = durSecs,
                 taskId = existing.taskId,
-                habitId = existing.habitId
+                habitId = existing.habitId,
+                locale = locale
             )
             return when (built) {
                 is ValidationResult.Invalid -> ConfirmationActionResult.Invalid(built.message)
@@ -627,7 +801,10 @@ object ConfirmationEngine {
                     )
                     ConfirmationActionResult.Applied(
                         updatedRecords = listOf(updated),
-                        messageVi = "Đã cập nhật lịch dự kiến \"${updated.title}\" (${newStartHm}–${newEndHm})."
+                        messageVi = locale.tr(
+                            "Đã cập nhật lịch dự kiến \"${updated.title}\" (${newStartHm}–${newEndHm}).",
+                            "Updated planned block \"${updated.title}\" (${newStartHm}–${newEndHm})."
+                        )
                     )
                 }
             }
@@ -645,20 +822,32 @@ object ConfirmationEngine {
             existingRecords = existingRecords,
             activeTimer = activeTimer,
             nowEpochMs = nowEpochMs,
-            zoneId = zoneId
+            zoneId = zoneId,
+            locale = locale
         )
     }
 
     /** Tạo nội dung xác nhận xóa công việc, luôn nêu rõ tên việc và tác động tới các bước con. */
-    fun buildTaskDeleteCopy(task: TaskItem): DeleteConfirmationCopy {
+    fun buildTaskDeleteCopy(task: TaskItem, locale: AppLocale = AppLocale.VI): DeleteConfirmationCopy {
         val subtaskNotice = if (task.subtasks.isNotEmpty()) {
-            "Toàn bộ ${task.subtasks.size} bước con của công việc này cũng sẽ bị xóa vĩnh viễn."
+            locale.tr(
+                "Toàn bộ ${task.subtasks.size} bước con của công việc này cũng sẽ bị xóa vĩnh viễn.",
+                "All ${task.subtasks.size} subtasks of this task will also be permanently deleted."
+            )
         } else {
-            "Mọi bước con (nếu có) của công việc này cũng sẽ bị xóa vĩnh viễn."
+            locale.tr(
+                "Mọi bước con (nếu có) của công việc này cũng sẽ bị xóa vĩnh viễn.",
+                "Any subtasks of this task will also be permanently deleted."
+            )
         }
         return DeleteConfirmationCopy(
-            titleVi = "Xóa công việc?",
-            messageVi = "Bạn có chắc chắn muốn xóa công việc \"${task.title}\"? $subtaskNotice Các phiên thực tế đã đo hoặc đã ghi trên Lịch vẫn được giữ nguyên."
+            titleVi = locale.tr("Xóa công việc?", "Delete task?"),
+            messageVi = locale.tr(
+                "Bạn có chắc chắn muốn xóa công việc \"${task.title}\"? $subtaskNotice Các phiên thực tế đã đo hoặc đã ghi trên Lịch vẫn được giữ nguyên.",
+                "Delete \"${task.title}\"? $subtaskNotice Existing measured sessions and logged schedule records will be kept."
+            ),
+            confirmLabelVi = locale.tr("Xóa", "Delete"),
+            cancelLabelVi = locale.tr("Hủy", "Cancel")
         )
     }
 
@@ -667,7 +856,8 @@ object ConfirmationEngine {
         record: LedgerRecord,
         nowEpochMs: Long,
         todayDateLocal: String,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): DeleteConfirmationCopy {
         val resolvedLayer = record.resolveLayerAt(nowEpochMs, todayDateLocal)
         val recZone = runCatching { ZoneId.of(record.timezone) }.getOrDefault(zoneId)
@@ -679,41 +869,72 @@ object ConfirmationEngine {
         } else {
             ""
         }
-        val durText = LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds)
+        val durText = LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds, locale)
         val actualSecs = record.actualElapsedSecondsAt(nowEpochMs, todayDateLocal)
-        val actualText = LedgerAnalyticsCalculator.formatCompactDurationSeconds(actualSecs)
+        val actualText = LedgerAnalyticsCalculator.formatCompactDurationSeconds(actualSecs, locale)
+        val confirmLbl = locale.tr("Xóa", "Delete")
+        val cancelLbl = locale.tr("Hủy", "Cancel")
 
         return when {
             resolvedLayer == TimeLayer.PLANNED || record.isCancelled -> DeleteConfirmationCopy(
-                titleVi = "Xóa lịch dự kiến?",
-                messageVi = "Bạn có chắc chắn muốn xóa lịch dự kiến \"${record.title}\"$windowSuffix ($durText)? Mục này chưa tính vào giờ thực tế, nên tổng giờ đã ghi (kể cả các phiên đã đo) vẫn được giữ nguyên."
+                titleVi = locale.tr("Xóa lịch dự kiến?", "Delete planned activity?"),
+                messageVi = locale.tr(
+                    "Bạn có chắc chắn muốn xóa lịch dự kiến \"${record.title}\"$windowSuffix ($durText)? Mục này chưa tính vào giờ thực tế, nên tổng giờ đã ghi (kể cả các phiên đã đo) vẫn được giữ nguyên.",
+                    "Delete planned item \"${record.title}\"$windowSuffix ($durText)? It isn't counted in actual time, so your logged totals stay intact."
+                ),
+                confirmLabelVi = confirmLbl,
+                cancelLabelVi = cancelLbl
             )
             resolvedLayer == TimeLayer.ACTIVE -> DeleteConfirmationCopy(
-                titleVi = "Xóa hoạt động đang diễn ra?",
+                titleVi = locale.tr("Xóa hoạt động đang diễn ra?", "Delete active activity?"),
                 messageVi = if (actualSecs > 0L) {
-                    "Bạn có chắc chắn muốn xóa hoạt động đang diễn ra \"${record.title}\"$windowSuffix? Phần đã tính thực tế ($actualText) sẽ bị trừ khỏi tổng giờ đã ghi của ngày ${record.date}."
+                    locale.tr(
+                        "Bạn có chắc chắn muốn xóa hoạt động đang diễn ra \"${record.title}\"$windowSuffix? Phần đã tính thực tế ($actualText) sẽ bị trừ khỏi tổng giờ đã ghi của ngày ${record.date}.",
+                        "Delete active entry \"${record.title}\"$windowSuffix? Its recorded portion ($actualText) will be removed from ${record.date}'s total."
+                    )
                 } else {
-                    "Bạn có chắc chắn muốn xóa hoạt động \"${record.title}\"$windowSuffix? Mục này chưa cộng vào tổng giờ đã ghi nên tổng giờ thực tế không đổi."
-                }
+                    locale.tr(
+                        "Bạn có chắc chắn muốn xóa hoạt động \"${record.title}\"$windowSuffix? Mục này chưa cộng vào tổng giờ đã ghi nên tổng giờ thực tế không đổi.",
+                        "Delete \"${record.title}\"$windowSuffix? Nothing has been added to actual totals yet."
+                    )
+                },
+                confirmLabelVi = confirmLbl,
+                cancelLabelVi = cancelLbl
             )
             record.isNeedsReconciliation -> DeleteConfirmationCopy(
-                titleVi = "Xóa bản ghi chờ đối soát?",
-                messageVi = "Bạn có chắc chắn muốn xóa bản ghi \"${record.title}\"$windowSuffix ($durText)? Mục này đang chờ đối soát (chưa tính vào tổng giờ đã ghi) nên tổng giờ đã ghi không đổi."
+                titleVi = locale.tr("Xóa bản ghi chờ đối soát?", "Delete record pending review?"),
+                messageVi = locale.tr(
+                    "Bạn có chắc chắn muốn xóa bản ghi \"${record.title}\"$windowSuffix ($durText)? Mục này đang chờ đối soát (chưa tính vào tổng giờ đã ghi) nên tổng giờ đã ghi không đổi.",
+                    "Delete \"${record.title}\"$windowSuffix ($durText)? It is awaiting overlap review and hasn't been counted in actual totals."
+                ),
+                confirmLabelVi = confirmLbl,
+                cancelLabelVi = cancelLbl
             )
             else -> {
-                val kindVi = when (resolvedLayer) {
-                    TimeLayer.MEASURED -> "đã đo"
-                    TimeLayer.REPORTED_TIMED -> "đã ghi có giờ"
-                    else -> "chưa gắn giờ"
+                val kindLbl = when (resolvedLayer) {
+                    TimeLayer.MEASURED -> locale.tr("đã đo", "measured")
+                    TimeLayer.REPORTED_TIMED -> locale.tr("đã ghi có giờ", "logged timed")
+                    else -> locale.tr("chưa gắn giờ", "untimed")
                 }
-                val impactVi = if (resolvedLayer == TimeLayer.REPORTED_UNTIMED) {
-                    "Thời lượng $durText này sẽ bị trừ khỏi tổng giờ đã ghi của ngày ${record.date}."
+                val impactMsg = if (resolvedLayer == TimeLayer.REPORTED_UNTIMED) {
+                    locale.tr(
+                        "Thời lượng $durText này sẽ bị trừ khỏi tổng giờ đã ghi của ngày ${record.date}.",
+                        "$durText will be subtracted from ${record.date}'s total."
+                    )
                 } else {
-                    "Phần thực tế $actualText này sẽ bị trừ khỏi tổng giờ đã ghi của ngày ${record.date}."
+                    locale.tr(
+                        "Phần thực tế $actualText này sẽ bị trừ khỏi tổng giờ đã ghi của ngày ${record.date}.",
+                        "$actualText of recorded time will be subtracted from ${record.date}'s total."
+                    )
                 }
                 DeleteConfirmationCopy(
-                    titleVi = "Xóa bản ghi thực tế?",
-                    messageVi = "Bạn có chắc chắn muốn xóa bản ghi thực tế ($kindVi) \"${record.title}\"$windowSuffix ($durText)? $impactVi"
+                    titleVi = locale.tr("Xóa bản ghi thực tế?", "Delete actual record?"),
+                    messageVi = locale.tr(
+                        "Bạn có chắc chắn muốn xóa bản ghi thực tế ($kindLbl) \"${record.title}\"$windowSuffix ($durText)? $impactMsg",
+                        "Delete $kindLbl record \"${record.title}\"$windowSuffix ($durText)? $impactMsg"
+                    ),
+                    confirmLabelVi = confirmLbl,
+                    cancelLabelVi = cancelLbl
                 )
             }
         }
@@ -722,12 +943,13 @@ object ConfirmationEngine {
     /** Dựng thông tin hiển thị việc gốc khi mở lại lịch hoặc bản ghi có gắn taskId. */
     fun buildLinkedTaskDisplay(
         record: LedgerRecord,
-        linkedTask: TaskItem?
+        linkedTask: TaskItem?,
+        locale: AppLocale = AppLocale.VI
     ): LinkedTaskDisplay? {
         if (record.taskId.isNullOrBlank()) return null
         if (linkedTask == null) {
             return LinkedTaskDisplay(
-                labelVi = "Thuộc công việc: (việc gốc đã bị xóa)",
+                labelVi = locale.tr("Thuộc công việc: (việc gốc đã bị xóa)", "Linked task: (original task deleted)"),
                 detailVi = null,
                 isMissingTask = true
             )
@@ -735,12 +957,13 @@ object ConfirmationEngine {
         val detailParts = buildList {
             linkedTask.dueDateLocal?.takeIf { it.isNotBlank() }?.let { d ->
                 val shortDate = if (d.length >= 10) d.substring(5) else d
-                add(if (!linkedTask.dueTimeLocal.isNullOrBlank()) "Hạn $shortDate ${linkedTask.dueTimeLocal}" else "Hạn $shortDate")
+                val duePrefix = locale.tr("Hạn", "Due")
+                add(if (!linkedTask.dueTimeLocal.isNullOrBlank()) "$duePrefix $shortDate ${linkedTask.dueTimeLocal}" else "$duePrefix $shortDate")
             }
-            if (linkedTask.isDone) add("Đã hoàn thành")
+            if (linkedTask.isDone) add(locale.tr("Đã hoàn thành", "Completed"))
         }.joinToString(" · ").takeIf { it.isNotBlank() }
         return LinkedTaskDisplay(
-            labelVi = "Thuộc công việc: ${linkedTask.title}",
+            labelVi = locale.tr("Thuộc công việc: ${linkedTask.title}", "Linked task: ${linkedTask.title}"),
             detailVi = detailParts,
             isMissingTask = false
         )

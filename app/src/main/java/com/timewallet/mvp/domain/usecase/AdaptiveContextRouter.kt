@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.AiReadPermissions
 import com.timewallet.mvp.domain.model.Tag
 import com.timewallet.mvp.domain.model.TimeCategory
@@ -17,13 +18,16 @@ enum class ContextRouteMode {
 
 enum class DayTimeWindow(
     val labelVi: String,
+    val labelEn: String,
     val startMinute: Int,
     val endMinute: Int
 ) {
-    MORNING("Buổi sáng", 0, 12 * 60),
-    AFTERNOON("Buổi chiều", 12 * 60, 18 * 60),
-    EVENING("Buổi tối", 18 * 60, 24 * 60),
-    ANY("Trong ngày", 0, 24 * 60)
+    MORNING("Buổi sáng", "Morning", 0, 12 * 60),
+    AFTERNOON("Buổi chiều", "Afternoon", 12 * 60, 18 * 60),
+    EVENING("Buổi tối", "Evening", 18 * 60, 24 * 60),
+    ANY("Trong ngày", "Anytime", 0, 24 * 60);
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String = if (locale == AppLocale.EN) labelEn else labelVi
 }
 
 data class ContextRouteDecision(
@@ -56,38 +60,38 @@ object AdaptiveContextRouter {
     private val vi = Locale("vi", "VN")
 
     private val advisoryIntentRegex = Rx.uni(
-        """(?<![\p{L}\p{N}])(?:nên\s+(?:làm|học|đọc|tập|chạy|xếp|ưu\s*tiên|chọn|bắt\s+đầu)|làm\s+gì|học\s+gì|tập\s+gì|đọc\s+gì|gợi\s*ý|đề\s*xuất|tư\s*vấn|xếp\s*lịch|sắp\s*xếp|bố\s*trí|chèn\s+vào|rảnh(?:\s+lúc\s+nào|\s+không|\s+giờ\s+nào)?|trống(?:\s+lúc\s+nào|\s+giờ\s+nào|\s+không)?|khả\s*thi|hợp\s*lý|đủ\s+giờ|kịp\s+không|còn\s+thiếu(?:\s+bao\s+nhiêu)?|vào\s+lúc\s+nào|khung\s+giờ\s+nào|lúc\s+nào\s+(?:tốt|hợp|tiện|rảnh))(?!\p{L})""",
+        """(?<![\p{L}\p{N}])(?:nên\s+(?:làm|học|đọc|tập|chạy|xếp|ưu\s*tiên|chọn|bắt\s+đầu)|làm\s+gì|học\s+gì|tập\s+gì|đọc\s+gì|gợi\s*ý|đề\s*xuất|tư\s*vấn|xếp\s*lịch|sắp\s*xếp|bố\s*trí|chèn\s+vào|rảnh(?:\s+lúc\s+nào|\s+không|\s+giờ\s+nào)?|trống(?:\s+lúc\s+nào|\s+giờ\s+nào|\s+không)?|khả\s*thi|hợp\s*lý|đủ\s+giờ|kịp\s+không|còn\s+thiếu(?:\s+bao\s+nhiêu)?|vào\s+lúc\s+nào|khung\s+giờ\s+nào|lúc\s+nào\s+(?:tốt|hợp|tiện|rảnh)|what\s+should\s+i|recommend|suggest|advise|schedule\s+(?:a|an|my|time|today|tomorrow)?|plan\s+(?:my|for|today|tomorrow)|free\s+slot|open\s+slot|am\s+i\s+free|available\s+(?:slot|time)|feasible|enough\s+time|when\s+(?:can|should)\s+i|still\s+need|how\s+much\s+short)(?!\p{L})""",
         RegexOption.IGNORE_CASE
     )
 
     private val followUpPromptRegex = Rx.uni(
-        """^(?:vậy|thế|thế\s+còn|còn|nhưng|nếu\s+vậy|nếu\s+thế|rồi)(?:\s|$)|thì\s+sao\b|sao\s+nữa\b|tiếp\s+theo\s+thì\b""",
+        """^(?:vậy|thế|thế\s+còn|còn|nhưng|nếu\s+vậy|nếu\s+thế|rồi|how\s+about|what\s+about|and\s+(?:tomorrow|tonight)|then)(?:\s|$)|thì\s+sao\b|sao\s+nữa\b|tiếp\s+theo\s+thì\b""",
         RegexOption.IGNORE_CASE
     )
 
     private val scheduleCueRegex = Rx.uni(
-        """(?<![\p{L}\p{N}])(?:lịch|rảnh|trống|khung\s+giờ|slot|giờ\s+nào|lúc\s+nào|xếp|chèn|tối\s+nay|tối\s+mai|sáng\s+mai|chiều\s+mai|ngày\s+mai|hôm\s+nay|buổi\s+(?:sáng|chiều|tối)|cuối\s+tuần|khả\s*thi|kịp)(?!\p{L})""",
+        """(?<![\p{L}\p{N}])(?:lịch|rảnh|trống|khung\s+giờ|slot|giờ\s+nào|lúc\s+nào|xếp|chèn|tối\s+nay|tối\s+mai|sáng\s+mai|chiều\s+mai|ngày\s+mai|hôm\s+nay|buổi\s+(?:sáng|chiều|tối)|cuối\s+tuần|khả\s*thi|kịp|schedule|calendar|free|open|available|tonight|tomorrow|today|morning|afternoon|evening|weekend)(?!\p{L})""",
         RegexOption.IGNORE_CASE
     )
 
     private val goalCueRegex = Rx.uni(
-        """(?<![\p{L}\p{N}])(?:mục\s*tiêu|thiếu|đạt\s+chưa|tiến\s*độ|hạn\s*mức|ngân\s*sách|ưu\s*tiên|cân\s*bằng|coach|nhận\s*xét|tóm\s*tắt)(?!\p{L})""",
+        """(?<![\p{L}\p{N}])(?:mục\s*tiêu|thiếu|đạt\s+chưa|tiến\s*độ|hạn\s*mức|ngân\s*sách|ưu\s*tiên|cân\s*bằng|coach|nhận\s*xét|tóm\s*tắt|goal|goals|target|targets|budget|limit|cap|progress|behind|priority|balance|summary)(?!\p{L})""",
         RegexOption.IGNORE_CASE
     )
 
     private val taskCueRegex = Rx.uni(
-        """(?<![\p{L}\p{N}])(?:việc|task|inbox|công\s*việc|deadline|hạn|làm\s+gì|làm\s+nào|cần\s+làm)(?!\p{L})""",
+        """(?<![\p{L}\p{N}])(?:việc|task|inbox|công\s*việc|deadline|hạn|làm\s+gì|làm\s+nào|cần\s+làm|todo|to-do|due)(?!\p{L})""",
         RegexOption.IGNORE_CASE
     )
 
     private val habitCueRegex = Rx.uni(
-        """(?<![\p{L}\p{N}])(?:thói\s*quen|habit|chuỗi|streak|duy\s*trì)(?!\p{L})""",
+        """(?<![\p{L}\p{N}])(?:thói\s*quen|habit|habits|chuỗi|streak|duy\s*trì|routine)(?!\p{L})""",
         RegexOption.IGNORE_CASE
     )
 
-    private val tomorrowRegex = Rx.uni("""(?<![\p{L}\p{N}])(?:ngày\s+)?mai(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
-    private val dayAfterRegex = Rx.uni("""(?<![\p{L}\p{N}])(?:ngày\s+kia|ngày\s+mốt)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
-    private val todayRegex = Rx.uni("""(?<![\p{L}\p{N}])(?:hôm\s+nay|tối\s+nay|chiều\s+nay|sáng\s+nay|trưa\s+nay|đêm\s+nay)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+    private val tomorrowRegex = Rx.uni("""(?<![\p{L}\p{N}])(?:(?:ngày\s+)?mai|tomorrow)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+    private val dayAfterRegex = Rx.uni("""(?<![\p{L}\p{N}])(?:ngày\s+kia|ngày\s+mốt|day\s+after\s+tomorrow)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+    private val todayRegex = Rx.uni("""(?<![\p{L}\p{N}])(?:hôm\s+nay|tối\s+nay|chiều\s+nay|sáng\s+nay|trưa\s+nay|đêm\s+nay|today|tonight|this\s+(?:morning|afternoon|evening))(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
 
     fun decide(
         userText: String,
@@ -124,7 +128,9 @@ object AdaptiveContextRouter {
         val looksFollowUp = pendingFollowUp ||
             followUpPromptRegex.containsMatchIn(restored) ||
             followUpPromptRegex.containsMatchIn(normalized)
-        val isPastPeriodOnly = Rx.uni("""(?<![\p{L}\p{N}])(?:hôm\s+qua|hôm\s+kia|tuần\s+trước|tháng\s+trước|\d{1,3}\s*ngày\s*(?:qua|trước))(?![\p{L}\p{N}])""").containsMatchIn(restored)
+        val isPastPeriodOnly = Rx.uni(
+            """(?<![\p{L}\p{N}])(?:hôm\s+qua|hôm\s+kia|tuần\s+trước|tháng\s+trước|\d{1,3}\s*ngày\s*(?:qua|trước)|yesterday|last\s+week|last\s+month|(?:past|last)\s+\d{1,3}\s+days)(?![\p{L}\p{N}])"""
+        ).containsMatchIn(restored)
         val hasTopicContinuity = validContinuity != null && validContinuity.hasAdvisoryTopic && !isPastPeriodOnly
 
         // Nếu không phải tư vấn và không phải nối tiếp một chủ đề tư vấn đang mở:
@@ -224,7 +230,7 @@ object AdaptiveContextRouter {
         dayAfterRegex.containsMatchIn(restored) -> today.plusDays(2)
         tomorrowRegex.containsMatchIn(restored) -> today.plusDays(1)
         todayRegex.containsMatchIn(restored) -> today
-        restored.contains("cuối tuần") -> {
+        restored.contains("cuối tuần") || restored.contains("weekend") -> {
             val sat = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
             if (sat.isBefore(today)) today.with(TemporalAdjusters.next(DayOfWeek.SATURDAY)) else sat
         }
@@ -235,18 +241,18 @@ object AdaptiveContextRouter {
         restored: String,
         continuityWindow: DayTimeWindow?
     ): DayTimeWindow = when {
-        Rx.uni("""(?<![\p{L}\p{N}])(?:sáng|buổi\s+sáng)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> DayTimeWindow.MORNING
-        Rx.uni("""(?<![\p{L}\p{N}])(?:trưa|chiều|buổi\s+chiều)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> DayTimeWindow.AFTERNOON
-        Rx.uni("""(?<![\p{L}\p{N}])(?:tối|đêm|khuya|buổi\s+tối)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> DayTimeWindow.EVENING
+        Rx.uni("""(?<![\p{L}\p{N}])(?:sáng|buổi\s+sáng|morning)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> DayTimeWindow.MORNING
+        Rx.uni("""(?<![\p{L}\p{N}])(?:trưa|chiều|buổi\s+chiều|noon|afternoon)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> DayTimeWindow.AFTERNOON
+        Rx.uni("""(?<![\p{L}\p{N}])(?:tối|đêm|khuya|buổi\s+tối|evening|tonight|night)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> DayTimeWindow.EVENING
         else -> continuityWindow ?: DayTimeWindow.ANY
     }
 
     internal fun detectCategory(restored: String): TimeCategory? = when {
-        Rx.uni("""(?<![\p{L}\p{N}])(?:học|ôn|đọc\s+sách|nghiên\s+cứu|ngoại\s+ngữ|lập\s+trình|code\s+ai)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> TimeCategory.LEARN
-        Rx.uni("""(?<![\p{L}\p{N}])(?:làm\s+việc|công\s*việc|deep\s+work|dự\s+án|báo\s+cáo|họp)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> TimeCategory.WORK
-        Rx.uni("""(?<![\p{L}\p{N}])(?:tập|chạy\s+bộ|gym|thể\s+dục|sức\s*khỏe|vận\s*động)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> TimeCategory.HEALTH
-        Rx.uni("""(?<![\p{L}\p{N}])(?:nghỉ|thư\s+giãn|ngủ)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> TimeCategory.REST
-        Rx.uni("""(?<![\p{L}\p{N}])(?:giải\s+trí|xem\s+phim|game|chơi)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> TimeCategory.FUN
+        Rx.uni("""(?<![\p{L}\p{N}])(?:học|ôn|đọc\s+sách|nghiên\s+cứu|ngoại\s+ngữ|lập\s+trình|code\s+ai|study|learn|read|research|practice)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> TimeCategory.LEARN
+        Rx.uni("""(?<![\p{L}\p{N}])(?:làm\s+việc|công\s*việc|deep\s+work|dự\s+án|báo\s+cáo|họp|work|meeting|project|report|coding|review)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> TimeCategory.WORK
+        Rx.uni("""(?<![\p{L}\p{N}])(?:tập|chạy\s+bộ|gym|thể\s+dục|sức\s*khỏe|vận\s*động|workout|exercise|run|fitness|health)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> TimeCategory.HEALTH
+        Rx.uni("""(?<![\p{L}\p{N}])(?:nghỉ|thư\s+giãn|ngủ|rest|relax|sleep|nap)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> TimeCategory.REST
+        Rx.uni("""(?<![\p{L}\p{N}])(?:giải\s+trí|xem\s+phim|game|chơi|entertainment|fun|movie|gaming)(?![\p{L}\p{N}])""").containsMatchIn(restored) -> TimeCategory.FUN
         else -> null
     }
 

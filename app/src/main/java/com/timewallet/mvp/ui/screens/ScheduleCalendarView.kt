@@ -92,7 +92,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.domain.model.LedgerRecord
 import com.timewallet.mvp.domain.model.TaskItem
 import com.timewallet.mvp.domain.model.TimeCategory
@@ -203,8 +207,10 @@ fun ScheduleCalendarView(
     onRecordedSummaryClick: (() -> Unit)? = null,
     onSwitchToTimelineMode: (() -> Unit)? = null,
     nowEpochMs: Long = System.currentTimeMillis(),
-    tasks: List<TaskItem> = emptyList()
+    tasks: List<TaskItem> = emptyList(),
+    onRequestDayPlan: (() -> Unit)? = null
 ) {
+    val appLocale = LocalAppLocale.current
     val tasksById = remember(tasks) { tasks.associateBy { it.id } }
     val zone = remember { ZoneId.systemDefault() }
     val today = remember(todayDateLocal) { runCatching { LocalDate.parse(todayDateLocal) }.getOrDefault(LocalDate.now(zone)) }
@@ -229,7 +235,7 @@ fun ScheduleCalendarView(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val multiDayModels = remember(selectedDate, viewMode, records, activeTimer, nowMs / 30_000L, categoryFilter, searchQuery) {
+    val multiDayModels = remember(selectedDate, viewMode, records, activeTimer, nowMs / 30_000L, categoryFilter, searchQuery, appLocale) {
         when (viewMode) {
             ScheduleViewMode.DAY -> listOf(
                 ScheduleGridEngine.buildDayScheduleModel(
@@ -239,7 +245,8 @@ fun ScheduleCalendarView(
                     nowEpochMs = nowMs,
                     zone = zone,
                     categoryFilter = categoryFilter,
-                    searchQuery = searchQuery
+                    searchQuery = searchQuery,
+                    locale = appLocale
                 )
             )
             ScheduleViewMode.THREE_DAYS -> {
@@ -252,7 +259,8 @@ fun ScheduleCalendarView(
                     nowEpochMs = nowMs,
                     zone = zone,
                     categoryFilter = categoryFilter,
-                    searchQuery = searchQuery
+                    searchQuery = searchQuery,
+                    locale = appLocale
                 )
             }
             ScheduleViewMode.WEEK -> {
@@ -265,14 +273,15 @@ fun ScheduleCalendarView(
                     nowEpochMs = nowMs,
                     zone = zone,
                     categoryFilter = categoryFilter,
-                    searchQuery = searchQuery
+                    searchQuery = searchQuery,
+                    locale = appLocale
                 )
             }
             ScheduleViewMode.MONTH -> emptyList()
         }
     }
 
-    val monthCells = remember(selectedDate, viewMode, records, activeTimer, nowMs / 30_000L, categoryFilter, searchQuery) {
+    val monthCells = remember(selectedDate, viewMode, records, activeTimer, nowMs / 30_000L, categoryFilter, searchQuery, appLocale) {
         if (viewMode == ScheduleViewMode.MONTH) {
             ScheduleGridEngine.buildMonthGrid(
                 yearMonth = YearMonth.from(selectedDate),
@@ -281,12 +290,13 @@ fun ScheduleCalendarView(
                 nowEpochMs = nowMs,
                 zone = zone,
                 categoryFilter = categoryFilter,
-                searchQuery = searchQuery
+                searchQuery = searchQuery,
+                locale = appLocale
             )
         } else emptyList()
     }
 
-    val selectedDayModel = remember(selectedDate, records, activeTimer, nowMs / 30_000L, categoryFilter, searchQuery) {
+    val selectedDayModel = remember(selectedDate, records, activeTimer, nowMs / 30_000L, categoryFilter, searchQuery, appLocale) {
         ScheduleGridEngine.buildDayScheduleModel(
             date = selectedDate,
             records = records,
@@ -294,7 +304,8 @@ fun ScheduleCalendarView(
             nowEpochMs = nowMs,
             zone = zone,
             categoryFilter = categoryFilter,
-            searchQuery = searchQuery
+            searchQuery = searchQuery,
+            locale = appLocale
         )
     }
 
@@ -492,8 +503,8 @@ fun ScheduleCalendarView(
                                             if (showBackButton) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .semantics { contentDescription = "Đóng lịch trình" }
-                                                        .walletClickable(onClickLabel = "Đóng lịch trình", onClick = onBackClick),
+                                                        .semantics { contentDescription = appLocale.tr("Đóng lịch trình", "Close schedule") }
+                                                        .walletClickable(onClickLabel = tr("Đóng lịch trình", "Close schedule"), onClick = onBackClick),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Box(
@@ -508,7 +519,7 @@ fun ScheduleCalendarView(
                                                 }
                                             }
                                             Text(
-                                                text = "Lịch trình",
+                                                text = tr("Lịch trình", "Schedule"),
                                                 fontSize = 16.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = WalletInk,
@@ -518,7 +529,7 @@ fun ScheduleCalendarView(
                                         }
                                         if (recordedSummaryBadge != null) {
                                             val badgeModifier = if (onRecordedSummaryClick != null) {
-                                                Modifier.walletClickable(onClickLabel = "Xem nhanh thống kê ví 24 giờ hôm nay") {
+                                                Modifier.walletClickable(onClickLabel = tr("Xem nhanh thống kê ví 24 giờ hôm nay", "View today's 24h breakdown")) {
                                                     onRecordedSummaryClick()
                                                 }
                                             } else {
@@ -573,8 +584,8 @@ fun ScheduleCalendarView(
                     ) {
                         Box(
                             modifier = Modifier
-                                .semantics { contentDescription = "Lùi thời gian" }
-                                .walletClickable(onClickLabel = "Lùi thời gian") {
+                                .semantics { contentDescription = appLocale.tr("Lùi thời gian", "Previous period") }
+                                .walletClickable(onClickLabel = tr("Lùi thời gian", "Previous period")) {
                                     onSelectDate(stepScheduleDate(selectedDate, viewMode, -1).toString())
                                 },
                             contentAlignment = Alignment.Center
@@ -590,12 +601,14 @@ fun ScheduleCalendarView(
                             }
                         }
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 32.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = formatScheduleRangeHeading(selectedDate, today, viewMode),
+                                text = formatScheduleRangeHeading(selectedDate, today, viewMode, appLocale),
                                 fontSize = if (viewMode == ScheduleViewMode.WEEK) 12.5.sp else 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = WalletInk,
@@ -605,7 +618,7 @@ fun ScheduleCalendarView(
                             )
                             if (selectedDate != today) {
                                 Box(
-                                    modifier = Modifier.walletClickable(onClickLabel = "Về hôm nay") {
+                                    modifier = Modifier.walletClickable(onClickLabel = tr("Về hôm nay", "Jump to today")) {
                                         onSelectDate(today.toString())
                                     },
                                     contentAlignment = Alignment.Center
@@ -618,7 +631,7 @@ fun ScheduleCalendarView(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "Hôm nay",
+                                            text = tr("Hôm nay", "Today"),
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = WalletMintAccent,
@@ -631,8 +644,8 @@ fun ScheduleCalendarView(
                         }
                         Box(
                             modifier = Modifier
-                                .semantics { contentDescription = "Tiến thời gian" }
-                                .walletClickable(onClickLabel = "Tiến thời gian") {
+                                .semantics { contentDescription = appLocale.tr("Tiến thời gian", "Next period") }
+                                .walletClickable(onClickLabel = tr("Tiến thời gian", "Next period")) {
                                     onSelectDate(stepScheduleDate(selectedDate, viewMode, +1).toString())
                                 },
                             contentAlignment = Alignment.Center
@@ -652,8 +665,8 @@ fun ScheduleCalendarView(
                             val hasActiveFilter = showSearchAndFilter || !categoryFilter.isNullOrBlank() || searchQuery.isNotBlank() || showLegend
                             Box(
                                 modifier = Modifier
-                                    .semantics { contentDescription = "Tùy chọn lịch trình" }
-                                    .walletClickable(onClickLabel = "Tùy chọn lịch trình") {
+                                    .semantics { contentDescription = appLocale.tr("Tùy chọn lịch trình", "Schedule options") }
+                                    .walletClickable(onClickLabel = tr("Tùy chọn lịch trình", "Schedule options")) {
                                         showCalendarMenu = true
                                     },
                                 contentAlignment = Alignment.Center
@@ -681,11 +694,13 @@ fun ScheduleCalendarView(
                                 containerColor = WalletCardBg,
                                 shape = RoundedCornerShape(14.dp)
                             ) {
+                                val actDurStr = AppTimeFormat.compactMinutes(headerActualMinutes, appLocale)
+                                val planDurStr = AppTimeFormat.compactMinutes(headerPlannedMinutes, appLocale)
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = "TT ${TimeRange.formatDuration(headerActualMinutes)} · KH ${TimeRange.formatDuration(headerPlannedMinutes)}" +
-                                                if (headerUnconfirmed > 0) " · Chờ $headerUnconfirmed" else "",
+                                            text = tr("TT $actDurStr · KH $planDurStr", "Act $actDurStr · Plan $planDurStr") +
+                                                if (headerUnconfirmed > 0) tr(" · Chờ $headerUnconfirmed", " · Pending $headerUnconfirmed") else "",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = WalletMuted
@@ -698,7 +713,7 @@ fun ScheduleCalendarView(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = "＋ Ghi mới hoạt động",
+                                            text = tr("＋ Ghi mới hoạt động", "＋ Add activity"),
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = WalletMintAccent
@@ -712,7 +727,7 @@ fun ScheduleCalendarView(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = if (showSearchAndFilter) "✓ Ẩn tìm & lọc" else "Tìm & lọc danh mục",
+                                            text = if (showSearchAndFilter) tr("✓ Ẩn tìm & lọc", "✓ Hide search & filter") else tr("Tìm & lọc danh mục", "Search & filter categories"),
                                             fontSize = 13.sp,
                                             color = WalletInk
                                         )
@@ -725,7 +740,7 @@ fun ScheduleCalendarView(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = if (showLegend) "✓ Ẩn chú giải màu" else "Hiện chú giải 4 trạng thái",
+                                            text = if (showLegend) tr("✓ Ẩn chú giải màu", "✓ Hide status legend") else tr("Hiện chú giải 4 trạng thái", "Show 4-state legend"),
                                             fontSize = 13.sp,
                                             color = WalletInk
                                         )
@@ -755,11 +770,12 @@ fun ScheduleCalendarView(
                         ) {
                             ScheduleViewMode.entries.forEach { mode ->
                                 val isSelected = mode == viewMode
+                                val modeLabel = mode.localizedLabel(appLocale)
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .semantics { this.selected = isSelected }
-                                        .walletClickable(onClickLabel = "Chế độ ${mode.label}", role = Role.Tab) {
+                                        .walletClickable(onClickLabel = tr("Chế độ $modeLabel", "$modeLabel view"), role = Role.Tab) {
                                             onSelectViewMode(mode)
                                         },
                                     contentAlignment = Alignment.Center
@@ -773,7 +789,7 @@ fun ScheduleCalendarView(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = mode.label,
+                                            text = modeLabel,
                                             fontSize = 10.5.sp,
                                             fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                             color = if (isSelected) WalletInk else WalletMuted,
@@ -784,11 +800,12 @@ fun ScheduleCalendarView(
                                 }
                             }
                         }
-                        // Khay "Chưa gắn giờ" + "+" điểm nhấn chính duy nhất màu xanh thương hiệu
+                        // Khay "Chưa gắn giờ" + "✦ Gợi ý" + "+" điểm nhấn chính duy nhất màu xanh thương hiệu
                         PinnedScheduleUtilityStrip(
                             untimedCount = untimedItems.size,
                             isPlacingUntimed = interactionState is ScheduleInteractionState.UntimedPlacement,
                             onOpenUntimedTray = { showUntimedSheet = true },
+                            onRequestDayPlan = onRequestDayPlan,
                             onQuickCreateNew = {
                                 onAddForSlot(selectedDate.toString(), null, null, selectedDate.isAfter(today))
                             }
@@ -812,7 +829,7 @@ fun ScheduleCalendarView(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Tìm tên hoạt động hoặc danh mục…", fontSize = 12.5.sp) },
+                        placeholder = { Text(tr("Tìm tên hoạt động hoặc danh mục…", "Search activity title or category…"), fontSize = 12.5.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -826,13 +843,13 @@ fun ScheduleCalendarView(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FilterBadgePill(
-                            label = "Tất cả",
+                            label = tr("Tất cả", "All"),
                             selected = categoryFilter == null,
                             onClick = { categoryFilter = null }
                         )
                         TimeCategory.entries.forEach { cat ->
                             FilterBadgePill(
-                                label = cat.displayName,
+                                label = cat.localizedName(appLocale),
                                 category = cat,
                                 selected = categoryFilter == cat.key,
                                 onClick = {
@@ -853,21 +870,24 @@ fun ScheduleCalendarView(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LegendStateChip(color = WalletMintAccent, label = "Đã thực hiện", solid = true)
-                LegendStateChip(color = PlannedAccentBlue, label = "Dự kiến", solid = false)
-                LegendStateChip(color = ActiveAccentCyan, label = "Đang diễn ra", solid = true, pulse = true)
-                LegendStateChip(color = UnconfirmedAmber, label = "Chưa xác nhận", solid = false)
+                LegendStateChip(color = WalletMintAccent, label = tr("Đã thực hiện", "Completed"), solid = true)
+                LegendStateChip(color = PlannedAccentBlue, label = tr("Dự kiến", "Planned"), solid = false)
+                LegendStateChip(color = ActiveAccentCyan, label = tr("Đang diễn ra", "Active"), solid = true, pulse = true)
+                LegendStateChip(color = UnconfirmedAmber, label = tr("Chưa xác nhận", "Pending confirm"), solid = false)
             }
         }
 
-        // 2. Timeline là trung tâm — thích ứng theo chiều cao màn hình để không tạo dải trống đáy ở 390dp hay tràn lồng cuộn ở 320dp
+        // 2. Timeline là trung tâm — chừa phần đáy cố định cho thanh công cụ thao tác bên ngoài lưới (không che 22:00–24:00, không nhảy header/footer)
         val screenHeightDp = LocalConfiguration.current.screenHeightDp
         val embeddedGridHeight = computeEmbeddedGridHeightDp(
             screenHeightDp = screenHeightDp,
             chromeReserveDp = embeddedGridChromeReserveDp
         ).dp
+        val dockReserveDp = if (viewMode == ScheduleViewMode.MONTH) 0.dp else 86.dp
+        val quickJumpReserveDp = if (viewMode == ScheduleViewMode.MONTH) 0.dp else 32.dp
+        val adjustedEmbeddedHeight = (embeddedGridHeight - dockReserveDp - quickJumpReserveDp).coerceAtLeast(180.dp)
         val gridModifier = if (embeddedInScrollContainer) {
-            Modifier.fillMaxWidth().height(embeddedGridHeight)
+            Modifier.fillMaxWidth().height(adjustedEmbeddedHeight)
         } else {
             Modifier.fillMaxWidth().weight(1f)
         }
@@ -885,29 +905,6 @@ fun ScheduleCalendarView(
                 ScheduleViewMode.MONTH -> 40.dp.toPx()
             }
         }
-        val activeTargetViewportY: Float? = when {
-            activeDragViewportY >= 0f -> activeDragViewportY
-            else -> when (val s = interactionState) {
-                is ScheduleInteractionState.BlockDraftTransform ->
-                    (((s.draftStartMin + s.draftEndMin) / 2f) / 60f) * activeHourHeightPx - timelineScrollPx
-                is ScheduleInteractionState.BlockSelected ->
-                    (((s.block.startMinute + s.block.endMinute) / 2f) / 60f) * activeHourHeightPx - timelineScrollPx
-                is ScheduleInteractionState.EmptySlotsSelected ->
-                    s.slots.firstOrNull()?.let { slot ->
-                        (((slot.startMinute + slot.endMinute) / 2f) / 60f) * activeHourHeightPx - timelineScrollPx
-                    }
-                is ScheduleInteractionState.UntimedPlacement ->
-                    if (s.startMinute != null && s.endMinute != null) {
-                        (((s.startMinute + s.endMinute) / 2f) / 60f) * activeHourHeightPx - timelineScrollPx
-                    } else null
-                else -> null
-            }
-        }
-        val dockToolbarAtTop = viewMode != ScheduleViewMode.MONTH &&
-            activeTargetViewportY != null &&
-            timelineViewportHeightPx > 80f &&
-            activeTargetViewportY > timelineViewportHeightPx * 0.48f
-
         val nextJumpBlock = remember(multiDayModels, selectedDayModel, selectedDate, today, nowMinute) {
             if (selectedDate == today) {
                 val todayModel = multiDayModels.firstOrNull { it.dateLocal == today.toString() } ?: selectedDayModel
@@ -915,6 +912,73 @@ fun ScheduleCalendarView(
                     ?: todayModel.timedBlocks.firstOrNull { it.endMinute > nowMinute }
             } else {
                 selectedDayModel.timedBlocks.firstOrNull()
+            }
+        }
+        val nowY = (nowMinute / 60f) * activeHourHeightPx
+        val isNowVisibleInViewport = selectedDate == today &&
+            timelineViewportHeightPx > 40f &&
+            nowY >= (timelineScrollPx + 14f) &&
+            nowY <= (timelineScrollPx + timelineViewportHeightPx - 14f)
+        val showNowJumpChip = !isNowVisibleInViewport
+
+        // Khay nhảy nhanh cố định chiều cao ngay trên lưới (không che khối 00:00 và không làm nhảy bố cục khi cuộn)
+        if (viewMode != ScheduleViewMode.MONTH) {
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 24.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(100.dp),
+                        color = if (showNowJumpChip) WalletCardBg else WalletSoftNeutral,
+                        border = BorderStroke(
+                            1.dp,
+                            if (showNowJumpChip) NowIndicatorCoral.copy(alpha = 0.45f) else WalletStroke
+                        )
+                    ) {
+                        Text(
+                            text = "● ${TimeRange.formatHm(nowMinute)}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (showNowJumpChip) NowIndicatorCoral else WalletMuted,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .walletClickable(onClickLabel = tr("Về giờ hiện tại", "Jump to now")) {
+                                    if (selectedDate != today) onSelectDate(today.toString())
+                                    quickJumpMinute = nowMinute
+                                    quickJumpNonce++
+                                }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    nextJumpBlock?.let { blk ->
+                        Surface(
+                            shape = RoundedCornerShape(100.dp),
+                            color = WalletCardBg,
+                            border = BorderStroke(1.dp, WalletMintAccent.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = tr("⏭ Kế ${TimeRange.formatHm(blk.startMinute)}", "⏭ Next ${TimeRange.formatHm(blk.startMinute)}"),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WalletMintAccent,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .walletClickable(onClickLabel = tr("Tới hoạt động kế tiếp ${blk.title}", "Jump to next activity ${blk.title}")) {
+                                        quickJumpMinute = blk.startMinute
+                                        quickJumpNonce++
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -1062,95 +1126,43 @@ fun ScheduleCalendarView(
                     )
                 }
             }
+        }
 
-            // Nút nhảy nhanh "Giờ hiện tại" & "Hoạt động kế tiếp": chỉ hiện "● HH:mm" khi khác hôm nay hoặc đường giờ hiện tại đã cuộn ra ngoài khung nhìn
-            val nowY = (nowMinute / 60f) * activeHourHeightPx
-            val isNowVisibleInViewport = selectedDate == today &&
-                timelineViewportHeightPx > 40f &&
-                nowY >= (timelineScrollPx + 14f) &&
-                nowY <= (timelineScrollPx + timelineViewportHeightPx - 14f)
-            val showNowJumpChip = !isNowVisibleInViewport
-            if (viewMode != ScheduleViewMode.MONTH && !(dockToolbarAtTop && interactionState != ScheduleInteractionState.Idle) && (showNowJumpChip || nextJumpBlock != null)) {
-                val quickTopPad = if (viewMode == ScheduleViewMode.DAY) 6.dp else 46.dp
-                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 28.dp) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = quickTopPad, end = 8.dp)
-                            .zIndex(24f),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (showNowJumpChip) {
-                            Surface(
-                                shape = RoundedCornerShape(100.dp),
-                                color = WalletCardBg.copy(alpha = 0.94f),
-                                shadowElevation = 2.dp,
-                                border = BorderStroke(1.dp, WalletStroke)
-                            ) {
-                                Text(
-                                    text = "● ${TimeRange.formatHm(nowMinute)}",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = NowIndicatorCoral,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier
-                                        .walletClickable(onClickLabel = "Về giờ hiện tại") {
-                                            if (selectedDate != today) onSelectDate(today.toString())
-                                            quickJumpMinute = nowMinute
-                                            quickJumpNonce++
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                        nextJumpBlock?.let { blk ->
-                            Surface(
-                                shape = RoundedCornerShape(100.dp),
-                                color = WalletCardBg.copy(alpha = 0.94f),
-                                shadowElevation = 2.dp,
-                                border = BorderStroke(1.dp, WalletMintAccent.copy(alpha = 0.45f))
-                            ) {
-                                Text(
-                                    text = "⏭ Kế ${TimeRange.formatHm(blk.startMinute)}",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = WalletMintAccent,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier
-                                        .walletClickable(onClickLabel = "Tới hoạt động kế tiếp ${blk.title}") {
-                                            quickJumpMinute = blk.startMinute
-                                            quickJumpNonce++
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
+        // 3. Thanh công cụ thao tác CỐ ĐỊNH bên ngoài Timeline (không che phủ 22:00–24:00, chiều cao cố định tránh nhảy Header/Footer).
+        if (viewMode != ScheduleViewMode.MONTH || interactionState !is ScheduleInteractionState.Idle) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(84.dp)
+                    .padding(top = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                when (val active = interactionState) {
+                    ScheduleInteractionState.Idle -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = WalletSoftNeutral.copy(alpha = 0.72f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = tr(
+                                    "Chạm ô trống để thêm · Chạm khối lịch để sửa, dịch giờ hoặc kéo mép",
+                                    "Tap an open slot to add · Tap a block to edit, shift, or resize"
+                                ),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = WalletMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                            )
                         }
                     }
-                }
-            }
-
-            // 3. Thanh công cụ nổi nhỏ gọn neo đối diện khối đang chọn/kéo (không đẩy hay che timeline!)
-            val overlayTopPad = if (viewMode == ScheduleViewMode.THREE_DAYS || viewMode == ScheduleViewMode.WEEK) 56.dp else 6.dp
-            val overlayPad = if (dockToolbarAtTop) {
-                Modifier.align(Alignment.TopCenter).padding(start = 8.dp, end = 8.dp, top = overlayTopPad, bottom = 6.dp)
-            } else {
-                Modifier.align(Alignment.BottomCenter).padding(
-                    start = 8.dp,
-                    end = 56.dp,
-                    bottom = 6.dp
-                )
-            }
-            Box(modifier = overlayPad.zIndex(30f)) {
-                when (val active = interactionState) {
-                    ScheduleInteractionState.Idle -> Unit
                     is ScheduleInteractionState.EmptySlotsSelected -> {
                         if (mergedSelectedGroups.isNotEmpty() && viewMode != ScheduleViewMode.MONTH) {
                             SelectedSlotsActionBar(
                                 slotCount = active.slots.size,
-                                summaryText = ScheduleGridEngine.summarizeSelectedSlotGroups(mergedSelectedGroups),
+                                summaryText = ScheduleGridEngine.summarizeSelectedSlotGroups(mergedSelectedGroups, appLocale),
                                 onClear = { interactionState = ScheduleInteractionState.Idle },
                                 onCreate = { openCreateForEmptyGroups(mergedSelectedGroups) }
                             )
@@ -1189,9 +1201,9 @@ fun ScheduleCalendarView(
                     }
                     is ScheduleInteractionState.BlockSelected -> {
                         val blk = active.block
-                        val linkedTaskInfo = remember(blk.record?.taskId, tasksById) {
+                        val linkedTaskInfo = remember(blk.record?.taskId, tasksById, appLocale) {
                             blk.record?.let { rec ->
-                                ConfirmationEngine.buildLinkedTaskDisplay(rec, rec.taskId?.let(tasksById::get))
+                                ConfirmationEngine.buildLinkedTaskDisplay(rec, rec.taskId?.let(tasksById::get), appLocale)
                             }
                         }
                         SelectedBlockActionBar(
@@ -1219,7 +1231,7 @@ fun ScheduleCalendarView(
                         )
                     }
                     is ScheduleInteractionState.BlockDraftTransform -> {
-                        val conflictCheck = remember(active, blocksByDate) {
+                        val conflictCheck = remember(active, blocksByDate, appLocale) {
                             ScheduleGridEngine.findConflictingBlocks(
                                 candidateStartMin = active.draftStartMin,
                                 candidateEndMin = active.draftEndMin,
@@ -1297,6 +1309,7 @@ private fun ScheduleSurfaceModeSwitcher(
     fillWidth: Boolean,
     onSwitchToTimelineMode: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     Row(
         modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .clip(RoundedCornerShape(100.dp))
@@ -1305,16 +1318,16 @@ private fun ScheduleSurfaceModeSwitcher(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        listOf(true to "Lịch trình", false to "Dòng thời gian").forEach { (isCal, label) ->
+        listOf(true to tr("Lịch trình", "Schedule"), false to tr("Dòng thời gian", "Timeline")).forEach { (isCal, label) ->
             val selected = isCal
             Box(
                 modifier = (if (fillWidth) Modifier.weight(1f) else Modifier)
                     .semantics {
                         this.selected = selected
-                        this.contentDescription = "Chế độ $label"
+                        this.contentDescription = appLocale.tr("Chế độ $label", "$label mode")
                     }
                     .walletClickable(
-                        onClickLabel = "Chế độ $label",
+                        onClickLabel = tr("Chế độ $label", "$label mode"),
                         role = Role.Tab
                     ) {
                         if (!isCal) onSwitchToTimelineMode()
@@ -1347,14 +1360,35 @@ private fun PinnedScheduleUtilityStrip(
     untimedCount: Int,
     isPlacingUntimed: Boolean,
     onOpenUntimedTray: () -> Unit,
+    onRequestDayPlan: (() -> Unit)? = null,
     onQuickCreateNew: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     Row(
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (onRequestDayPlan != null) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(WalletMintSoft)
+                    .walletClickable(onClickLabel = tr("Gợi ý lịch cả ngày", "Full-day plan suggestion"), onClick = onRequestDayPlan)
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = tr("✦ Gợi ý", "✦ Plan"),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = WalletMintAccent,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
         Box(
-            modifier = Modifier.walletClickable(onClickLabel = "Mở khay hoạt động chưa gắn giờ") { onOpenUntimedTray() },
+            modifier = Modifier.walletClickable(onClickLabel = tr("Mở khay hoạt động chưa gắn giờ", "Open unplaced activities drawer")) { onOpenUntimedTray() },
             contentAlignment = Alignment.Center
         ) {
             Row(
@@ -1372,7 +1406,7 @@ private fun PinnedScheduleUtilityStrip(
                         .background(if (untimedCount > 0) WalletMint else WalletMuted.copy(alpha = 0.45f))
                 )
                 Text(
-                    text = "Chưa giờ ($untimedCount)",
+                    text = tr("Chưa giờ ($untimedCount)", "Unplaced ($untimedCount)"),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (isPlacingUntimed) WalletMintAccent else WalletInk,
@@ -1383,8 +1417,8 @@ private fun PinnedScheduleUtilityStrip(
         }
         Box(
             modifier = Modifier
-                .semantics { contentDescription = "Ghi mới hoạt động" }
-                .walletClickable(onClickLabel = "Ghi mới hoạt động vào ngày đang xem", onClick = onQuickCreateNew),
+                .semantics { contentDescription = appLocale.tr("Ghi mới hoạt động", "Add activity") }
+                .walletClickable(onClickLabel = tr("Ghi mới hoạt động vào ngày đang xem", "Add activity to selected day"), onClick = onQuickCreateNew),
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -1414,6 +1448,7 @@ private fun SelectedSlotsActionBar(
     onClear: () -> Unit,
     onCreate: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = WalletCardBg.copy(alpha = 0.97f),
@@ -1429,7 +1464,7 @@ private fun SelectedSlotsActionBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                val cleanSummary = summaryText.removePrefix("1 sự kiện · ")
+                val cleanSummary = summaryText.removePrefix("1 sự kiện · ").removePrefix("1 block · ")
                 Text(
                     text = if (slotCount <= 1) cleanSummary else "($slotCount) $cleanSummary",
                     fontSize = 11.5.sp,
@@ -1445,8 +1480,8 @@ private fun SelectedSlotsActionBar(
                         .clip(RoundedCornerShape(8.dp))
                         .background(WalletSoftNeutral)
                         .border(1.dp, WalletStroke, RoundedCornerShape(8.dp))
-                        .semantics { contentDescription = "Bỏ chọn khung giờ" }
-                        .walletClickable(onClickLabel = "Bỏ chọn khung giờ", onClick = onClear),
+                        .semantics { contentDescription = appLocale.tr("Bỏ chọn khung giờ", "Clear slot selection") }
+                        .walletClickable(onClickLabel = tr("Bỏ chọn khung giờ", "Clear slot selection"), onClick = onClear),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("✕", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = WalletMuted)
@@ -1456,8 +1491,8 @@ private fun SelectedSlotsActionBar(
                         .size(30.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(WalletMint)
-                        .semantics { contentDescription = "Thêm hoạt động vào khung giờ" }
-                        .walletClickable(onClickLabel = "Thêm hoạt động vào khung giờ", onClick = onCreate),
+                        .semantics { contentDescription = appLocale.tr("Thêm hoạt động vào khung giờ", "Add activity in slot") }
+                        .walletClickable(onClickLabel = tr("Thêm hoạt động vào khung giờ", "Add activity in slot"), onClick = onCreate),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("+", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
@@ -1478,6 +1513,7 @@ private fun SelectedBlockActionBar(
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = WalletCardBg.copy(alpha = 0.97f),
@@ -1496,7 +1532,7 @@ private fun SelectedBlockActionBar(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
-                        text = "${block.title} · ${ScheduleGridEngine.formatHmWindow(block.startMinute, block.endMinute)}",
+                        text = "${block.title} · ${ScheduleGridEngine.formatHmWindow(block.startMinute, block.endMinute, appLocale)}",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletInk,
@@ -1509,8 +1545,8 @@ private fun SelectedBlockActionBar(
                             .size(28.dp)
                             .clip(RoundedCornerShape(7.dp))
                             .background(WalletSoftNeutral)
-                            .semantics { contentDescription = "Bỏ chọn hoạt động" }
-                            .walletClickable(onClickLabel = "Bỏ chọn hoạt động", onClick = onDismiss),
+                            .semantics { contentDescription = appLocale.tr("Bỏ chọn hoạt động", "Deselect activity") }
+                            .walletClickable(onClickLabel = tr("Bỏ chọn hoạt động", "Deselect activity"), onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
                         Text("✕", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = WalletMuted)
@@ -1535,20 +1571,21 @@ private fun SelectedBlockActionBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ActionChipButton(
-                        label = if (block.isActiveTimer) "Đồng hồ" else "Sửa",
+                        label = if (block.isActiveTimer) tr("Đồng hồ", "Timer") else tr("Sửa", "Edit"),
                         bg = WalletMintTint,
                         fg = WalletMintAccent,
                         onClick = onEdit
                     )
                     if (block.canDragMoveOrResize && !block.crossesMidnightFromPrev && !block.crossesMidnightToNext) {
-                        ActionChipButton(label = "−15p", bg = WalletSoftNeutral, fg = WalletInk, onClick = onNudgeEarlier)
-                        ActionChipButton(label = "+15p", bg = WalletSoftNeutral, fg = WalletInk, onClick = onNudgeLater)
+                        val minSfx = AppTimeFormat.minuteSuffix(appLocale)
+                        ActionChipButton(label = "−15$minSfx", bg = WalletSoftNeutral, fg = WalletInk, onClick = onNudgeEarlier)
+                        ActionChipButton(label = "+15$minSfx", bg = WalletSoftNeutral, fg = WalletInk, onClick = onNudgeLater)
                     }
                     if (onConfirm != null) {
-                        ActionChipButton(label = "✓ Xác nhận", bg = UnconfirmedAmber, fg = Color.White, onClick = onConfirm)
+                        ActionChipButton(label = tr("✓ Xác nhận", "✓ Confirm"), bg = UnconfirmedAmber, fg = Color.White, onClick = onConfirm)
                     }
                     if (onDelete != null) {
-                        ActionChipButton(label = "Xóa", bg = WalletDangerBg, fg = WalletDangerText, onClick = onDelete)
+                        ActionChipButton(label = tr("Xóa", "Delete"), bg = WalletDangerBg, fg = WalletDangerText, onClick = onDelete)
                     }
                 }
             }
@@ -1564,6 +1601,7 @@ private fun DraftTransformActionBar(
     onCancel: () -> Unit,
     onCommit: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val hasConflict = conflicts.hasBlockingOrWarningConflict
     val borderColor = if (hasConflict) UnconfirmedAmber else WalletMint
     val bgColor = if (hasConflict) WalletWarningBg else WalletCardBg
@@ -1586,7 +1624,7 @@ private fun DraftTransformActionBar(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
-                        text = "${draft.original.title}: ${TimeRange.formatHm(draft.original.startMinute)}–${ScheduleGridEngine.formatHmEnd(draft.original.endMinute)} → ${ScheduleGridEngine.formatHmWindow(draft.draftStartMin, draft.draftEndMin)}",
+                        text = "${draft.original.title}: ${TimeRange.formatHm(draft.original.startMinute)}–${ScheduleGridEngine.formatHmEnd(draft.original.endMinute)} → ${ScheduleGridEngine.formatHmWindow(draft.draftStartMin, draft.draftEndMin, appLocale)}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (hasConflict) WalletWarningText else WalletMintAccent,
@@ -1597,7 +1635,7 @@ private fun DraftTransformActionBar(
                 }
                 if (hasConflict) {
                     Text(
-                        text = "⚠ ${conflicts.summaryVi()}",
+                        text = "⚠ ${conflicts.summaryVi(appLocale)}",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletWarningText,
@@ -1610,11 +1648,11 @@ private fun DraftTransformActionBar(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ActionChipButton(label = "Sửa", bg = WalletSoftNeutral, fg = WalletInk, onClick = onEditDetails)
+                    ActionChipButton(label = tr("Sửa", "Edit"), bg = WalletSoftNeutral, fg = WalletInk, onClick = onEditDetails)
                     Spacer(modifier = Modifier.weight(1f))
-                    ActionChipButton(label = "Hủy", bg = WalletSoftNeutral, fg = WalletDangerText, onClick = onCancel)
+                    ActionChipButton(label = tr("Hủy", "Cancel"), bg = WalletSoftNeutral, fg = WalletDangerText, onClick = onCancel)
                     ActionChipButton(
-                        label = if (conflicts.hardConflicts.isNotEmpty()) "Trùng…" else "✓ Lưu",
+                        label = if (conflicts.hardConflicts.isNotEmpty()) tr("Trùng…", "Overlap…") else tr("✓ Lưu", "✓ Save"),
                         bg = if (hasConflict) UnconfirmedAmber else WalletMint,
                         fg = Color.White,
                         onClick = onCommit
@@ -1635,6 +1673,7 @@ private fun UntimedPlacementActionBar(
     onCancel: () -> Unit,
     onConfirmPlace: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val hasRange = targetDateLocal != null && startMinute != null && endMinute != null
     val hasConflict = conflicts?.hasBlockingOrWarningConflict == true
     Surface(
@@ -1653,8 +1692,9 @@ private fun UntimedPlacementActionBar(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    val durStr = AppTimeFormat.compactMinutes(record.durationMinutes, appLocale)
                     Text(
-                        text = "Đặt \"${record.title}\" (${TimeRange.formatDuration(record.durationMinutes)})",
+                        text = tr("Đặt \"${record.title}\" ($durStr)", "Place \"${record.title}\" ($durStr)"),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletInk,
@@ -1663,9 +1703,9 @@ private fun UntimedPlacementActionBar(
                     )
                     Text(
                         text = when {
-                            !hasRange -> "Chạm ô giờ trống để đặt vị trí."
-                            hasConflict -> "⚠ ${conflicts!!.summaryVi()} (${ScheduleGridEngine.formatHmWindow(startMinute!!, endMinute!!)})"
-                            else -> "$targetDateLocal · ${ScheduleGridEngine.formatHmWindow(startMinute!!, endMinute!!)}"
+                            !hasRange -> tr("Chạm ô giờ trống để đặt vị trí.", "Tap an open slot to place.")
+                            hasConflict -> "⚠ ${conflicts!!.summaryVi(appLocale)} (${ScheduleGridEngine.formatHmWindow(startMinute!!, endMinute!!, appLocale)})"
+                            else -> "$targetDateLocal · ${ScheduleGridEngine.formatHmWindow(startMinute!!, endMinute!!, appLocale)}"
                         },
                         fontSize = 10.5.sp,
                         color = if (hasConflict) WalletWarningText else WalletInfoText,
@@ -1673,10 +1713,10 @@ private fun UntimedPlacementActionBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                ActionChipButton(label = "Hủy", bg = WalletCardBg, fg = WalletInk, onClick = onCancel)
+                ActionChipButton(label = tr("Hủy", "Cancel"), bg = WalletCardBg, fg = WalletInk, onClick = onCancel)
                 if (hasRange) {
                     ActionChipButton(
-                        label = if (hasConflict) "Trùng…" else "✓ Đặt",
+                        label = if (hasConflict) tr("Trùng…", "Overlap…") else tr("✓ Đặt", "✓ Place"),
                         bg = if (hasConflict) UnconfirmedAmber else WalletMint,
                         fg = Color.White,
                         onClick = onConfirmPlace
@@ -1842,7 +1882,7 @@ private fun DayTimelineGrid(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
-                    .padding(top = 4.dp, bottom = 10.dp)
+                    .padding(top = 4.dp, bottom = 24.dp)
             ) {
                 Box(modifier = Modifier.width(50.dp)) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -2013,7 +2053,7 @@ private fun DayTimelineGrid(
                                         contentAlignment = Alignment.TopStart
                                     ) {
                                         Text(
-                                            text = "Trống ${TimeRange.formatHm(visStart)}–${TimeRange.formatHm(visEnd)}",
+                                            text = tr("Trống ${TimeRange.formatHm(visStart)}–${TimeRange.formatHm(visEnd)}", "Free ${TimeRange.formatHm(visStart)}–${TimeRange.formatHm(visEnd)}"),
                                             fontSize = 10.5.sp,
                                             color = WalletMuted,
                                             maxLines = 1,
@@ -2040,8 +2080,9 @@ private fun DayTimelineGrid(
                             .border(2.dp, WalletMint, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
+                        val dragWin = ScheduleGridEngine.formatHmWindow(sMin, eMin, LocalAppLocale.current)
                         Text(
-                            text = "Chọn: ${ScheduleGridEngine.formatHmWindow(sMin, eMin)}",
+                            text = tr("Chọn: $dragWin", "Select: $dragWin"),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = WalletMintAccent
@@ -2606,6 +2647,7 @@ private fun ScheduleEventCard(
     onBottomEdgeDragEnd: () -> Unit = {},
     onBottomEdgeDragCancel: () -> Unit = {}
 ) {
+    val appLocale = LocalAppLocale.current
     val catColor = Color(block.category.colorHex)
     val (bgColor, accentColor, isDashed) = when (block.visualState) {
         ScheduleBlockVisualState.COMPLETED -> Triple(catColor.copy(alpha = 0.18f), catColor, false)
@@ -2658,7 +2700,7 @@ private fun ScheduleEventCard(
                     )
                 }
             }
-            .walletClickable(onClickLabel = "Chọn hoặc sửa ${block.title}", onClick = onClick)
+            .walletClickable(onClickLabel = tr("Chọn hoặc sửa ${block.title}", "Select or edit ${block.title}"), onClick = onClick)
     ) {
         Row(
             modifier = Modifier.fillMaxSize()
@@ -2733,9 +2775,9 @@ private fun ScheduleEventCard(
                     val timeWindow = draggingLabel ?: buildString {
                         append(effectiveTimeLabel)
                         append(" · ")
-                        append(TimeRange.formatDuration((effectiveEndMin - effectiveStartMin).coerceAtLeast(1)))
-                        if (block.crossesMidnightFromPrev) append(" (từ hôm qua)")
-                        if (block.crossesMidnightToNext) append(" (+1 ngày)")
+                        append(AppTimeFormat.compactMinutes((effectiveEndMin - effectiveStartMin).coerceAtLeast(1), appLocale))
+                        if (block.crossesMidnightFromPrev) append(tr(" (từ hôm qua)", " (from yesterday)"))
+                        if (block.crossesMidnightToNext) append(tr(" (+1 ngày)", " (+1d)"))
                     }
                     if (block.laneCount > 1) {
                         StateMicroPill(block.visualState)
@@ -2764,7 +2806,7 @@ private fun ScheduleEventCard(
                 if (showQuickAction && onQuickConfirm != null) {
                     Box(
                         modifier = Modifier.walletClickable(
-                            onClickLabel = "Xác nhận kết quả ${block.title}",
+                            onClickLabel = tr("Xác nhận kết quả ${block.title}", "Confirm result for ${block.title}"),
                             onClick = onQuickConfirm
                         )
                     ) {
@@ -2778,7 +2820,7 @@ private fun ScheduleEventCard(
                         ) {
                             GlyphIcon(WalletGlyph.CONFIRM, color = Color.White, size = 11.dp)
                             Text(
-                                text = "Xác nhận kết quả",
+                                text = tr("Xác nhận kết quả", "Confirm result"),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -2969,6 +3011,7 @@ private fun MultiDayTimelineGrid(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Spacer(modifier = Modifier.width(axisWidth))
+                    val appLocale = LocalAppLocale.current
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -2978,13 +3021,15 @@ private fun MultiDayTimelineGrid(
                         days.forEach { day ->
                             val d = remember(day.dateLocal) { LocalDate.parse(day.dateLocal) }
                             val isToday = day.dateLocal == todayStr
+                            val actPrefix = tr("TT", "Act")
+                            val planPrefix = tr("KH", "Plan")
                             val colSummary = buildString {
                                 if (day.actualMinutesTotal > 0) {
-                                    append("TT ${TimeRange.formatDuration(day.actualMinutesTotal).replace(" ", "")}")
+                                    append("$actPrefix ${AppTimeFormat.compactMinutes(day.actualMinutesTotal, appLocale).replace(" ", "")}")
                                 }
                                 if (day.plannedMinutesTotal > 0) {
                                     if (isNotEmpty()) append(" · ")
-                                    append("KH ${TimeRange.formatDuration(day.plannedMinutesTotal).replace(" ", "")}")
+                                    append("$planPrefix ${AppTimeFormat.compactMinutes(day.plannedMinutesTotal, appLocale).replace(" ", "")}")
                                 }
                             }
                             Column(
@@ -2993,15 +3038,20 @@ private fun MultiDayTimelineGrid(
                                     .padding(horizontal = 2.dp)
                                     .clip(RoundedCornerShape(9.dp))
                                     .background(if (isToday) WalletMint else Color.Transparent)
-                                    .walletClickable(onClickLabel = "Mở ngày ${day.dateLocal}") {
+                                    .walletClickable(onClickLabel = tr("Mở ngày ${day.dateLocal}", "Open ${day.dateLocal}")) {
                                         onSelectDay(day.dateLocal)
                                     }
                                     .padding(vertical = 3.dp, horizontal = 3.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
+                                val dayDateStr = if (appLocale == AppLocale.VI) {
+                                    "${AppTimeFormat.shortWeekday(d, appLocale)} · ${d.format(DateTimeFormatter.ofPattern("dd/MM"))}"
+                                } else {
+                                    "${AppTimeFormat.shortWeekday(d, appLocale)} ${AppTimeFormat.shortMonthDay(d, appLocale)}"
+                                }
                                 Text(
-                                    text = "${shortWeekdayVi(d.dayOfWeek)} · ${d.format(DateTimeFormatter.ofPattern("dd/MM"))}",
+                                    text = dayDateStr,
                                     fontSize = if (compactColumns || colWidth < 96.dp) 10.sp else 12.sp,
                                     lineHeight = 13.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -3037,7 +3087,7 @@ private fun MultiDayTimelineGrid(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(vScrollState)
-                        .padding(top = 2.dp, bottom = 10.dp)
+                        .padding(top = 2.dp, bottom = 24.dp)
                 ) {
                     Box(modifier = Modifier.width(axisWidth)) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -3345,7 +3395,7 @@ private fun MultiDayTimelineGrid(
                                                         }
                                                     } else Modifier
                                                 )
-                                                .walletClickable(onClickLabel = "Chọn ${block.title}") { onTapBlock(block) }
+                                                .walletClickable(onClickLabel = tr("Chọn ${block.title}", "Select ${block.title}")) { onTapBlock(block) }
                                         ) {
                                             Text(
                                                 text = block.title,
@@ -3524,7 +3574,11 @@ private fun MonthOverviewGrid(
     onAddOnDate: (String) -> Unit,
     onSelectBlock: (ScheduleGridBlock) -> Unit
 ) {
-    val weekHeaders = listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+    val appLocale = LocalAppLocale.current
+    val weekHeaders = remember(appLocale) {
+        if (appLocale == AppLocale.EN) listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        else listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+    }
     val scrollModifier = if (scrollVertically) Modifier.verticalScroll(rememberScrollState()) else Modifier
 
     Column(
@@ -3579,7 +3633,7 @@ private fun MonthOverviewGrid(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(cellBg)
                                     .border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
-                                    .walletClickable(onClickLabel = "Chọn ngày ${cell.dateLocal}") {
+                                    .walletClickable(onClickLabel = tr("Chọn ngày ${cell.dateLocal}", "Select ${cell.dateLocal}")) {
                                         onSelectDate(cell.dateLocal)
                                     }
                                     .padding(horizontal = 3.dp, vertical = 4.dp),
@@ -3603,7 +3657,7 @@ private fun MonthOverviewGrid(
                                 when {
                                     cell.actualMinutes > 0 -> {
                                         Text(
-                                            text = TimeRange.formatDuration(cell.actualMinutes),
+                                            text = AppTimeFormat.compactMinutes(cell.actualMinutes, appLocale),
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = WalletMintAccent,
@@ -3612,8 +3666,9 @@ private fun MonthOverviewGrid(
                                         )
                                     }
                                     cell.plannedMinutes > 0 -> {
+                                        val planTag = tr("KH", "Pln")
                                         Text(
-                                            text = "KH ${TimeRange.formatDuration(cell.plannedMinutes).replace(" ", "")}",
+                                            text = "$planTag ${AppTimeFormat.compactMinutes(cell.plannedMinutes, appLocale).replace(" ", "")}",
                                             fontSize = 8.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = WalletInfoText,
@@ -3659,13 +3714,15 @@ private fun MonthOverviewGrid(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = formatScheduleRangeHeading(LocalDate.parse(selectedDateLocal), today, ScheduleViewMode.DAY),
+                            text = formatScheduleRangeHeading(LocalDate.parse(selectedDateLocal), today, ScheduleViewMode.DAY, appLocale),
                             fontSize = 16.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = WalletInk
                         )
+                        val actDur = AppTimeFormat.compactMinutes(selectedDayModel.actualMinutesTotal, appLocale)
+                        val planDur = AppTimeFormat.compactMinutes(selectedDayModel.plannedMinutesTotal, appLocale)
                         Text(
-                            text = "Thực tế ${TimeRange.formatDuration(selectedDayModel.actualMinutesTotal)} · Dự kiến ${TimeRange.formatDuration(selectedDayModel.plannedMinutesTotal)}",
+                            text = tr("Thực tế $actDur · Dự kiến $planDur", "Actual $actDur · Planned $planDur"),
                             fontSize = 13.sp,
                             color = WalletMuted
                         )
@@ -3675,31 +3732,34 @@ private fun MonthOverviewGrid(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(WalletMintTint)
-                                .walletClickable(onClickLabel = "Xem dòng giờ ngày $selectedDateLocal") {
+                                .walletClickable(onClickLabel = tr("Xem dòng giờ ngày $selectedDateLocal", "Open day timeline $selectedDateLocal")) {
                                     onOpenDayTimeline(selectedDateLocal)
                                 }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Xem Ngày", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WalletMintDark)
+                            Text(tr("Xem Ngày", "Day view"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WalletMintDark)
                         }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(WalletMint)
-                                .walletClickable(onClickLabel = "Ghi mới vào ngày $selectedDateLocal") {
+                                .walletClickable(onClickLabel = tr("Ghi mới vào ngày $selectedDateLocal", "Add activity on $selectedDateLocal")) {
                                     onAddOnDate(selectedDateLocal)
                                 }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("+ Ghi mới", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(tr("+ Ghi mới", "+ Add"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
                 }
                 if (selectedDayModel.timedBlocks.isEmpty() && selectedDayModel.untimedRecords.isEmpty()) {
                     Text(
-                        text = "Ngày này còn trống — chạm '+ Ghi mới' hoặc 'Xem Ngày' để lên lịch hay ghi nhận hoạt động.",
+                        text = tr(
+                            "Ngày này còn trống — chạm '+ Ghi mới' hoặc 'Xem Ngày' để lên lịch hay ghi nhận hoạt động.",
+                            "This day is open — tap '+ Add' or 'Day view' to schedule or log an activity."
+                        ),
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                         color = WalletMuted
@@ -3717,7 +3777,7 @@ private fun MonthOverviewGrid(
                                     color = if (isSel) WalletMint else Color.Transparent,
                                     shape = RoundedCornerShape(12.dp)
                                 )
-                                .walletClickable(onClickLabel = "Chọn ${block.title}") {
+                                .walletClickable(onClickLabel = tr("Chọn ${block.title}", "Select ${block.title}")) {
                                     onSelectBlock(block)
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -3735,7 +3795,7 @@ private fun MonthOverviewGrid(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = ScheduleGridEngine.formatHmWindow(block.startMinute, block.endMinute),
+                                    text = ScheduleGridEngine.formatHmWindow(block.startMinute, block.endMinute, appLocale),
                                     fontSize = 12.sp,
                                     color = WalletMuted,
                                     maxLines = 1,
@@ -3760,6 +3820,7 @@ private fun UntimedRecordsSheet(
     onEditRecord: (LedgerRecord) -> Unit,
     onQuickLogDuration: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -3779,13 +3840,16 @@ private fun UntimedRecordsSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Chưa gắn giờ · Chỉ thời lượng (${records.size})",
+                        text = tr("Chưa gắn giờ · Chỉ thời lượng (${records.size})", "Unplaced · Duration only (${records.size})"),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletInk
                     )
                     Text(
-                        text = "Hoạt động chỉ ghi tổng thời lượng nằm riêng tại đây. Bạn có thể chọn \"Đặt vào lịch\" để gắn khung giờ cụ thể.",
+                        text = tr(
+                            "Hoạt động chỉ ghi tổng thời lượng nằm riêng tại đây. Bạn có thể chọn \"Đặt vào lịch\" để gắn khung giờ cụ thể.",
+                            "Duration-only logs stay separate here. Tap \"Place on grid\" to assign a specific time window."
+                        ),
                         fontSize = 12.sp,
                         color = WalletMuted,
                         lineHeight = 16.sp
@@ -3796,12 +3860,15 @@ private fun UntimedRecordsSheet(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White)
                 ) {
-                    Text("+ Chỉ thời lượng", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("+ Chỉ thời lượng", "+ Duration only"), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (records.isEmpty()) {
                 Text(
-                    text = "Chưa có hoạt động nào chỉ lưu thời lượng. Khung giờ mới trên lịch có thể tạo trực tiếp bằng cách chạm hoặc kéo trên khoảng trống.",
+                    text = tr(
+                        "Chưa có hoạt động nào chỉ lưu thời lượng. Khung giờ mới trên lịch có thể tạo trực tiếp bằng cách chạm hoặc kéo trên khoảng trống.",
+                        "No duration-only activities logged yet. You can create timed blocks directly by tapping or dragging open timeline slots."
+                    ),
                     fontSize = 12.5.sp,
                     color = WalletMuted,
                     lineHeight = 17.sp,
@@ -3836,19 +3903,19 @@ private fun UntimedRecordsSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${TimeRange.formatDuration(rec.durationMinutes)} · ${rec.date}",
+                                    text = "${AppTimeFormat.compactMinutes(rec.durationMinutes, appLocale)} · ${rec.date}",
                                     fontSize = 11.sp,
                                     color = WalletMuted
                                 )
                             }
                             ActionChipButton(
-                                label = "Đặt vào lịch",
+                                label = tr("Đặt vào lịch", "Place on grid"),
                                 bg = WalletMint,
                                 fg = Color.White,
                                 onClick = { onPlaceOnSchedule(rec) }
                             )
                             ActionChipButton(
-                                label = "Sửa",
+                                label = tr("Sửa", "Edit"),
                                 bg = WalletCardBg,
                                 fg = WalletInk,
                                 onClick = { onEditRecord(rec) }
@@ -3863,6 +3930,7 @@ private fun UntimedRecordsSheet(
 
 @Composable
 private fun StateMicroPill(state: ScheduleBlockVisualState) {
+    val appLocale = LocalAppLocale.current
     val (bg, fg) = when (state) {
         ScheduleBlockVisualState.COMPLETED -> WalletMintSoft to WalletMintAccent
         ScheduleBlockVisualState.PLANNED -> WalletInfoBg to WalletInfoText
@@ -3876,7 +3944,7 @@ private fun StateMicroPill(state: ScheduleBlockVisualState) {
             .padding(horizontal = 5.dp, vertical = 1.dp)
     ) {
         Text(
-            text = state.labelVi,
+            text = state.localizedLabel(appLocale),
             fontSize = 9.sp,
             lineHeight = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -3928,7 +3996,7 @@ private fun FilterBadgePill(
             .clip(RoundedCornerShape(100.dp))
             .background(if (selected) WalletMint else WalletBg)
             .border(1.dp, if (selected) WalletMint else WalletStroke, RoundedCornerShape(100.dp))
-            .walletClickable(onClickLabel = "Lọc $label", onClick = onClick)
+            .walletClickable(onClickLabel = tr("Lọc $label", "Filter $label"), onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -3956,42 +4024,29 @@ private fun stepScheduleDate(date: LocalDate, mode: ScheduleViewMode, direction:
     }
 }
 
-private fun shortWeekdayVi(dow: DayOfWeek): String = when (dow) {
-    DayOfWeek.MONDAY -> "T2"
-    DayOfWeek.TUESDAY -> "T3"
-    DayOfWeek.WEDNESDAY -> "T4"
-    DayOfWeek.THURSDAY -> "T5"
-    DayOfWeek.FRIDAY -> "T6"
-    DayOfWeek.SATURDAY -> "T7"
-    DayOfWeek.SUNDAY -> "CN"
-}
-
 private fun formatScheduleRangeHeading(
     selectedDate: LocalDate,
     today: LocalDate,
-    mode: ScheduleViewMode
+    mode: ScheduleViewMode,
+    locale: AppLocale = AppLocale.VI
 ): String {
-    val ddMm = DateTimeFormatter.ofPattern("dd/MM")
     return when (mode) {
         ScheduleViewMode.DAY -> when (selectedDate) {
-            today -> "Hôm nay · ${selectedDate.format(ddMm)}"
-            today.minusDays(1) -> "Hôm qua · ${selectedDate.format(ddMm)}"
-            today.plusDays(1) -> "Ngày mai · ${selectedDate.format(ddMm)}"
-            else -> "${shortWeekdayVi(selectedDate.dayOfWeek)}, ${selectedDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}"
+            today, today.minusDays(1), today.plusDays(1) -> AppTimeFormat.relativeDateTitle(selectedDate, today, locale)
+            else -> AppTimeFormat.shortDate(selectedDate, locale)
         }
         ScheduleViewMode.THREE_DAYS -> {
             val start = if (selectedDate == today) today.minusDays(1) else selectedDate
             val end = start.plusDays(2)
-            "${start.format(ddMm)} – ${end.format(ddMm)}"
+            "${AppTimeFormat.shortMonthDay(start, locale)} – ${AppTimeFormat.shortMonthDay(end, locale)}"
         }
         ScheduleViewMode.WEEK -> {
             val mon = selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             val sun = mon.plusDays(6)
-            "Tuần ${mon.format(ddMm)}–${sun.format(ddMm)}"
+            val prefix = locale.tr("Tuần ", "Week ")
+            "$prefix${AppTimeFormat.shortMonthDay(mon, locale)}–${AppTimeFormat.shortMonthDay(sun, locale)}"
         }
-        ScheduleViewMode.MONTH -> {
-            selectedDate.format(DateTimeFormatter.ofPattern("'Tháng' MM/yyyy", Locale("vi", "VN")))
-        }
+        ScheduleViewMode.MONTH -> AppTimeFormat.monthYear(selectedDate, locale)
     }
 }
 

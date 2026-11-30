@@ -43,11 +43,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActivityReviewNote
 import com.timewallet.mvp.domain.model.DailyReviewSnapshot
 import com.timewallet.mvp.domain.model.TimeCategory
 import com.timewallet.mvp.domain.usecase.DailyReviewAssistant
 import com.timewallet.mvp.domain.usecase.LedgerAnalyticsCalculator
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletDivider
 import com.timewallet.mvp.ui.theme.WalletInfoBg
@@ -87,6 +90,7 @@ fun DailyReviewScreen(
     ) -> Unit,
     onExportJsonClick: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val dateLocal = snapshot.dateLocal
     val dayStats = snapshot.dayStats
     val saved = snapshot.savedReview
@@ -94,7 +98,10 @@ fun DailyReviewScreen(
     val questions = remember(dateLocal, snapshot.generatedQuestions, saved) {
         snapshot.effectiveQuestions.take(2)
     }
-    val q1 = questions.getOrNull(0) ?: "Hoạt động nào hôm nay mang lại giá trị rõ nhất cho bạn?"
+    val q1 = questions.getOrNull(0) ?: tr(
+        "Hoạt động nào hôm nay mang lại giá trị rõ nhất cho bạn?",
+        "Which activity brought you the most value today?"
+    )
     val q2 = questions.getOrNull(1) ?: ""
 
     var summaryDraft by remember(dateLocal, saved?.updatedAt, snapshot.generatedSummary) {
@@ -125,17 +132,16 @@ fun DailyReviewScreen(
         }
     }
 
-    val friendlyDateTitle = remember(dateLocal, todayDateLocal) {
+    val friendlyDateTitle = remember(dateLocal, todayDateLocal, appLocale) {
         try {
             val d = LocalDate.parse(dateLocal)
             val t = LocalDate.parse(todayDateLocal)
-            val fmt = DateTimeFormatter.ofPattern("EEEE, dd/MM/yyyy", Locale("vi", "VN"))
-            val prefix = when (d) {
-                t -> "Hôm nay · "
-                t.minusDays(1) -> "Hôm qua · "
-                else -> ""
+            val full = AppTimeFormat.fullDate(d, appLocale)
+            when (d) {
+                t -> appLocale.tr("Hôm nay · $full", "Today · $full")
+                t.minusDays(1) -> appLocale.tr("Hôm qua · $full", "Yesterday · $full")
+                else -> full
             }
-            "$prefix${d.format(fmt)}"
         } catch (_: Exception) {
             dateLocal
         }
@@ -166,7 +172,7 @@ fun DailyReviewScreen(
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Text(
-                    text = "← Quay lại Tổng quan",
+                    text = tr("← Quay lại Tổng quan", "← Back to Home"),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletInk
@@ -181,7 +187,7 @@ fun DailyReviewScreen(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "✓ Đã lưu cục bộ",
+                        text = tr("✓ Đã lưu cục bộ", "✓ Saved locally"),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletMintAccent
@@ -191,9 +197,12 @@ fun DailyReviewScreen(
         }
 
         PageIntroHeader(
-            eyebrow = "DAILY REVIEW · NHÌN LẠI TRONG NGÀY",
-            title = "Phản tư từ sổ cái thật.",
-            subtitle = "Không chấm điểm năng suất, không tự bịa kết quả và không cộng giờ Dự kiến (PLANNED) vào thực tế."
+            eyebrow = tr("DAILY REVIEW · NHÌN LẠI TRONG NGÀY", "DAILY REVIEW · END-OF-DAY REFLECTION"),
+            title = tr("Phản tư từ sổ cái thật.", "Reflect from your real ledger."),
+            subtitle = tr(
+                "Không chấm điểm năng suất, không tự bịa kết quả và không cộng giờ Dự kiến (PLANNED) vào thực tế.",
+                "No productivity scoring, no fabricated metrics, and PLANNED blocks stay separate from actual time."
+            )
         )
 
         // Date Switcher Card
@@ -209,11 +218,11 @@ fun DailyReviewScreen(
                         .clip(RoundedCornerShape(9.dp))
                         .background(WalletSoftNeutral)
                         .semantics { role = Role.Button }
-                        .clickable(onClickLabel = "Xem ngày trước", onClick = onSelectPreviousDay)
+                        .clickable(onClickLabel = tr("Xem ngày trước", "View previous day"), onClick = onSelectPreviousDay)
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
                     Text(
-                        text = "◀ Trước",
+                        text = tr("◀ Trước", "◀ Prev"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletInk
@@ -238,7 +247,7 @@ fun DailyReviewScreen(
                     )
                     if (dateLocal != todayDateLocal) {
                         Text(
-                            text = "Bấm để về Hôm nay ($todayDateLocal)",
+                            text = tr("Bấm để về Hôm nay ($todayDateLocal)", "Tap to return to Today ($todayDateLocal)"),
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WalletMintAccent
@@ -252,11 +261,11 @@ fun DailyReviewScreen(
                         .clip(RoundedCornerShape(9.dp))
                         .background(WalletSoftNeutral)
                         .semantics { role = Role.Button }
-                        .clickable(onClickLabel = "Xem ngày sau", onClick = onSelectNextDay)
+                        .clickable(onClickLabel = tr("Xem ngày sau", "View next day"), onClick = onSelectNextDay)
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
                     Text(
-                        text = "Sau ▶",
+                        text = tr("Sau ▶", "Next ▶"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletInk
@@ -267,8 +276,8 @@ fun DailyReviewScreen(
 
         // Section 1: 4 Real Ledger Metrics (Requirement 3)
         SectionHeader(
-            title = "Số liệu Sổ cái ngày $dateLocal",
-            subtitleOrRightText = "PLANNED tách biệt hoàn toàn"
+            title = tr("Số liệu Sổ cái ngày $dateLocal", "Ledger metrics · $dateLocal"),
+            subtitleOrRightText = tr("PLANNED tách biệt hoàn toàn", "PLANNED kept separate")
         )
 
         Row(
@@ -276,16 +285,16 @@ fun DailyReviewScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ReviewMetricBox(
-                label = "Có mốc giờ (Thực tế)",
+                label = tr("Có mốc giờ (Thực tế)", "Timed (Actual)"),
                 valueText = timedFormatted,
-                subLabel = "Đã khử trùng lặp",
+                subLabel = tr("Đã khử trùng lặp", "Overlap-deduplicated"),
                 accentColor = WalletMint,
                 modifier = Modifier.weight(1f)
             )
             ReviewMetricBox(
-                label = "Chưa gắn giờ (Tách riêng)",
+                label = tr("Chưa gắn giờ (Tách riêng)", "Unplaced (Separate)"),
                 valueText = untimedFormatted,
-                subLabel = "Không cộng vào trục giờ",
+                subLabel = tr("Không cộng vào trục giờ", "Excluded from 24h clock"),
                 accentColor = Color(0xFFB46914),
                 modifier = Modifier.weight(1f)
             )
@@ -298,16 +307,16 @@ fun DailyReviewScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ReviewMetricBox(
-                label = "Chưa ghi nhận (Quá khứ)",
+                label = tr("Chưa ghi nhận (Quá khứ)", "Untracked (Past)"),
                 valueText = untrackedFormatted,
-                subLabel = "Khoảng trống đã qua",
+                subLabel = tr("Khoảng trống đã qua", "Past timeline gaps"),
                 accentColor = Color(0xFF687A70),
                 modifier = Modifier.weight(1f)
             )
             ReviewMetricBox(
-                label = "Dự kiến (PLANNED)",
+                label = tr("Dự kiến (PLANNED)", "Planned (PLANNED)"),
                 valueText = plannedFormatted,
-                subLabel = "Không tính vào thực tế",
+                subLabel = tr("Không tính vào thực tế", "Excluded from actuals"),
                 accentColor = Color(0xFF7C4DDB),
                 modifier = Modifier.weight(1f)
             )
@@ -315,15 +324,18 @@ fun DailyReviewScreen(
 
         // Section 2: Budget Progress (Requirement 3)
         SectionHeader(
-            title = "Tiến độ Ngân sách thời gian",
-            actionText = "Chỉnh sửa ✎",
+            title = tr("Tiến độ Ngân sách thời gian", "Time budget progress"),
+            actionText = tr("Chỉnh sửa ✎", "Edit ✎"),
             onActionClick = { onOpenBudgetEditor(null) }
         )
 
         WalletSurfaceCard {
             if (snapshot.budgetProgressList.isEmpty()) {
                 Text(
-                    text = "Chưa có mục tiêu ngân sách nào được đặt. Bạn có thể bấm \"Chỉnh sửa ✎\" để tự đặt mục tiêu theo danh mục.",
+                    text = tr(
+                        "Chưa có mục tiêu ngân sách nào được đặt. Bạn có thể bấm \"Chỉnh sửa ✎\" để tự đặt mục tiêu theo danh mục.",
+                        "No time budget set yet. Tap \"Edit ✎\" to set daily targets by category."
+                    ),
                     fontSize = 11.sp,
                     color = WalletMuted,
                     lineHeight = 15.sp
@@ -343,14 +355,17 @@ fun DailyReviewScreen(
 
         // Section 3: Completed Activities + Optional Outcome Note + Feynman Question for LEARN (Requirements 4 & 6)
         SectionHeader(
-            title = "Hoạt động đã hoàn thành (${snapshot.completedActivities.size})",
-            subtitleOrRightText = "Ghi chú kết quả tùy chọn"
+            title = tr("Hoạt động đã hoàn thành (${snapshot.completedActivities.size})", "Completed activities (${snapshot.completedActivities.size})"),
+            subtitleOrRightText = tr("Ghi chú kết quả tùy chọn", "Optional outcome notes")
         )
 
         WalletSurfaceCard {
             if (snapshot.completedActivities.isEmpty()) {
                 Text(
-                    text = "Chưa có hoạt động thực tế đã hoàn thành trong ngày $dateLocal.",
+                    text = tr(
+                        "Chưa có hoạt động thực tế đã hoàn thành trong ngày $dateLocal.",
+                        "No completed actual activities logged for $dateLocal yet."
+                    ),
                     fontSize = 11.5.sp,
                     color = WalletMuted,
                     textAlign = TextAlign.Center,
@@ -367,11 +382,11 @@ fun DailyReviewScreen(
                         val slotLabel = if (rec.startedAt != null && rec.endedAt != null) {
                             val s = Instant.ofEpochMilli(rec.startedAt).atZone(zone).format(hmFmt)
                             val e = Instant.ofEpochMilli(rec.endedAt).atZone(zone).format(hmFmt)
-                            "$s–$e · ${rec.layer.badgeShortVi}"
+                            "$s–$e · ${rec.layer.localizedBadgeShort(appLocale)}"
                         } else {
-                            "Chưa gắn giờ · ${rec.layer.badgeShortVi}"
+                            tr("Chưa gắn giờ · ${rec.layer.localizedBadgeShort(appLocale)}", "No time slot · ${rec.layer.localizedBadgeShort(appLocale)}")
                         }
-                        val durLabel = LedgerAnalyticsCalculator.formatCompactDurationSeconds(rec.durationSeconds)
+                        val durLabel = LedgerAnalyticsCalculator.formatCompactDurationSeconds(rec.durationSeconds, appLocale)
                         val currentOutcome = outcomeDrafts[rec.id] ?: ""
                         val currentFeynman = feynmanDrafts[rec.id] ?: ""
 
@@ -397,7 +412,7 @@ fun DailyReviewScreen(
                                         color = WalletInk
                                     )
                                     Text(
-                                        text = "${rec.category.displayName} • $slotLabel",
+                                        text = "${rec.category.localizedName(appLocale)} • $slotLabel",
                                         fontSize = 10.sp,
                                         color = WalletMuted
                                     )
@@ -415,8 +430,8 @@ fun DailyReviewScreen(
                             OutlinedTextField(
                                 value = currentOutcome,
                                 onValueChange = { outcomeDrafts[rec.id] = it },
-                                label = { Text("Kết quả / Ghi chú phản tư (tùy chọn)") },
-                                placeholder = { Text("Không bắt buộc — chỉ ghi khi bạn muốn lưu kết quả thực tế") },
+                                label = { Text(tr("Kết quả / Ghi chú phản tư (tùy chọn)", "Outcome / Reflection note (optional)")) },
+                                placeholder = { Text(tr("Không bắt buộc — chỉ ghi khi bạn muốn lưu kết quả thực tế", "Optional — add what actually came out of it")) },
                                 singleLine = false,
                                 maxLines = 3,
                                 modifier = Modifier.fillMaxWidth()
@@ -435,14 +450,14 @@ fun DailyReviewScreen(
                                 ) {
                                     Column {
                                         Text(
-                                            text = "💡 Câu hỏi Feynman (Học tập):",
+                                            text = tr("💡 Câu hỏi Feynman (Học tập):", "💡 Feynman check (Learning):"),
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = WalletInfoText
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = "“${DailyReviewAssistant.FEYNMAN_QUESTION_VI}”",
+                                            text = "“${DailyReviewSnapshot.localizedFeynmanQuestion(appLocale)}”",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = WalletInk,
@@ -452,7 +467,7 @@ fun DailyReviewScreen(
                                         OutlinedTextField(
                                             value = currentFeynman,
                                             onValueChange = { feynmanDrafts[rec.id] = it },
-                                            label = { Text("Diễn giải ngắn gọn theo cách của bạn (tùy chọn)") },
+                                            label = { Text(tr("Diễn giải ngắn gọn theo cách của bạn (tùy chọn)", "Explain in your own words (optional)")) },
                                             singleLine = false,
                                             maxLines = 3,
                                             modifier = Modifier.fillMaxWidth()
@@ -472,7 +487,7 @@ fun DailyReviewScreen(
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(WalletMintSoft)
                                         .semantics { role = Role.Button }
-                                        .clickable(onClickLabel = "Lưu ghi chú kết quả") {
+                                        .clickable(onClickLabel = tr("Lưu ghi chú kết quả", "Save outcome note")) {
                                             onSaveActivityNote(
                                                 rec.id,
                                                 dateLocal,
@@ -483,7 +498,7 @@ fun DailyReviewScreen(
                                         .padding(horizontal = 10.dp, vertical = 5.dp)
                                 ) {
                                     Text(
-                                        text = "✓ Lưu ghi chú mục này",
+                                        text = tr("✓ Lưu ghi chú mục này", "✓ Save note"),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = WalletMintAccent
@@ -502,8 +517,8 @@ fun DailyReviewScreen(
 
         // Section 4: AI Summary & Max 2 Reflection Questions from Real Ledger (Requirement 5 & 7)
         SectionHeader(
-            title = "AI Tổng kết & Câu hỏi phản tư (Tối đa 2)",
-            actionText = "↻ Làm mới từ Ledger",
+            title = tr("AI Tổng kết & Câu hỏi phản tư (Tối đa 2)", "AI Summary & Reflection (Max 2)"),
+            actionText = tr("↻ Làm mới từ Ledger", "↻ Refresh from Ledger"),
             onActionClick = {
                 summaryDraft = snapshot.generatedSummary
             }
@@ -511,7 +526,7 @@ fun DailyReviewScreen(
 
         WalletSurfaceCard {
             Text(
-                text = "Bản tổng kết ngắn (chỉ từ dữ liệu Ledger thật):",
+                text = tr("Bản tổng kết ngắn (chỉ từ dữ liệu Ledger thật):", "Brief summary (from real Ledger entries only):"),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = WalletMuted
@@ -531,7 +546,7 @@ fun DailyReviewScreen(
 
             // Câu hỏi phản tư 1
             Text(
-                text = "Câu hỏi phản tư 1: $q1",
+                text = tr("Câu hỏi phản tư 1: $q1", "Reflection 1: $q1"),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = WalletInk,
@@ -541,7 +556,7 @@ fun DailyReviewScreen(
             OutlinedTextField(
                 value = answer1Draft,
                 onValueChange = { answer1Draft = it },
-                label = { Text("Suy ngẫm của bạn (tùy chọn)") },
+                label = { Text(tr("Suy ngẫm của bạn (tùy chọn)", "Your reflection (optional)")) },
                 singleLine = false,
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth()
@@ -550,7 +565,7 @@ fun DailyReviewScreen(
             if (q2.isNotBlank()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Câu hỏi phản tư 2: $q2",
+                    text = tr("Câu hỏi phản tư 2: $q2", "Reflection 2: $q2"),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletInk,
@@ -560,7 +575,7 @@ fun DailyReviewScreen(
                 OutlinedTextField(
                     value = answer2Draft,
                     onValueChange = { answer2Draft = it },
-                    label = { Text("Suy ngẫm của bạn (tùy chọn)") },
+                    label = { Text(tr("Suy ngẫm của bạn (tùy chọn)", "Your reflection (optional)")) },
                     singleLine = false,
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
@@ -571,7 +586,7 @@ fun DailyReviewScreen(
             OutlinedTextField(
                 value = generalNoteDraft,
                 onValueChange = { generalNoteDraft = it },
-                label = { Text("Ghi chú chung cuối ngày (tùy chọn)") },
+                label = { Text(tr("Ghi chú chung cuối ngày (tùy chọn)", "General end-of-day note (optional)")) },
                 singleLine = false,
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth()
@@ -607,7 +622,7 @@ fun DailyReviewScreen(
                 contentPadding = PaddingValues(vertical = 12.dp)
             ) {
                 Text(
-                    text = "✓ Lưu Daily Review ngày $dateLocal",
+                    text = tr("✓ Lưu Daily Review ngày $dateLocal", "✓ Save Daily Review · $dateLocal"),
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -623,7 +638,7 @@ fun DailyReviewScreen(
                 contentPadding = PaddingValues(vertical = 10.dp)
             ) {
                 Text(
-                    text = "⇩ Xuất JSON (kèm Daily Review & Ngân sách)",
+                    text = tr("⇩ Xuất JSON (kèm Daily Review & Ngân sách)", "⇩ Export JSON (incl. Daily Review & Budgets)"),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletMintAccent

@@ -50,6 +50,8 @@ import com.timewallet.mvp.domain.usecase.AppUpdateUiState
 import com.timewallet.mvp.domain.usecase.DistributionChannel
 import com.timewallet.mvp.domain.usecase.GitHubReleaseTrustPolicy
 import com.timewallet.mvp.domain.usecase.UpdateCheckInterval
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletDangerBg
 import com.timewallet.mvp.ui.theme.WalletDangerBorder
@@ -78,6 +80,7 @@ fun AppUpdateDialog(
     onSelectCheckInterval: (UpdateCheckInterval) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val candidate = state.availableCandidate
     val verification = state.verification
     AlertDialog(
@@ -86,13 +89,20 @@ fun AppUpdateDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = if (candidate != null) "Có bản mới ${candidate.tagName}" else "Cập nhật ứng dụng",
+                    text = if (candidate != null) {
+                        tr("Có bản mới ${candidate.tagName}", "New version ${candidate.tagName}")
+                    } else {
+                        tr("Cập nhật ứng dụng", "App updates")
+                    },
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletInk,
                     fontSize = 16.5.sp
                 )
                 Text(
-                    text = "Đang cài: v${state.installedVersionName.ifBlank { "—" }} (build ${state.installedVersionCode})",
+                    text = tr(
+                        "Đang cài: v${state.installedVersionName.ifBlank { "—" }} (build ${state.installedVersionCode})",
+                        "Installed: v${state.installedVersionName.ifBlank { "—" }} (build ${state.installedVersionCode})"
+                    ),
                     fontSize = 11.5.sp,
                     color = WalletMuted
                 )
@@ -174,7 +184,10 @@ fun AppUpdateDialog(
                                 }
                             }
                             Text(
-                                text = "GitHub HTTPS · SHA-256 · Khớp chữ ký giữ nguyên dữ liệu",
+                                text = tr(
+                                    "GitHub HTTPS · SHA-256 · Khớp chữ ký giữ nguyên dữ liệu",
+                                    "GitHub HTTPS · SHA-256 · Signature match keeps data intact"
+                                ),
                                 fontSize = 10.sp,
                                 color = WalletMicroText
                             )
@@ -182,7 +195,10 @@ fun AppUpdateDialog(
                     }
                 } else {
                     Text(
-                        text = "${state.channel.labelVi} · Giữ nguyên sổ cái & khóa AI.",
+                        text = tr(
+                            "${state.channel.localizedLabel(appLocale)} · Giữ nguyên sổ cái & khóa AI.",
+                            "${state.channel.localizedLabel(appLocale)} · Keeps ledger & AI keys."
+                        ),
                         fontSize = 11.sp,
                         color = WalletMuted
                     )
@@ -196,7 +212,10 @@ fun AppUpdateDialog(
                             color = WalletMintDark
                         )
                         Text(
-                            text = "Đang tải và xác minh APK (${state.downloadProgressPercent}%)…",
+                            text = tr(
+                                "Đang tải và xác minh APK (${state.downloadProgressPercent}%)…",
+                                "Downloading & verifying APK (${state.downloadProgressPercent}%)…"
+                            ),
                             fontSize = 12.sp,
                             color = WalletMuted
                         )
@@ -212,14 +231,20 @@ fun AppUpdateDialog(
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "✓ Đã xác minh SHA-256 & chữ ký số (build ${verification.versionCode})",
+                                text = tr(
+                                    "✓ Đã xác minh SHA-256 & chữ ký số (build ${verification.versionCode})",
+                                    "✓ SHA-256 & signing certificate verified (build ${verification.versionCode})"
+                                ),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (verification.matchesInstalledCert) WalletMintAccent else WalletWarningText
                             )
                             if (!verification.matchesInstalledCert) {
                                 Text(
-                                    text = "Lưu ý: Bản đang cài trên máy mang chứng thư khác (ví dụ bản Debug). Android không cho cài đè khác chữ ký — hãy Xuất JSON sao lưu dữ liệu trước khi gỡ bản cũ và cài bản mới.",
+                                    text = tr(
+                                        "Lưu ý: Bản đang cài trên máy mang chứng thư khác (ví dụ bản Debug). Android không cho cài đè khác chữ ký — hãy Xuất JSON sao lưu dữ liệu trước khi gỡ bản cũ và cài bản mới.",
+                                        "Note: The installed build uses a different signing key (e.g. Debug). Export JSON to back up data before uninstalling and installing the release APK."
+                                    ),
                                     fontSize = 11.sp,
                                     color = WalletWarningText,
                                     lineHeight = 16.sp
@@ -256,8 +281,17 @@ fun AppUpdateDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Tự kiểm tra khi mở app", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = WalletInk)
-                            Text(state.preferences.checkInterval.labelVi, fontSize = 10.5.sp, color = WalletMuted)
+                            Text(
+                                tr("Tự kiểm tra khi mở app", "Auto-check on launch"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WalletInk
+                            )
+                            Text(
+                                state.preferences.checkInterval.localizedLabel(appLocale),
+                                fontSize = 10.5.sp,
+                                color = WalletMuted
+                            )
                         }
                         Switch(
                             checked = state.preferences.autoCheckEnabled,
@@ -285,14 +319,17 @@ fun AppUpdateDialog(
                                             )
                                             .semantics { selected = isSelected }
                                             .walletClickable(
-                                                onClickLabel = "Tần suất ${interval.labelVi}",
+                                                onClickLabel = tr(
+                                                    "Tần suất ${interval.localizedLabel(appLocale)}",
+                                                    "Interval ${interval.localizedLabel(appLocale)}"
+                                                ),
                                                 role = Role.RadioButton
                                             ) { onSelectCheckInterval(interval) }
                                             .padding(horizontal = 10.dp, vertical = 5.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = interval.shortLabel,
+                                            text = interval.localizedShortLabel(appLocale),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isSelected) Color.White else WalletInk,
@@ -314,7 +351,7 @@ fun AppUpdateDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = WalletMintDark, contentColor = Color.White),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Cài đặt ngay", fontWeight = FontWeight.Bold)
+                        Text(tr("Cài đặt ngay", "Install now"), fontWeight = FontWeight.Bold)
                     }
                 }
                 candidate != null && state.channel == DistributionChannel.GITHUB_DIRECT -> {
@@ -325,7 +362,11 @@ fun AppUpdateDialog(
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text(
-                            text = if (state.status == AppUpdateStatus.DOWNLOADING) "Đang tải…" else "Tải & Cài đặt",
+                            text = if (state.status == AppUpdateStatus.DOWNLOADING) {
+                                tr("Đang tải…", "Downloading…")
+                            } else {
+                                tr("Tải & Cài đặt", "Download & Install")
+                            },
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -336,7 +377,13 @@ fun AppUpdateDialog(
                         enabled = state.status != AppUpdateStatus.CHECKING,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text(if (state.status == AppUpdateStatus.CHECKING) "Đang kiểm tra…" else "Kiểm tra lại")
+                        Text(
+                            if (state.status == AppUpdateStatus.CHECKING) {
+                                tr("Đang kiểm tra…", "Checking…")
+                            } else {
+                                tr("Kiểm tra lại", "Check again")
+                            }
+                        )
                     }
                 }
             }
@@ -345,11 +392,11 @@ fun AppUpdateDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (candidate != null && state.status != AppUpdateStatus.DOWNLOADING) {
                     TextButton(onClick = onSkipCandidate) {
-                        Text("Bỏ qua bản này", color = WalletMuted)
+                        Text(tr("Bỏ qua bản này", "Skip this version"), color = WalletMuted)
                     }
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Đóng", color = WalletMuted)
+                    Text(tr("Đóng", "Close"), color = WalletMuted)
                 }
             }
         }

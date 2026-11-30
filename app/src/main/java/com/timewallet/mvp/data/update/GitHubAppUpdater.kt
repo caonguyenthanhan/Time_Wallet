@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.usecase.AppUpdateChannel
 import com.timewallet.mvp.domain.usecase.ArchivePackageMetadata
 import com.timewallet.mvp.domain.usecase.ArchiveTrustDecision
@@ -51,11 +52,12 @@ class GitHubReleaseUpdateChannel(
 
     override suspend fun checkForUpdate(
         currentVersionName: String,
-        currentVersionCode: Long
+        currentVersionCode: Long,
+        locale: AppLocale
     ): UpdateCheckOutcome = withContext(Dispatchers.IO) {
         if (!GitHubReleaseTrustPolicy.isTrustedHttpsUrl(metadataUrl, GitHubReleaseTrustPolicy.ALLOWED_METADATA_HOSTS)) {
             return@withContext UpdateCheckOutcome.Unavailable(
-                "Địa chỉ kiểm tra bản phát hành không hợp lệ.",
+                locale.tr("Địa chỉ kiểm tra bản phát hành không hợp lệ.", "Invalid release check URL."),
                 retryable = false
             )
         }
@@ -64,23 +66,40 @@ class GitHubReleaseUpdateChannel(
                 initialUrl = metadataUrl,
                 allowedHosts = GitHubReleaseTrustPolicy.ALLOWED_METADATA_HOSTS,
                 maxBytes = 512 * 1024,
-                acceptHeader = "application/vnd.github+json"
+                acceptHeader = "application/vnd.github+json",
+                locale = locale
             )
             GitHubReleaseTrustPolicy.parseLatestReleaseJson(
                 jsonBody = body,
                 currentVersionName = currentVersionName,
                 currentVersionCode = currentVersionCode,
                 checkedAtMs = nowMs(),
-                channel = channel
+                channel = channel,
+                locale = locale
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: UntrustedUpdateSourceException) {
-            UpdateCheckOutcome.Unavailable(e.message ?: "Nguồn kiểm tra phiên bản không đáng tin cậy.", retryable = false)
+            UpdateCheckOutcome.Unavailable(
+                e.message ?: locale.tr("Nguồn kiểm tra phiên bản không đáng tin cậy.", "Untrusted update metadata source."),
+                retryable = false
+            )
         } catch (_: HttpStatusException) {
-            UpdateCheckOutcome.Unavailable("GitHub Releases tạm thời không phản hồi. Ứng dụng vẫn hoạt động bình thường.", retryable = true)
+            UpdateCheckOutcome.Unavailable(
+                locale.tr(
+                    "GitHub Releases tạm thời không phản hồi. Ứng dụng vẫn hoạt động bình thường.",
+                    "GitHub Releases is temporarily unavailable. The app still works normally."
+                ),
+                retryable = true
+            )
         } catch (_: Exception) {
-            UpdateCheckOutcome.Unavailable("Không thể kiểm tra bản cập nhật lúc này (mạng không ổn định hoặc ngoại tuyến).", retryable = true)
+            UpdateCheckOutcome.Unavailable(
+                locale.tr(
+                    "Không thể kiểm tra bản cập nhật lúc này (mạng không ổn định hoặc ngoại tuyến).",
+                    "Could not check for updates right now (unstable or offline connection)."
+                ),
+                retryable = true
+            )
         }
     }
 
@@ -91,7 +110,8 @@ class GitHubReleaseUpdateChannel(
         currentVersionCode: Long,
         installedCertSha256: String?,
         verifier: LocalApkVerifier,
-        onProgress: (Int) -> Unit
+        onProgress: (Int) -> Unit,
+        locale: AppLocale
     ): UpdatePrepareOutcome = withContext(Dispatchers.IO) {
         val updatesDir = File(cacheDirPath, "updates").apply { mkdirs() }
         // Dọn tệp APK tải dở hoặc cũ trước đó trong cache updates/.
@@ -109,7 +129,10 @@ class GitHubReleaseUpdateChannel(
                 !GitHubReleaseTrustPolicy.isTrustedHttpsUrl(candidate.apkUrl, GitHubReleaseTrustPolicy.ALLOWED_DOWNLOAD_HOSTS)
             ) {
                 return@withContext UpdatePrepareOutcome.Rejected(
-                    "URL tải xuống không thuộc máy chủ GitHub đáng tin cậy.",
+                    locale.tr(
+                        "URL tải xuống không thuộc máy chủ GitHub đáng tin cậy.",
+                        "Download URL is not on a trusted GitHub host."
+                    ),
                     securityFailure = true
                 )
             }
@@ -119,11 +142,15 @@ class GitHubReleaseUpdateChannel(
                 initialUrl = candidate.sha256Url,
                 allowedHosts = GitHubReleaseTrustPolicy.ALLOWED_DOWNLOAD_HOSTS,
                 maxBytes = GitHubReleaseTrustPolicy.MAX_SHA256_BODY_CHARS,
-                acceptHeader = "text/plain"
+                acceptHeader = "text/plain",
+                locale = locale
             )
             val expectedSha = GitHubReleaseTrustPolicy.parseExpectedSha256(shaBody, candidate.apkFileName)
                 ?: return@withContext UpdatePrepareOutcome.Rejected(
-                    "Không tìm thấy checksum SHA-256 khớp với ${candidate.apkFileName}.",
+                    locale.tr(
+                        "Không tìm thấy checksum SHA-256 khớp với ${candidate.apkFileName}.",
+                        "No matching SHA-256 checksum found for ${candidate.apkFileName}."
+                    ),
                     securityFailure = true
                 )
 
@@ -131,14 +158,20 @@ class GitHubReleaseUpdateChannel(
                 initialUrl = candidate.apkUrl,
                 destPartFile = partFile,
                 expectedSizeBytes = candidate.apkSizeBytes,
-                onProgress = onProgress
+                onProgress = onProgress,
+                locale = locale
             )
 
             ensureActive()
             if (finalFile.exists()) finalFile.delete()
             if (!partFile.renameTo(finalFile)) {
                 partFile.delete()
-                return@withContext UpdatePrepareOutcome.Rejected("Không thể lưu APK vào bộ nhớ đệm cài đặt.")
+                return@withContext UpdatePrepareOutcome.Rejected(
+                    locale.tr(
+                        "Không thể lưu APK vào bộ nhớ đệm cài đặt.",
+                        "Could not save APK to installer cache."
+                    )
+                )
             }
 
             val meta = verifier.inspectArchive(finalFile.absolutePath)
@@ -150,7 +183,8 @@ class GitHubReleaseUpdateChannel(
                 installedCertSha256 = installedCertSha256,
                 computedApkSha256 = computedSha,
                 expectedSha256 = expectedSha,
-                trustedCerts = trustedCerts
+                trustedCerts = trustedCerts,
+                locale = locale
             )) {
                 is ArchiveTrustDecision.Valid -> {
                     onProgress(100)
@@ -169,13 +203,18 @@ class GitHubReleaseUpdateChannel(
             partFile.delete()
             finalFile.delete()
             UpdatePrepareOutcome.Rejected(
-                e.message ?: "Nguồn chuyển hướng tải APK không đáng tin cậy.",
+                e.message ?: locale.tr("Nguồn chuyển hướng tải APK không đáng tin cậy.", "Untrusted APK download redirect."),
                 securityFailure = true
             )
         } catch (_: Exception) {
             partFile.delete()
             finalFile.delete()
-            UpdatePrepareOutcome.Rejected("Tải xuống bản cập nhật thất bại. Hãy kiểm tra mạng và thử lại sau.")
+            UpdatePrepareOutcome.Rejected(
+                locale.tr(
+                    "Tải xuống bản cập nhật thất bại. Hãy kiểm tra mạng và thử lại sau.",
+                    "Update download failed. Check your connection and try again."
+                )
+            )
         }
     }
 
@@ -183,9 +222,10 @@ class GitHubReleaseUpdateChannel(
         initialUrl: String,
         allowedHosts: Set<String>,
         maxBytes: Int,
-        acceptHeader: String
+        acceptHeader: String,
+        locale: AppLocale = AppLocale.VI
     ): String {
-        val conn = openTrustedGetConnection(initialUrl, allowedHosts, acceptHeader)
+        val conn = openTrustedGetConnection(initialUrl, allowedHosts, acceptHeader, locale = locale)
         return try {
             val sb = StringBuilder()
             InputStreamReader(BufferedInputStream(conn.inputStream), Charsets.UTF_8).use { reader ->
@@ -196,7 +236,9 @@ class GitHubReleaseUpdateChannel(
                     if (n < 0) break
                     totalChars += n
                     if (totalChars > maxBytes) {
-                        throw IllegalStateException("Phản hồi vượt quá giới hạn an toàn.")
+                        throw IllegalStateException(
+                            locale.tr("Phản hồi vượt quá giới hạn an toàn.", "Response exceeds safety limit.")
+                        )
                     }
                     sb.append(buf, 0, n)
                 }
@@ -211,9 +253,15 @@ class GitHubReleaseUpdateChannel(
         initialUrl: String,
         destPartFile: File,
         expectedSizeBytes: Long,
-        onProgress: (Int) -> Unit
+        onProgress: (Int) -> Unit,
+        locale: AppLocale = AppLocale.VI
     ): String {
-        val conn = openTrustedGetConnection(initialUrl, GitHubReleaseTrustPolicy.ALLOWED_DOWNLOAD_HOSTS, "application/octet-stream")
+        val conn = openTrustedGetConnection(
+            initialUrl,
+            GitHubReleaseTrustPolicy.ALLOWED_DOWNLOAD_HOSTS,
+            "application/octet-stream",
+            locale = locale
+        )
         return try {
             val headerLen = conn.contentLengthLong
             val totalExpected = when {
@@ -222,7 +270,7 @@ class GitHubReleaseUpdateChannel(
                 else -> -1L
             }
             if (totalExpected > GitHubReleaseTrustPolicy.MAX_APK_BYTES) {
-                throw SecurityException("APK vượt quá giới hạn dung lượng.")
+                throw SecurityException(locale.tr("APK vượt quá giới hạn dung lượng.", "APK exceeds size limit."))
             }
 
             val digest = MessageDigest.getInstance("SHA-256")
@@ -237,7 +285,9 @@ class GitHubReleaseUpdateChannel(
                         if (n < 0) break
                         downloaded += n
                         if (downloaded > GitHubReleaseTrustPolicy.MAX_APK_BYTES) {
-                            throw SecurityException("APK tải vượt quá giới hạn dung lượng an toàn.")
+                            throw SecurityException(
+                                locale.tr("APK tải vượt quá giới hạn dung lượng an toàn.", "Downloaded APK exceeds safety size limit.")
+                            )
                         }
                         digest.update(buf, 0, n)
                         output.write(buf, 0, n)
@@ -252,7 +302,9 @@ class GitHubReleaseUpdateChannel(
                     output.flush()
                 }
             }
-            if (downloaded <= 0L) throw IllegalStateException("Tệp APK tải về rỗng.")
+            if (downloaded <= 0L) {
+                throw IllegalStateException(locale.tr("Tệp APK tải về rỗng.", "Downloaded APK file is empty."))
+            }
             digest.digest().joinToString("") { "%02x".format(it) }
         } finally {
             conn.disconnect()
@@ -263,12 +315,18 @@ class GitHubReleaseUpdateChannel(
         initialUrl: String,
         allowedHosts: Set<String>,
         acceptHeader: String,
-        maxHops: Int = 5
+        maxHops: Int = 5,
+        locale: AppLocale = AppLocale.VI
     ): HttpURLConnection {
         var currentUrl = initialUrl
         for (hop in 0..maxHops) {
             if (!GitHubReleaseTrustPolicy.isTrustedHttpsUrl(currentUrl, allowedHosts)) {
-                throw UntrustedUpdateSourceException("Chặn chuyển hướng tới nguồn không nằm trong danh sách tin cậy GitHub.")
+                throw UntrustedUpdateSourceException(
+                    locale.tr(
+                        "Chặn chuyển hướng tới nguồn không nằm trong danh sách tin cậy GitHub.",
+                        "Blocked redirect to an untrusted host outside GitHub allowlist."
+                    )
+                )
             }
             val urlObj = URL(currentUrl)
             val conn = httpOpener(urlObj).apply {
@@ -286,7 +344,12 @@ class GitHubReleaseUpdateChannel(
                 if (loc.isNullOrBlank()) throw HttpStatusException(code)
                 val resolved = URL(urlObj, loc).toString()
                 if (!GitHubReleaseTrustPolicy.isTrustedHttpsUrl(resolved, GitHubReleaseTrustPolicy.ALLOWED_DOWNLOAD_HOSTS)) {
-                    throw UntrustedUpdateSourceException("Từ chối chuyển hướng tải APK ra ngoài tên miền GitHub chính thức.")
+                    throw UntrustedUpdateSourceException(
+                        locale.tr(
+                            "Từ chối chuyển hướng tải APK ra ngoài tên miền GitHub chính thức.",
+                            "Rejected APK download redirect outside official GitHub domains."
+                        )
+                    )
                 }
                 currentUrl = resolved
                 continue
@@ -297,7 +360,7 @@ class GitHubReleaseUpdateChannel(
             }
             return conn
         }
-        throw IllegalStateException("Quá nhiều lần chuyển hướng.")
+        throw IllegalStateException(locale.tr("Quá nhiều lần chuyển hướng.", "Too many redirects."))
     }
 
     private class HttpStatusException(val statusCode: Int) : RuntimeException("HTTP $statusCode")
@@ -315,9 +378,13 @@ class PlayStoreUpdateChannel(
 
     override suspend fun checkForUpdate(
         currentVersionName: String,
-        currentVersionCode: Long
+        currentVersionCode: Long,
+        locale: AppLocale
     ): UpdateCheckOutcome = UpdateCheckOutcome.Unavailable(
-        reasonVi = "Bản cài từ Google Play cập nhật thông qua Google Play In-App Updates, không tải APK trực tiếp từ GitHub.",
+        reasonVi = locale.tr(
+            "Bản cài từ Google Play cập nhật thông qua Google Play In-App Updates, không tải APK trực tiếp từ GitHub.",
+            "Google Play builds update through Google Play In-App Updates, not direct GitHub APKs."
+        ),
         retryable = false
     )
 
@@ -328,9 +395,13 @@ class PlayStoreUpdateChannel(
         currentVersionCode: Long,
         installedCertSha256: String?,
         verifier: LocalApkVerifier,
-        onProgress: (Int) -> Unit
+        onProgress: (Int) -> Unit,
+        locale: AppLocale
     ): UpdatePrepareOutcome = UpdatePrepareOutcome.ChannelRedirect(
-        instructionsVi = "Kênh Google Play sử dụng Play Store / AppUpdateManager để cập nhật an toàn.",
+        instructionsVi = locale.tr(
+            "Kênh Google Play sử dụng Play Store / AppUpdateManager để cập nhật an toàn.",
+            "Google Play channel uses Play Store / AppUpdateManager for safe updates."
+        ),
         storeUrl = "https://play.google.com/store/apps/details?id=$appId"
     )
 }
@@ -401,9 +472,9 @@ class AndroidApkVerifier(private val context: Context) : LocalApkVerifier {
                 @Suppress("DEPRECATION")
                 pm.getPackageInfo(context.packageName, 0)
             }
-            (info.versionName.orEmpty().ifBlank { "2.2.4" }) to PackageInfoCompat.getLongVersionCode(info)
+            (info.versionName.orEmpty().ifBlank { "2.3.0" }) to PackageInfoCompat.getLongVersionCode(info)
         } catch (_: Throwable) {
-            "2.2.4" to 27L
+            "2.3.0" to 28L
         }
     }
 

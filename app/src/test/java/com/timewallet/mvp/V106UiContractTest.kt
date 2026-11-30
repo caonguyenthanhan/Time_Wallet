@@ -48,9 +48,9 @@ class V106UiContractTest {
     @Test
     fun `glyph-only controls carry a spoken label and text-bearing containers keep their own text for screen readers`() {
         val chat = text("ui/screens/ChatScreen.kt")
-        // Chỉ biểu tượng (×, ✎/▲): contentDescription là cách duy nhất để đọc được.
+        // Chỉ biểu tượng (×, ✎/▲): contentDescription là cách duy nhất để đọc được (bằng tr / appLocale.tr).
         listOf("Bỏ đề xuất này", "Chỉnh sửa hoặc thu gọn đề xuất").forEach {
-            assertTrue("thiếu nhãn \"$it\"", chat.contains("contentDescription = \"$it\""))
+            assertTrue("thiếu nhãn \"$it\"", chat.contains("contentDescription = appLocale.tr(\"$it\"") || chat.contains("contentDescription = \"$it\""))
         }
         // Khung có chữ riêng: contentDescription trên nút gộp sẽ THAY chữ đó khi đọc; dùng nhãn hành động (onClickLabel).
         val textBearing = mapOf(
@@ -62,7 +62,11 @@ class V106UiContractTest {
         textBearing.forEach { (file, labels) ->
             val src = text(file)
             labels.forEach { label ->
-                assertTrue("$file thiếu onClickLabel \"$label\"", src.contains("onClickLabel = \"$label"))
+                val hasClickLabel = src.contains("onClickLabel = \"$label") ||
+                    src.contains("onClickLabel = tr(\"$label") ||
+                    src.contains("onClickLabel = com.timewallet.mvp.ui.i18n.tr(\"$label") ||
+                    src.contains("onClickLabel = appLocale.tr(\"$label")
+                assertTrue("$file thiếu onClickLabel \"$label\"", hasClickLabel)
                 assertFalse("$file: contentDescription \"$label\" sẽ thay chữ hiển thị khi đọc", src.contains("contentDescription = \"$label"))
             }
         }

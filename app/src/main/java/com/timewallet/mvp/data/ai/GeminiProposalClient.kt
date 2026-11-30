@@ -1,6 +1,7 @@
 package com.timewallet.mvp.data.ai
 
 import com.timewallet.mvp.data.local.AiPreferences
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActivityProposal
 import com.timewallet.mvp.domain.model.RawTagAssignmentIntent
 import com.timewallet.mvp.domain.model.Tag
@@ -79,6 +80,10 @@ object GeminiProposalClient {
     const val SAFE_FALLBACK_WARNING_VI =
         "Không thể kết nối máy chủ AI. Hãy thử lại hoặc Ghi thủ công."
 
+    fun safeFallbackWarning(locale: AppLocale = AppLocale.VI): String = if (locale == AppLocale.EN) {
+        "Unable to reach the AI server. Please try again or use Manual Entry."
+    } else SAFE_FALLBACK_WARNING_VI
+
     const val PROMPT_VERSION = "wally-prompt-10"
     const val TODO_PROMPT_VERSION = "wally-todo-1"
 
@@ -120,7 +125,8 @@ object GeminiProposalClient {
         lastQuery: QueryContext? = null,
         adaptiveContext: AdaptivePromptContext? = null,
         activeTags: List<Tag> = emptyList(),
-        pendingDraft: PendingProposalContext? = null
+        pendingDraft: PendingProposalContext? = null,
+        locale: AppLocale = AppLocale.VI
     ): ParseChatOutcome {
         // v1.0.9 (P0 F6): không guard ⇒ không gửi gì lên AI (không có kiểm tra an toàn cho kết quả trả về).
         GuardHealth.require()
@@ -151,19 +157,31 @@ object GeminiProposalClient {
             return finish(
                 ParseChatOutcome(
                     emptyList(),
-                    listOf("Đây là lệnh hủy đề xuất, không phải hoạt động mới nên không tạo bản ghi."),
+                    listOf(
+                        locale.tr(
+                            "Đây là lệnh hủy đề xuất, không phải hoạt động mới nên không tạo bản ghi.",
+                            "This is a cancel command, not a new activity, so no record proposal was created."
+                        )
+                    ),
                     source = OutcomeSource.LOCAL
                 )
             )
         }
         val cleanKey = ApiKeyHygiene.normalize(apiKey)
         if (!optInEnabled || cleanKey.isBlank()) {
-            return finish(failure(AiFault.NOT_CONFIGURED, null, OutcomeSource.NOT_CONFIGURED))
+            return finish(failure(AiFault.NOT_CONFIGURED, null, OutcomeSource.NOT_CONFIGURED, locale = locale))
         }
         // v1.0.12 (P1-AI): khóa không hợp lệ theo quy tắc sản phẩm (ASCII in được; xem ApiKeyHygiene) phải được báo ĐÚNG bản chất, trước khi mở kết nối (không tính là yêu cầu cloud).
         ApiKeyHygiene.check(cleanKey)?.let { p ->
             return finish(
-                failure(AiFault.KEY_INVALID, null, OutcomeSource.NOT_CONFIGURED, detail = "Ký tự không hợp lệ ở vị trí ${p.position}: ${p.kindVi}."),
+                failure(
+                    AiFault.KEY_INVALID, null, OutcomeSource.NOT_CONFIGURED,
+                    detail = locale.tr(
+                        "Ký tự không hợp lệ ở vị trí ${p.position}: ${p.kindVi}.",
+                        "Invalid character at position ${p.position}: ${p.kindVi}."
+                    ),
+                    locale = locale
+                ),
                 null, "KeyHeaderChars"
             )
         }
@@ -173,7 +191,7 @@ object GeminiProposalClient {
         if (targetHost == null ||
             (!trustedHost.isNullOrBlank() && !targetHost.equals(trustedHost.trim(), ignoreCase = true))
         ) {
-            return finish(failure(AiFault.CONFIG, null, OutcomeSource.NOT_CONFIGURED))
+            return finish(failure(AiFault.CONFIG, null, OutcomeSource.NOT_CONFIGURED, locale = locale))
         }
 
         return withContext(Dispatchers.IO) {
@@ -182,7 +200,7 @@ object GeminiProposalClient {
                 ensureActive()
                 val remaining = deadlineMs - (nowMs() - started)
                 if (remaining < MIN_ATTEMPT_MS) {
-                    return@withContext finish(failure(AiFault.TIMEOUT, null))
+                    return@withContext finish(failure(AiFault.TIMEOUT, null, locale = locale))
                 }
                 try {
                     val outcome = callOpenAiCompatibleProposals(
@@ -192,7 +210,8 @@ object GeminiProposalClient {
                         opener = connectionFactory, remainingMs = remaining, lastQuery = lastQuery,
                         adaptiveContext = adaptiveContext,
                         activeTags = activeTags,
-                        pendingDraft = pendingDraft
+                        pendingDraft = pendingDraft,
+                        locale = locale
                     )
                     return@withContext finish(outcome, 200)
                 } catch (e: CancellationException) {
@@ -209,9 +228,9 @@ object GeminiProposalClient {
                         retries = attempt
                         continue
                     }
-                    return@withContext finish(failure(fail.fault, fail.retryAfterMs), fail.status, fail.errorClass)
+                    return@withContext finish(failure(fail.fault, fail.retryAfterMs, locale = locale), fail.status, fail.errorClass)
                 } catch (_: StackOverflowError) {
-                    return@withContext finish(failure(AiFault.MALFORMED, null), 200, "StackOverflowError")
+                    return@withContext finish(failure(AiFault.MALFORMED, null, locale = locale), 200, "StackOverflowError")
                 }
             }
             @Suppress("UNREACHABLE_CODE")
@@ -231,8 +250,8 @@ object GeminiProposalClient {
         - Tổng độ dài phần chữ ĐỌC TRONG 5 GIÂY: tuyệt đối không viết đoạn văn 5–10 dòng.
         - "headline": đúng 1 câu ngắn tối đa 14 từ, đi thẳng vào bức tranh chính.
         - "highlights": 1–2 gạch đầu dòng ngắn (mỗi ý tối đa 16 từ), chỉ chọn tối đa 1–2 con số nổi bật nhất từ khối dữ liệu.
-        - "watchout": tối đa 1 câu ngắn (tối đa 16 từ, hoặc "") nêu điểm cần lưu ý (ví dụ phần chờ xác nhận, đối soát, gián đoạn; chỉ nhắc phần chưa gắn Tag nếu trong dữ liệu đã có Tag cá nhân).
-        - "actionItems": 1–2 bước hành động cụ thể: {"title":"<bắt đầu bằng động từ rõ ràng, tối đa 14 từ>","kind":"PLAN"|"TIMER"|"TAG"|"REFLECT","target":"<đúng tên Tag hoặc danh mục nếu có>","minutes":<số phút lấy ĐÚNG từ mục tiêu/phiên trong dữ liệu hoặc null>}. Chỉ đưa số phút đã có trong dữ liệu; nếu không chắc để null.
+        - "watchout": tối đa 1 câu ngắn (tối đa 16 từ, hoặc "") nêu điểm cần lưu ý (ví dụ phần chờ xác nhận, đối soát, gián đoạn; CHỈ nhắc phần chưa gắn Tag ở đúng danh mục đã có Tag cá nhân, không tính Ngủ/nghỉ hay danh mục chưa dùng Tag).
+        - "actionItems": 1–2 bước hành động cụ thể: {"title":"<bắt đầu bằng động từ rõ ràng, tối đa 14 từ>","kind":"PLAN"|"REVIEW_SCHEDULE"|"TIMER"|"TAG"|"REFLECT","target":"<đúng tên Tag hoặc danh mục nếu có>","minutes":<số phút lấy ĐÚNG từ mục tiêu/phiên trong dữ liệu hoặc null>}. Dùng "REVIEW_SCHEDULE" khi cần rà soát kế hoạch dự kiến đang có; chỉ dùng "TAG" cho danh mục đã có Tag. Chỉ đưa số phút đã có trong dữ liệu; nếu không chắc để null.
 
         QUY TẮC AN TOÀN BẮT BUỘC:
         1. Chỉ nhắc các con số CÓ TRONG khối dữ liệu, chép đúng như đã cho (ví dụ "30 phút", "2 giờ"). Tuyệt đối KHÔNG tự cộng gộp các Tag/phiên cùng nhóm (ví dụ không tự cộng thành tổng mới) và KHÔNG tự trừ số ngày (như lấy 7 trừ 5 thành 2). Mức mục tiêu MỚI chỉ đặt trong "suggestions", tuyệt đối không nhắc số mới đó trong các trường chữ.
@@ -246,6 +265,31 @@ object GeminiProposalClient {
         9. Chỉ trả về MỘT JSON object hợp lệ:
         {"headline":"...","highlights":["..."],"watchout":"...","actionItems":[{"title":"...","kind":"PLAN","target":"...","minutes":null}],"story":"<tóm tắt 1-2 câu <= 220 ký tự>","suggestions":[]}
     """.trimIndent()
+
+    fun coachSystemPromptFor(locale: AppLocale = AppLocale.VI): String = if (locale == AppLocale.VI) {
+        coachSystemPrompt
+    } else {
+        """
+        You are Wally AI Coach: a concise, grounded, practical time coach (executive summary card + actionable items — NO multi-paragraph essays, NO minor stat padding). The user provides an APP-VERIFIED DATA block.
+
+        STYLE & LENGTH:
+        - Keep total copy readable in 5 seconds.
+        - "headline": 1 crisp sentence (max 16 words) capturing the primary takeaway, trend, trade-off, or risk.
+        - "highlights": 1–2 concise bullets (max 18 words each) highlighting key findings, trends, or trade-offs from the data block.
+        - "watchout": max 1 short sentence (max 18 words, or "") noting real blockers/risks (e.g., pending confirmation, overlap reconciliation, plan drift, or untagged time strictly in tag-tracked categories — never Sleep/Rest).
+        - "actionItems": 1–2 concrete next steps: {"title":"<clear verb phrase, max 14 words>","kind":"PLAN"|"REVIEW_SCHEDULE"|"TIMER"|"TAG"|"REFLECT","target":"<exact Tag name or category if applicable>","minutes":<exact integer minutes present in the data or null>}.
+
+        STRICT SAFETY RULES:
+        1. Only cite numbers present in the data block. Never invent, sum, or subtract new numbers outside suggestions.
+        2. Unlogged means NOT LOGGED YET — never accuse the user of not doing an activity.
+        3. Stay non-judgmental and avoid guessing causes or emotions ("tired", "stressed", "to relax").
+        4. Distinguish PLANNED, PENDING_CONFIRMATION, RECONCILIATION, and CANCELLED from confirmed actual time.
+        5. Never say you saved, logged, updated, created, or deleted anything automatically.
+        6. "suggestions" (optional, max 2): {"targetType":"tag"|"category","target":"<exact Tag or category key>","kind":"MIN"|"MAX","period":"DAY"|"WEEK","minutes":<integer>}.
+        7. Reply naturally in English (unless user data explicitly asks for Vietnamese), and output ONLY ONE valid JSON object:
+        {"headline":"...","highlights":["..."],"watchout":"...","actionItems":[{"title":"...","kind":"PLAN","target":"...","minutes":null}],"story":"<1-2 sentence summary <= 220 chars>","suggestions":[]}
+        """.trimIndent()
+    }
 
     /** Kết quả thô của Coach: chưa qua [com.timewallet.mvp.domain.usecase.CoachGuard]. */
     data class CoachRawOutcome(
@@ -270,7 +314,8 @@ object GeminiProposalClient {
         connectionFactory: HttpOpener = DEFAULT_OPENER,
         deadlineMs: Long = DEADLINE_MS,
         nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
-        sleeper: suspend (Long) -> Unit = { delay(it) }
+        sleeper: suspend (Long) -> Unit = { delay(it) },
+        locale: AppLocale = AppLocale.VI
     ): CoachRawOutcome {
         GuardHealth.require()
         val requestId = AiDiagnostics.newRequestId()
@@ -314,7 +359,7 @@ object GeminiProposalClient {
             put(
                 "messages",
                 JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", coachSystemPrompt))
+                    .put(JSONObject().put("role", "system").put("content", coachSystemPromptFor(locale)))
                     .put(JSONObject().put("role", "user").put("content", digestText))
             )
         }.toString()
@@ -410,8 +455,10 @@ object GeminiProposalClient {
         apiKey: String,
         trustedHost: String? = null,
         connectionFactory: HttpOpener = DEFAULT_OPENER,
-        nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
+        nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+        locale: AppLocale = AppLocale.VI
     ): ModelDiscoveryResult {
+        val en = locale == AppLocale.EN
         val requestId = AiDiagnostics.newRequestId()
         val cleanBaseUrl = baseUrl.trim().ifEmpty { AiPreferences.DEFAULT_AI_BASE_URL }.trimEnd('/')
         val host = AiPreferences.extractValidatedHttpsHost(cleanBaseUrl)
@@ -420,7 +467,9 @@ object GeminiProposalClient {
             return ModelDiscoveryResult(
                 ok = false,
                 models = emptyList(),
-                detailVi = AiFault.KEY_INVALID.messageVi + " (vị trí ${p.position}: ${p.kindVi})",
+                detailVi = AiFault.KEY_INVALID.localizedMessage(locale) +
+                    if (en) " (position ${p.position}: ${p.localizedKind(locale)})"
+                    else " (vị trí ${p.position}: ${p.localizedKind(locale)})",
                 requestId = requestId
             )
         }
@@ -430,7 +479,8 @@ object GeminiProposalClient {
             return ModelDiscoveryResult(
                 ok = false,
                 models = emptyList(),
-                detailVi = "Cần Base URL https:// hợp lệ và API Key để tải danh sách model.",
+                detailVi = if (en) "A valid https:// Base URL and API Key are required to fetch models."
+                else "Cần Base URL https:// hợp lệ và API Key để tải danh sách model.",
                 requestId = requestId
             )
         }
@@ -451,7 +501,8 @@ object GeminiProposalClient {
                 ModelDiscoveryResult(
                     ok = false,
                     models = emptyList(),
-                    detailVi = "Máy chủ không trả về danh sách model (/models). Hãy nhập tên model trực tiếp.",
+                    detailVi = if (en) "Server returned no models at /models. Enter the model name manually."
+                    else "Máy chủ không trả về danh sách model (/models). Hãy nhập tên model trực tiếp.",
                     httpStatus = 200,
                     requestId = requestId
                 )
@@ -459,7 +510,8 @@ object GeminiProposalClient {
                 ModelDiscoveryResult(
                     ok = true,
                     models = ids,
-                    detailVi = "Đã tải ${ids.size} model từ $host.",
+                    detailVi = if (en) "Loaded ${ids.size} models from $host."
+                    else "Đã tải ${ids.size} model từ $host.",
                     httpStatus = 200,
                     requestId = requestId
                 )
@@ -471,7 +523,7 @@ object GeminiProposalClient {
             ModelDiscoveryResult(
                 ok = false,
                 models = emptyList(),
-                detailVi = testFailureDetail(f),
+                detailVi = testFailureDetail(f, locale),
                 httpStatus = f.status,
                 requestId = requestId
             )
@@ -513,7 +565,8 @@ object GeminiProposalClient {
 
     internal fun classifyTodoPlannerError(e: Exception): AiHttpException = classify(e)
 
-    internal fun describeTodoPlannerError(e: AiHttpException): String = testFailureDetail(e)
+    internal fun describeTodoPlannerError(e: AiHttpException, locale: AppLocale = AppLocale.VI): String =
+        testFailureDetail(e, locale)
 
     /** Kết quả kiểm tra kết nối (payload tổng hợp, không chứa dữ liệu người dùng). */
     data class ConnectionTestResult(
@@ -531,8 +584,10 @@ object GeminiProposalClient {
         modelName: String,
         trustedHost: String? = null,
         connectionFactory: HttpOpener = DEFAULT_OPENER,
-        nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
+        nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+        locale: AppLocale = AppLocale.VI
     ): ConnectionTestResult {
+        val en = locale == AppLocale.EN
         val requestId = AiDiagnostics.newRequestId()
         val started = nowMs()
         // v1.0.13 (U2): MỌI kết quả (kể cả lỗi trước khi mở kết nối) ghi đúng một sự kiện chẩn đoán mang lớp lỗi thật, mã HTTP thật và nhãn "kiểm tra kết nối"
@@ -557,7 +612,10 @@ object GeminiProposalClient {
         val cleanKey = ApiKeyHygiene.normalize(apiKey)
         ApiKeyHygiene.check(cleanKey)?.let { p ->
             return done(
-                false, AiFault.KEY_INVALID, null, AiFault.KEY_INVALID.messageVi + " (vị trí ${p.position}: ${p.kindVi})",
+                false, AiFault.KEY_INVALID, null,
+                AiFault.KEY_INVALID.localizedMessage(locale) +
+                    if (en) " (position ${p.position}: ${p.localizedKind(locale)})"
+                    else " (vị trí ${p.position}: ${p.localizedKind(locale)})",
                 OutcomeSource.NOT_CONFIGURED, "KeyHeaderChars"
             )
         }
@@ -566,7 +624,8 @@ object GeminiProposalClient {
         ) {
             return done(
                 false, if (cleanKey.isBlank()) AiFault.NOT_CONFIGURED else AiFault.CONFIG, null,
-                "Cần Base URL https:// hợp lệ, khóa API, và host khớp với khóa đã lưu.",
+                if (en) "Requires a valid https:// Base URL, API key, and a host matching the saved key."
+                else "Cần Base URL https:// hợp lệ, khóa API, và host khớp với khóa đã lưu.",
                 OutcomeSource.NOT_CONFIGURED
             )
         }
@@ -579,12 +638,16 @@ object GeminiProposalClient {
         return try {
             val body = postJson(endpoint, cleanKey, payload, connectionFactory, CONNECT_TIMEOUT_MS, host)
             requireChatCompletion(body) // chỉ HTTP 2xx + đúng dạng chat-completions mới là "thành công"
-            done(true, null, 200, "Kết nối thành công tới $host.", usage = AiUsageParser.parseBody(body))
+            done(
+                true, null, 200,
+                if (en) "Connected successfully to $host." else "Kết nối thành công tới $host.",
+                usage = AiUsageParser.parseBody(body)
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val f = classify(e)
-            done(false, f.fault, f.status, testFailureDetail(f), errorClass = f.errorClass)
+            done(false, f.fault, f.status, testFailureDetail(f, locale), errorClass = f.errorClass)
         }
     }
 
@@ -610,20 +673,31 @@ object GeminiProposalClient {
     }
 
     /** Lời giải thích trong hộp thoại kiểm tra kết nối: bám đúng điều đã xảy ra (mã HTTP do giao diện nối thêm bên cạnh). */
-    private fun testFailureDetail(f: AiHttpException): String = when {
-        f.fault == AiFault.RATE_LIMIT && f.retryAfterMs != null ->
-            f.fault.messageVi + " Thử lại sau khoảng ${(f.retryAfterMs + 999) / 1000} giây."
-        f.fault == AiFault.SERVER ->
-            "Tuyến model hiện tại trên máy chủ AI đang gặp lỗi (5xx). Hãy đổi model khác hoặc thử lại sau."
-        f.fault == AiFault.NOT_FOUND ->
-            "Không tìm thấy endpoint hoặc model này trên máy chủ (404). Kiểm tra Base URL hoặc chọn lại model."
-        f.fault == AiFault.MALFORMED ->
-            "Máy chủ trả mã thành công (2xx) nhưng nội dung không phải phản hồi chat-completions hợp lệ. Kiểm tra Base URL có đúng địa chỉ API chat không."
-        f.fault == AiFault.UNKNOWN && f.status in 300..399 ->
-            "Máy chủ chuyển hướng sang địa chỉ khác. Wally không theo chuyển hướng để không gửi khóa sang nơi khác; hãy sửa Base URL."
-        f.fault == AiFault.UNKNOWN && f.status != null ->
-            "Máy chủ AI đã phản hồi nhưng không chấp nhận yêu cầu kiểm tra (không phải lỗi mạng)."
-        else -> f.fault.messageVi
+    private fun testFailureDetail(f: AiHttpException, locale: AppLocale = AppLocale.VI): String {
+        val en = locale == AppLocale.EN
+        return when {
+            f.fault == AiFault.RATE_LIMIT && f.retryAfterMs != null -> {
+                val secs = (f.retryAfterMs + 999) / 1000
+                if (en) "${f.fault.localizedMessage(locale)} Retry in ~${secs}s."
+                else "${f.fault.localizedMessage(locale)} Thử lại sau khoảng $secs giây."
+            }
+            f.fault == AiFault.SERVER ->
+                if (en) "The selected model route on the AI server returned a 5xx error. Try another model or try again later."
+                else "Tuyến model hiện tại trên máy chủ AI đang gặp lỗi (5xx). Hãy đổi model khác hoặc thử lại sau."
+            f.fault == AiFault.NOT_FOUND ->
+                if (en) "Endpoint or model was not found on this server (404). Check your Base URL or pick another model."
+                else "Không tìm thấy endpoint hoặc model này trên máy chủ (404). Kiểm tra Base URL hoặc chọn lại model."
+            f.fault == AiFault.MALFORMED ->
+                if (en) "Server returned 2xx, but the body is not a valid chat-completions response. Verify your chat API Base URL."
+                else "Máy chủ trả mã thành công (2xx) nhưng nội dung không phải phản hồi chat-completions hợp lệ. Kiểm tra Base URL có đúng địa chỉ API chat không."
+            f.fault == AiFault.UNKNOWN && f.status in 300..399 ->
+                if (en) "Server attempted to redirect to another address. Wally blocks redirects to protect your key; fix the Base URL."
+                else "Máy chủ chuyển hướng sang địa chỉ khác. Wally không theo chuyển hướng để không gửi khóa sang nơi khác; hãy sửa Base URL."
+            f.fault == AiFault.UNKNOWN && f.status != null ->
+                if (en) "The AI server responded, but rejected the test request (not a network error)."
+                else "Máy chủ AI đã phản hồi nhưng không chấp nhận yêu cầu kiểm tra (không phải lỗi mạng)."
+            else -> f.fault.localizedMessage(locale)
+        }
     }
 
     /** Kết quả lỗi: KHÔNG có đề xuất, KHÔNG có phân tích cục bộ thay thế. Người dùng giữ input, Thử lại hoặc Ghi thủ công. */
@@ -631,10 +705,14 @@ object GeminiProposalClient {
         fault: AiFault,
         retryAfterMs: Long?,
         source: OutcomeSource = OutcomeSource.CLOUD,
-        detail: String? = null
+        detail: String? = null,
+        locale: AppLocale = AppLocale.VI
     ): ParseChatOutcome {
-        val message = fault.messageVi + (detail?.let { " $it" } ?: "") +
-            (retryAfterMs?.let { " Thử lại sau khoảng ${(it + 999) / 1000} giây." } ?: "")
+        val message = fault.localizedMessage(locale) + (detail?.let { " $it" } ?: "") +
+            (retryAfterMs?.let {
+                val secs = (it + 999) / 1000
+                locale.tr(" Thử lại sau khoảng $secs giây.", " Try again in about $secs s.")
+            } ?: "")
         return ParseChatOutcome(emptyList(), listOf(message), source = source, fault = fault)
     }
 
@@ -778,7 +856,8 @@ object GeminiProposalClient {
         timezoneId: String,
         lastQuery: QueryContext? = null,
         activeTags: List<Tag> = emptyList(),
-        pendingDraft: PendingProposalContext? = null
+        pendingDraft: PendingProposalContext? = null,
+        locale: AppLocale = AppLocale.VI
     ): String {
         val previous = lastQuery?.let {
             "- Câu hỏi số liệu ngay trước: metric=${it.metric.name}, từ ${it.period.start} đến ${it.period.end}" +
@@ -799,12 +878,17 @@ object GeminiProposalClient {
             val tagText = pendingDraft.tagName ?: "không gắn"
             "\n            - Đề xuất đang chờ hoàn thiện: title=\"${pendingDraft.title}\", category=${pendingDraft.categoryKey}, tag=$tagText, dateLocal=${pendingDraft.dateLocal}, start=$startText, duration=$durText"
         }
+        val langRule = if (locale == AppLocale.EN) {
+            "\n            - App response language: English (understand English, Vietnamese, or mixed requests; reply naturally in English unless the user explicitly asks for Vietnamese; keep JSON keys/categories/ISO formats per schema)."
+        } else {
+            "\n            - App response language: Tiếng Việt (hiểu tự nhiên cả tiếng Việt, tiếng Anh hoặc pha trộn; mặc định trả lời \"reply\" bằng tiếng Việt trừ khi người dùng yêu cầu rõ ràng bằng tiếng Anh)."
+        }
         return """
             [NGỮ CẢNH — do ứng dụng cung cấp]
             - Ngày hiện tại (dateLocal): $today (${VietnameseCalendar.dayName(today.dayOfWeek)})
             - Giờ hiện tại (currentTime): $currentTimeHm
             - Múi giờ (timezone): $timezoneId
-            $previous$tagsLine$pendingLine
+            $previous$tagsLine$pendingLine$langRule
         """.trimIndent()
     }
 
@@ -829,8 +913,9 @@ object GeminiProposalClient {
         timezoneId: String,
         lastQuery: QueryContext? = null,
         activeTags: List<Tag> = emptyList(),
-        pendingDraft: PendingProposalContext? = null
-    ): String = staticSystemPrompt + "\n\n" + buildDynamicContext(today, currentTimeHm, timezoneId, lastQuery, activeTags, pendingDraft)
+        pendingDraft: PendingProposalContext? = null,
+        locale: AppLocale = AppLocale.VI
+    ): String = staticSystemPrompt + "\n\n" + buildDynamicContext(today, currentTimeHm, timezoneId, lastQuery, activeTags, pendingDraft, locale)
 
     private suspend fun callOpenAiCompatibleProposals(
         userText: String,
@@ -845,11 +930,12 @@ object GeminiProposalClient {
         lastQuery: QueryContext? = null,
         adaptiveContext: AdaptivePromptContext? = null,
         activeTags: List<Tag> = emptyList(),
-        pendingDraft: PendingProposalContext? = null
+        pendingDraft: PendingProposalContext? = null,
+        locale: AppLocale = AppLocale.VI
     ): ParseChatOutcome {
         val currentTimeHm = nowTime.withSecond(0).withNano(0).format(hmFormatter)
         val userMessage = buildUserMessage(
-            buildDynamicContext(today, currentTimeHm, timezoneId, lastQuery, activeTags, pendingDraft),
+            buildDynamicContext(today, currentTimeHm, timezoneId, lastQuery, activeTags, pendingDraft, locale),
             userText,
             adaptiveContext
         )
@@ -890,7 +976,8 @@ object GeminiProposalClient {
                 nowTime = nowTime,
                 contextBackedMinutes = adaptiveContext?.backedMinutes ?: emptySet(),
                 usedAdaptiveContext = adaptiveContext != null,
-                activeTags = activeTags
+                activeTags = activeTags,
+                locale = locale
             ).copy(usage = AiUsageParser.parseBody(responseBody))
         } catch (e: CancellationException) {
             throw e
@@ -1005,8 +1092,11 @@ object GeminiProposalClient {
         nowTime: LocalTime,
         contextBackedMinutes: Set<Int> = emptySet(),
         usedAdaptiveContext: Boolean = false,
-        activeTags: List<Tag> = emptyList()
+        activeTags: List<Tag> = emptyList(),
+        locale: AppLocale = AppLocale.VI
     ): ParseChatOutcome {
+        val en = locale == AppLocale.EN
+        val minUnit = com.timewallet.mvp.domain.i18n.AppTimeFormat.minuteSuffix(locale)
         // WALLY v1.0.6 (F-V105-08/R03): hợp đồng phản hồi chặt — một object trọn vẹn, đúng kiểu, không phần dư.
         val root = StrictJson.parseSingleObject(responseBody)
         // Một số nhà cung cấp trả HTTP 200 kèm {"error":{...}}: phân loại theo bản chất lỗi thay vì gọi chung là dữ liệu hỏng.
@@ -1028,7 +1118,8 @@ object GeminiProposalClient {
                 // AI trả văn bản thường thay vì JSON: coi là lời đáp (chỉ hiển thị, không có tác dụng phụ).
                 return finalizeOutcome(
                     userText, emptyList(), emptyList(), content.text, emptyList(), today, nowTime,
-                    contextBackedMinutes = contextBackedMinutes, usedAdaptiveContext = usedAdaptiveContext
+                    contextBackedMinutes = contextBackedMinutes, usedAdaptiveContext = usedAdaptiveContext,
+                    locale = locale
                 )
             }
             is StrictJson.Extracted.Obj -> content.json
@@ -1041,16 +1132,22 @@ object GeminiProposalClient {
         val count = minOf(arr.length(), 15)
         for (i in 0 until count) {
             val item = arr.optJSONObject(i) ?: continue
-            val title = item.optString("title", "").trim().ifEmpty { "Hoạt động" }
+            val title = item.optString("title", "").trim().ifEmpty { if (en) "Activity" else "Hoạt động" }
             if (VietnameseChatParser.isAggregateClause(title)) {
-                warnings.add("Đã bỏ qua mệnh đề tổng hợp (không ghi như một hoạt động): \"${title.take(35)}\"")
+                warnings.add(
+                    if (en) "Skipped summary clause (not logged as an activity): \"${title.take(35)}\""
+                    else "Đã bỏ qua mệnh đề tổng hợp (không ghi như một hoạt động): \"${title.take(35)}\""
+                )
                 continue
             }
             val rawCat = item.optString("category", "other").trim().lowercase()
             val validCat = TimeCategory.fromKeyOrDefault(rawCat).key
             val durationSeconds = item.optLong("durationSeconds", 0L)
             if (durationSeconds < 60L || durationSeconds > 86_400L) {
-                warnings.add("Bỏ qua đề xuất \"$title\" do thời lượng không hợp lệ.")
+                warnings.add(
+                    if (en) "Skipped proposal \"$title\" due to invalid duration."
+                    else "Bỏ qua đề xuất \"$title\" do thời lượng không hợp lệ."
+                )
                 continue
             }
 
@@ -1086,17 +1183,27 @@ object GeminiProposalClient {
                     endHm = rawEnd!!
                 )
                 if (range == null) {
-                    warnings.add("Bỏ qua đề xuất \"$title\" do định dạng mốc giờ không hợp lệ.")
+                    warnings.add(
+                        if (en) "Skipped proposal \"$title\" due to invalid time format."
+                        else "Bỏ qua đề xuất \"$title\" do định dạng mốc giờ không hợp lệ."
+                    )
                     continue
                 }
                 val rangeSeconds = ((range.second - range.first) / 1000L).coerceAtLeast(1L)
                 if (rangeSeconds < 60L || rangeSeconds > 86_400L) {
-                    warnings.add("Bỏ qua đề xuất \"$title\" do khoảng giờ vượt giới hạn cho phép.")
+                    warnings.add(
+                        if (en) "Skipped proposal \"$title\" because the time span exceeds limits."
+                        else "Bỏ qua đề xuất \"$title\" do khoảng giờ vượt giới hạn cho phép."
+                    )
                     continue
                 }
                 if (abs(rangeSeconds - durationSeconds) > 120L) {
                     warnings.add(
-                        "Bỏ qua đề xuất \"$title\" do thời lượng (${durationSeconds / 60}p) không khớp với khoảng giờ $rawStart–$rawEnd (${rangeSeconds / 60}p)."
+                        if (en) {
+                            "Skipped proposal \"$title\" because duration (${durationSeconds / 60}$minUnit) doesn't match $rawStart–$rawEnd (${rangeSeconds / 60}$minUnit)."
+                        } else {
+                            "Bỏ qua đề xuất \"$title\" do thời lượng (${durationSeconds / 60}$minUnit) không khớp với khoảng giờ $rawStart–$rawEnd (${rangeSeconds / 60}$minUnit)."
+                        }
                     )
                     continue
                 }
@@ -1158,13 +1265,21 @@ object GeminiProposalClient {
                 today = today,
                 tag = str("tag"),
                 tags = activeTags,
-                userText = userText
+                userText = userText,
+                locale = locale
             )) {
                 is AiQueryValidator.Result.Ok -> queries += r.intent
-                is AiQueryValidator.Result.Rejected -> warnings += "Bỏ qua một câu hỏi số liệu của AI: ${r.reason}"
+                is AiQueryValidator.Result.Rejected -> warnings += if (en) {
+                    "Skipped one AI metrics query: ${r.reason}"
+                } else {
+                    "Bỏ qua một câu hỏi số liệu của AI: ${r.reason}"
+                }
             }
         }
-        if (qArr.length() > AiQueryValidator.MAX_QUERIES) warnings += "Chỉ xử lý tối đa ${AiQueryValidator.MAX_QUERIES} câu hỏi số liệu mỗi lần."
+        if (qArr.length() > AiQueryValidator.MAX_QUERIES) {
+            warnings += if (en) "Only up to ${AiQueryValidator.MAX_QUERIES} metric queries can be processed per turn."
+            else "Chỉ xử lý tối đa ${AiQueryValidator.MAX_QUERIES} câu hỏi số liệu mỗi lần."
+        }
 
         val rawTagAssignments = mutableListOf<RawTagAssignmentIntent>()
         val taArr = parsedRoot.optJSONArray("tagAssignments") ?: JSONArray()
@@ -1184,7 +1299,8 @@ object GeminiProposalClient {
             userText, proposals, warnings, reply, queries, today, nowTime,
             contextBackedMinutes = contextBackedMinutes,
             usedAdaptiveContext = usedAdaptiveContext,
-            rawTagAssignments = rawTagAssignments
+            rawTagAssignments = rawTagAssignments,
+            locale = locale
         )
     }
 
@@ -1217,9 +1333,10 @@ object GeminiProposalClient {
         nowTime: LocalTime,
         contextBackedMinutes: Set<Int> = emptySet(),
         usedAdaptiveContext: Boolean = false,
-        rawTagAssignments: List<RawTagAssignmentIntent> = emptyList()
+        rawTagAssignments: List<RawTagAssignmentIntent> = emptyList(),
+        locale: AppLocale = AppLocale.VI
     ): ParseChatOutcome {
-        val guarded = AiProposalGuard.apply(userText, proposals, today, nowTime)
+        val guarded = AiProposalGuard.apply(userText, proposals, today, nowTime, locale = locale)
         val policyBlocked = guarded.proposals.isEmpty() && proposals.isNotEmpty()
         val (cleanReply, replyNote) = ReplyGuard.sanitize(
             reply = reply,
@@ -1227,7 +1344,8 @@ object GeminiProposalClient {
             proposals = guarded.proposals,
             hasQueries = queries.isNotEmpty(),
             nowTime = nowTime,
-            contextBackedMinutes = contextBackedMinutes
+            contextBackedMinutes = contextBackedMinutes,
+            locale = locale
         )
         val hasProposals = guarded.proposals.isNotEmpty() || rawTagAssignments.isNotEmpty()
         // F-V105-01 & V106-N1 (v1.0.8, V107-F2):

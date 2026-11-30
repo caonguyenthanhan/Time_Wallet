@@ -1,5 +1,6 @@
 package com.timewallet.mvp.ui
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.AiReadPermissions
 import com.timewallet.mvp.domain.model.Goal
@@ -182,7 +183,8 @@ class WallyIntelligenceCoordinator(
         habitLogs: List<HabitLog>,
         days: Int,
         nowMs: Long,
-        zone: ZoneId
+        zone: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): CoachDigest = WallyContextEngine.buildFilteredCoachDigest(
         perms = perms,
         records = records,
@@ -193,7 +195,8 @@ class WallyIntelligenceCoordinator(
         habitLogs = habitLogs,
         days = days,
         nowMs = nowMs,
-        zone = zone
+        zone = zone,
+        locale = locale
     )
 
     fun recordVerifiedCoachSummary(
@@ -223,7 +226,8 @@ class WallyIntelligenceCoordinator(
         val effectiveLastQuery: QueryContext?,
         val startedAtEpochMs: Long,
         val today: LocalDate = LocalDate.now(),
-        val nowTime: LocalTime = LocalTime.now()
+        val nowTime: LocalTime = LocalTime.now(),
+        val locale: AppLocale = AppLocale.VI
     )
 
     suspend fun prepareChatTurn(
@@ -240,7 +244,8 @@ class WallyIntelligenceCoordinator(
         habits: List<Habit>,
         habitLogs: List<HabitLog>,
         activeTimer: ActiveTimerSession?,
-        openDrafts: List<OpenChatDraftSnapshot> = emptyList()
+        openDrafts: List<OpenChatDraftSnapshot> = emptyList(),
+        locale: AppLocale = AppLocale.VI
     ): AdaptiveChatPlan {
         val nowMs = nowEpochProvider()
         val convBefore = currentConversationSnapshot(perms)
@@ -295,7 +300,8 @@ class WallyIntelligenceCoordinator(
                     conversationState = effectiveConv,
                     today = today,
                     nowEpochMs = nowMs,
-                    zone = zone
+                    zone = zone,
+                    locale = locale
                 )
             }
         } else {
@@ -308,7 +314,8 @@ class WallyIntelligenceCoordinator(
             effectiveLastQuery = effectiveConv?.lastQuery ?: lastQueryContext,
             startedAtEpochMs = nowMs,
             today = today,
-            nowTime = nowTime
+            nowTime = nowTime,
+            locale = locale
         )
     }
 
@@ -322,7 +329,8 @@ class WallyIntelligenceCoordinator(
         zone: ZoneId,
         tags: List<Tag> = emptyList(),
         tasks: List<TaskItem> = emptyList(),
-        openDrafts: List<OpenChatDraftSnapshot> = emptyList()
+        openDrafts: List<OpenChatDraftSnapshot> = emptyList(),
+        locale: AppLocale = plan.locale
     ): ParseChatOutcome {
         if (outcome.fault != null) return outcome
 
@@ -334,7 +342,8 @@ class WallyIntelligenceCoordinator(
                 records = records,
                 tags = tags,
                 today = plan.today,
-                zone = zone
+                zone = zone,
+                locale = locale
             )
         ) {
             is TagAssignmentResolution.Single -> {
@@ -396,7 +405,8 @@ class WallyIntelligenceCoordinator(
             tags = tags,
             tasks = tasks,
             today = plan.today,
-            nowTime = plan.nowTime
+            nowTime = plan.nowTime,
+            locale = locale
         )
 
         val adaptiveCtx = plan.adaptiveContext
@@ -407,7 +417,8 @@ class WallyIntelligenceCoordinator(
                 records = records,
                 activeTimer = activeTimer,
                 nowEpochMs = nowEpochProvider(),
-                zone = zone
+                zone = zone,
+                locale = locale
             )
         } else {
             emptyList()

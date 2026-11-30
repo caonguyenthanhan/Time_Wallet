@@ -101,7 +101,10 @@ class AppUpdateCoordinator(
                     verification = null,
                     status = AppUpdateStatus.UP_TO_DATE,
                     showDialog = false,
-                    statusMessageVi = "Đã bỏ qua thông báo phiên bản này."
+                    statusMessageVi = state.value.resolvedLocale.tr(
+                        "Đã bỏ qua thông báo phiên bản này.",
+                        "Skipped notifications for this version."
+                    )
                 )
             )
         }
@@ -122,8 +125,9 @@ class AppUpdateCoordinator(
             }
         }
         activeJob = scope.launch(launchContext) {
+            val locale = state.value.resolvedLocale
             val (verName, verCode) = verifier.readInstalledVersion()
-            val outcome = updateChannel.checkForUpdate(verName, verCode)
+            val outcome = updateChannel.checkForUpdate(verName, verCode, locale = locale)
             val checkedPrefs = state.value.appUpdate.preferences.copy(lastCheckEpochMs = nowMs())
             settingsStore.saveUpdatePreferences(checkedPrefs, immediate = false)
 
@@ -136,7 +140,12 @@ class AppUpdateCoordinator(
                                 availableCandidate = null,
                                 verification = null,
                                 status = AppUpdateStatus.UP_TO_DATE,
-                                statusMessageVi = if (manual) "Bạn đang sử dụng phiên bản mới nhất (v$verName)." else null,
+                                statusMessageVi = if (manual) {
+                                    locale.tr(
+                                        "Bạn đang sử dụng phiên bản mới nhất (v$verName).",
+                                        "You're on the latest version (v$verName)."
+                                    )
+                                } else null,
                                 securityRejected = false
                             )
                         )
@@ -174,7 +183,12 @@ class AppUpdateCoordinator(
                         )
                     }
                     if (!manual && !shouldAutoPopup && !before.showDialog && before.availableCandidate?.tagName != outcome.candidate.tagName) {
-                        toast("Có bản cập nhật ${outcome.candidate.tagName} trong Cài đặt.")
+                        toast(
+                            locale.tr(
+                                "Có bản cập nhật ${outcome.candidate.tagName} trong Cài đặt.",
+                                "Update ${outcome.candidate.tagName} is available in Settings."
+                            )
+                        )
                     }
                 }
                 is UpdateCheckOutcome.Unavailable -> {
@@ -211,6 +225,7 @@ class AppUpdateCoordinator(
         }
 
         activeJob = scope.launch(launchContext) {
+            val locale = state.value.resolvedLocale
             val (_, verCode) = verifier.readInstalledVersion()
             val installedCert = verifier.readInstalledCertSha256()
             val outcome = updateChannel.prepareInstall(
@@ -225,7 +240,8 @@ class AppUpdateCoordinator(
                         if (st.appUpdate.downloadProgressPercent == pct) st
                         else st.copy(appUpdate = st.appUpdate.copy(downloadProgressPercent = pct))
                     }
-                }
+                },
+                locale = locale
             )
             when (outcome) {
                 is UpdatePrepareOutcome.ReadyToInstall -> {

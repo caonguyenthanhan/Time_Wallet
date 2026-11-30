@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.ActivityProposal
 import com.timewallet.mvp.domain.model.AiReadPermissions
@@ -132,6 +134,12 @@ data class AdaptivePromptContext(
             "[HƯỚNG DẪN TƯ VẤN NGỮ CẢNH]\n" +
                 "- Với câu hỏi tư vấn/lập kế hoạch này, bạn ĐƯỢC PHÉP nêu trực tiếp số phút mục tiêu còn thiếu và các khung giờ trống dạng HH:mm-HH:mm lấy từ [NGỮ CẢNH THÔNG MINH WALLY] bên trên vào \"reply\" (tối đa 3 câu ngắn, không dùng phần trăm, không viết số bằng chữ).\n" +
                 "- Nếu có khung giờ trống phù hợp và người dùng hỏi nên làm gì/xếp lúc nào, hãy tạo tối đa 1 proposal dự kiến (startLocal/endLocal nằm gọn trong một khung trống ở trên, timeEvidence=\"explicit_range\", needsConfirmation=true). Tuyệt đối không nói đã ghi/lưu."
+
+        fun localizedAdaptiveInstruction(locale: AppLocale = AppLocale.VI): String = if (locale == AppLocale.EN) {
+            "[CONTEXTUAL PLANNING GUIDANCE]\n" +
+                "- For this advice/planning turn, you MAY state missing goal minutes and free slots in HH:mm-HH:mm format directly from [WALLY SMART CONTEXT] above in \"reply\" (max 3 short sentences, no percentages, no spelled-out numbers).\n" +
+                "- If a suitable free slot exists and the user asks what/when to schedule, create at most 1 planned proposal (startLocal/endLocal inside one free slot above, timeEvidence=\"explicit_range\", needsConfirmation=true). Never claim anything was saved/logged."
+        } else DEFAULT_ADAPTIVE_INSTRUCTION
     }
 }
 
@@ -161,7 +169,8 @@ object WallyContextEngine {
         habitLogs: List<HabitLog>,
         days: Int,
         nowMs: Long,
-        zone: ZoneId
+        zone: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): CoachDigest {
         val base = CoachDigestBuilder.build(
             records = if (perms.readLedger) records else emptyList(),
@@ -169,7 +178,8 @@ object WallyContextEngine {
             goals = if (perms.readGoals) goals else emptyList(),
             days = days,
             nowEpochMs = nowMs,
-            zone = zone
+            zone = zone,
+            locale = locale
         )
         val todayLocal = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().toString()
         val extra = TaskHabitEngine.buildPermissionAwareContextSuffix(
@@ -196,8 +206,11 @@ object WallyContextEngine {
         conversationState: ConversationState?,
         today: LocalDate,
         nowEpochMs: Long,
-        zone: ZoneId
+        zone: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): AdaptivePromptContext {
+        val en = locale == AppLocale.EN
+        val minUnit = AppTimeFormat.minuteSuffix(locale)
         val targetDate = route.targetDate ?: today
         val tagById = tags.associateBy { it.id }
         val safeRecords = if (perms.readLedger) records else emptyList()
@@ -212,7 +225,8 @@ object WallyContextEngine {
                 focusCategory = route.focusCategory,
                 nowEpochMs = nowEpochMs,
                 zone = zone,
-                activeTimer = activeTimer
+                activeTimer = activeTimer,
+                locale = locale
             )
         } else emptyList()
 
@@ -267,88 +281,142 @@ object WallyContextEngine {
         } else emptyList()
 
         val sb = StringBuilder()
-        sb.append("[NGỮ CẢNH THÔNG MINH WALLY]\n")
-        sb.append("- Ngày xét: ${targetDate} (${targetDate.format(dmFmt)}) · Khung: ${route.dayWindow.labelVi}\n")
+        val shortDateStr = AppTimeFormat.shortDate(targetDate, locale)
+        sb.append(if (en) "[WALLY SMART CONTEXT]\n" else "[NGỮ CẢNH THÔNG MINH WALLY]\n")
+        sb.append(
+            if (en) "- Target date: $targetDate ($shortDateStr) · Window: ${route.dayWindow.localizedLabel(locale)}\n"
+            else "- Ngày xét: ${targetDate} ($shortDateStr) · Khung: ${route.dayWindow.localizedLabel(locale)}\n"
+        )
 
         val activeFocusTag = route.focusTag ?: validContinuity?.focusTag
         if (activeFocusTag != null) {
-            sb.append("- Tag người dùng nêu: ${activeFocusTag.name} (nhóm=${activeFocusTag.category.displayName})\n")
+            sb.append(
+                if (en) "- User-specified tag: ${activeFocusTag.name} (category=${activeFocusTag.category.localizedName(locale)})\n"
+                else "- Tag người dùng nêu: ${activeFocusTag.name} (nhóm=${activeFocusTag.category.displayName})\n"
+            )
         }
 
         if (pendingDraft != null) {
-            sb.append("- Đề xuất đang mở cần làm rõ/cập nhật: tiêu đề=\"${pendingDraft.title}\", ngày=${pendingDraft.dateLocal}")
-            sb.append(", nhóm=${pendingDraft.categoryKey}")
-            if (!pendingDraft.tagName.isNullOrBlank()) sb.append(", tag=\"${pendingDraft.tagName}\"")
-            pendingDraft.startLocal?.let { sb.append(", giờ bắt đầu=$it") }
-            pendingDraft.durationMinutes?.let { sb.append(", thời lượng=${it}p") }
-            if (pendingDraft.awaitingFields.isNotEmpty()) {
-                sb.append(", còn thiếu=${pendingDraft.awaitingFields.joinToString("/")}")
+            if (en) {
+                sb.append("- Open proposal to clarify/update: title=\"${pendingDraft.title}\", date=${pendingDraft.dateLocal}")
+                sb.append(", category=${pendingDraft.categoryKey}")
+                if (!pendingDraft.tagName.isNullOrBlank()) sb.append(", tag=\"${pendingDraft.tagName}\"")
+                pendingDraft.startLocal?.let { sb.append(", start=$it") }
+                pendingDraft.durationMinutes?.let { sb.append(", duration=${it}m") }
+                if (pendingDraft.awaitingFields.isNotEmpty()) {
+                    sb.append(", missing=${pendingDraft.awaitingFields.joinToString("/")}")
+                }
+            } else {
+                sb.append("- Đề xuất đang mở cần làm rõ/cập nhật: tiêu đề=\"${pendingDraft.title}\", ngày=${pendingDraft.dateLocal}")
+                sb.append(", nhóm=${pendingDraft.categoryKey}")
+                if (!pendingDraft.tagName.isNullOrBlank()) sb.append(", tag=\"${pendingDraft.tagName}\"")
+                pendingDraft.startLocal?.let { sb.append(", giờ bắt đầu=$it") }
+                pendingDraft.durationMinutes?.let { sb.append(", thời lượng=${it}p") }
+                if (pendingDraft.awaitingFields.isNotEmpty()) {
+                    sb.append(", còn thiếu=${pendingDraft.awaitingFields.joinToString("/")}")
+                }
             }
             sb.append('\n')
         }
 
         if (validContinuity != null && route.includeContinuity && validContinuity.hasAdvisoryTopic) {
             val parts = buildList {
-                validContinuity.topicLabel?.let { add("chủ đề=$it") }
-                validContinuity.focusCategory?.let { add("nhóm=${it.displayName}") }
-                validContinuity.targetDate?.let { add("ngày trước=${it.format(dmFmt)}") }
+                validContinuity.topicLabel?.let { add(if (en) "topic=$it" else "chủ đề=$it") }
+                validContinuity.focusCategory?.let {
+                    add(if (en) "category=${it.localizedName(locale)}" else "nhóm=${it.displayName}")
+                }
+                validContinuity.targetDate?.let {
+                    add(if (en) "previousDate=${AppTimeFormat.shortDate(it, locale)}" else "ngày trước=${it.format(dmFmt)}")
+                }
             }
             if (parts.isNotEmpty()) {
-                sb.append("- Hội thoại đang nối tiếp: ${parts.joinToString(", ")}\n")
+                sb.append(
+                    if (en) "- Active conversation: ${parts.joinToString(", ")}\n"
+                    else "- Hội thoại đang nối tiếp: ${parts.joinToString(", ")}\n"
+                )
             }
         }
 
         if (validContinuity != null && route.includeCoachSummary && !validContinuity.lastCoachSummary.isNullOrBlank()) {
-            sb.append("- Coach gần nhất: ${validContinuity.lastCoachSummary.take(150)}\n")
+            sb.append(
+                if (en) "- Latest Coach note: ${validContinuity.lastCoachSummary.take(150)}\n"
+                else "- Coach gần nhất: ${validContinuity.lastCoachSummary.take(150)}\n"
+            )
         }
 
         if (!perms.readGoals) {
-            sb.append("- Mục tiêu: chưa bật quyền đọc.\n")
+            sb.append(if (en) "- Goals: read permission disabled.\n" else "- Mục tiêu: chưa bật quyền đọc.\n")
         } else if (deficits.isNotEmpty()) {
-            sb.append("- Mục tiêu cần chú ý:\n")
+            sb.append(if (en) "- Goals needing attention:\n" else "- Mục tiêu cần chú ý:\n")
             deficits.take(3).forEach { g ->
-                val periodVi = if (g.period == GoalPeriod.DAY) "hôm nay" else "tuần này"
-                val statusVi = if (g.kind == GoalKind.MIN) {
-                    if (g.remainingMinutes > 0) "đã ${g.usedMinutes}p/${g.targetMinutes}p, còn thiếu ${g.remainingMinutes}p"
-                    else "đã đủ ${g.usedMinutes}p/${g.targetMinutes}p"
+                val periodStr = if (en) {
+                    if (g.period == GoalPeriod.DAY) "today" else "this week"
                 } else {
-                    if (g.overMinutes > 0) "đã ${g.usedMinutes}p, vượt ${g.overMinutes}p"
-                    else "đã ${g.usedMinutes}p/${g.targetMinutes}p, còn ${g.remainingMinutes}p"
+                    if (g.period == GoalPeriod.DAY) "hôm nay" else "tuần này"
                 }
-                sb.append("  * ${g.goalLabel} ($periodVi): $statusVi\n")
+                val statusStr = if (en) {
+                    if (g.kind == GoalKind.MIN) {
+                        if (g.remainingMinutes > 0) "${g.usedMinutes}m/${g.targetMinutes}m done, ${g.remainingMinutes}m short"
+                        else "${g.usedMinutes}m/${g.targetMinutes}m target met"
+                    } else {
+                        if (g.overMinutes > 0) "${g.usedMinutes}m used, over by ${g.overMinutes}m"
+                        else "${g.usedMinutes}m/${g.targetMinutes}m used, ${g.remainingMinutes}m left"
+                    }
+                } else {
+                    if (g.kind == GoalKind.MIN) {
+                        if (g.remainingMinutes > 0) "đã ${g.usedMinutes}p/${g.targetMinutes}p, còn thiếu ${g.remainingMinutes}p"
+                        else "đã đủ ${g.usedMinutes}p/${g.targetMinutes}p"
+                    } else {
+                        if (g.overMinutes > 0) "đã ${g.usedMinutes}p, vượt ${g.overMinutes}p"
+                        else "đã ${g.usedMinutes}p/${g.targetMinutes}p, còn ${g.remainingMinutes}p"
+                    }
+                }
+                sb.append("  * ${g.goalLabel} ($periodStr): $statusStr\n")
             }
         } else if (route.includeGoals) {
-            sb.append("- Mục tiêu: chưa có mục tiêu tối thiểu cần bù thêm.\n")
+            sb.append(
+                if (en) "- Goals: no remaining minimum goal deficit.\n"
+                else "- Mục tiêu: chưa có mục tiêu tối thiểu cần bù thêm.\n"
+            )
         }
 
         if (!perms.readLedger) {
-            sb.append("- Lịch trống: chưa bật quyền đọc Sổ cái.\n")
+            sb.append(if (en) "- Free slots: Ledger read permission disabled.\n" else "- Lịch trống: chưa bật quyền đọc Sổ cái.\n")
         } else if (slots.isNotEmpty()) {
-            sb.append("- Khung giờ trống khả thi ngày ${targetDate.format(dmFmt)} (không trùng lịch):\n")
+            sb.append(
+                if (en) "- Feasible free slots on $shortDateStr (no conflict):\n"
+                else "- Khung giờ trống khả thi ngày $shortDateStr (không trùng lịch):\n"
+            )
             slots.take(4).forEach { sl ->
-                sb.append("  * ${sl.startHm}-${sl.endHm} (${sl.durationMinutes}p)\n")
+                sb.append("  * ${sl.startHm}-${sl.endHm} (${sl.durationMinutes}$minUnit)\n")
             }
             if (anchorClockMinutes.isNotEmpty()) {
                 val anchorLabels = anchorClockMinutes.take(3).joinToString(", ") { TimeRange.formatHm(it) }
-                sb.append("- Mốc giờ gợi ý trong khoảng trống: $anchorLabels\n")
+                sb.append(
+                    if (en) "- Suggested anchor times inside free slots: $anchorLabels\n"
+                    else "- Mốc giờ gợi ý trong khoảng trống: $anchorLabels\n"
+                )
             }
         } else if (route.includeScheduleGaps) {
-            sb.append("- Khung giờ trống ngày ${targetDate.format(dmFmt)}: không còn slot trống >= 15p trong khung này.\n")
+            sb.append(
+                if (en) "- Free slots on $shortDateStr: no free slot >= 15m left in this window.\n"
+                else "- Khung giờ trống ngày $shortDateStr: không còn slot trống >= 15p trong khung này.\n"
+            )
         }
 
         if (perms.readTasks && openTasks.isNotEmpty()) {
-            sb.append("- Việc mở ưu tiên: ")
+            sb.append(if (en) "- Priority open tasks: " else "- Việc mở ưu tiên: ")
             sb.append(
                 openTasks.joinToString("; ") { t ->
-                    val est = t.estimatedMinutes?.let { ",${it}p" } ?: ""
+                    val est = t.estimatedMinutes?.let { ",$it$minUnit" } ?: ""
                     "${t.title}[${t.priority.name}$est]"
                 }
             ).append('\n')
         }
 
         if (perms.readHabits && incompleteHabits.isNotEmpty()) {
-            sb.append("- Thói quen chưa xong: ")
-            sb.append(incompleteHabits.joinToString("; ") { "${it.title}(${it.minSessionMinutes}p)" })
+            sb.append(if (en) "- Pending habits: " else "- Thói quen chưa xong: ")
+            sb.append(incompleteHabits.joinToString("; ") { "${it.title}(${it.minSessionMinutes}$minUnit)" })
                 .append('\n')
         }
 
@@ -361,27 +429,31 @@ object WallyContextEngine {
                 limit = 6
             )
             if (candidates.isNotEmpty()) {
-                sb.append("- Các phiên đã lưu gần đây (chỉ để đối chiếu gắn Tag khi người dùng yêu cầu):\n")
+                sb.append(
+                    if (en) "- Recent saved sessions (reference only when user asks to assign a tag):\n"
+                    else "- Các phiên đã lưu gần đây (chỉ để đối chiếu gắn Tag khi người dùng yêu cầu):\n"
+                )
                 candidates.forEach { rec ->
                     val hm = rec.startedAt?.let {
                         java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalTime()
                             .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-                    } ?: "chưa gắn giờ"
-                    val tagLabel = rec.tagId?.let { id -> tagById[id]?.name } ?: "chưa gắn"
+                    } ?: if (en) "unplaced" else "chưa gắn giờ"
+                    val tagLabel = rec.tagId?.let { id -> tagById[id]?.name } ?: if (en) "untagged" else "chưa gắn"
                     val durMin = ((rec.durationSeconds + 30L) / 60L).coerceAtLeast(1L)
-                    sb.append("  * \"${rec.title.take(40)}\" | ${rec.date} | $hm | ${durMin}p | tag=$tagLabel\n")
+                    sb.append("  * \"${rec.title.take(40)}\" | ${rec.date} | $hm | $durMin$minUnit | tag=$tagLabel\n")
                 }
             }
         }
 
-        val cappedText = capContextBlock(sb.toString().trimEnd())
+        val cappedText = capContextBlock(sb.toString().trimEnd(), locale)
         return AdaptivePromptContext(
             formattedBlock = cappedText,
             backedMinutes = backedMinutes,
             goalDeficits = deficits,
             feasibleSlots = slots,
             targetDate = targetDate,
-            dayWindow = route.dayWindow
+            dayWindow = route.dayWindow,
+            contextInstruction = AdaptivePromptContext.localizedAdaptiveInstruction(locale)
         )
     }
 
@@ -393,7 +465,8 @@ object WallyContextEngine {
         focusCategory: TimeCategory?,
         nowEpochMs: Long,
         zone: ZoneId,
-        activeTimer: ActiveTimerSession? = null
+        activeTimer: ActiveTimerSession? = null,
+        locale: AppLocale = AppLocale.VI
     ): List<GoalDeficitSummary> {
         val grouped = goals.groupBy { it.groupId }
         val result = mutableListOf<GoalDeficitSummary>()
@@ -401,14 +474,14 @@ object WallyContextEngine {
             if (GoalRules.groupState(versions) != GoalGroupState.ACTIVE) continue
             val activeGoal = GoalRules.latest(versions) ?: continue
             if (activeGoal.status != GoalVersionStatus.ACTIVE) continue
-            val label = GoalRules.displayName(activeGoal) { id -> tagById[id]?.name }
+            val label = GoalRules.displayName(activeGoal, { id -> tagById[id]?.name }, locale)
             val categoryKey = when (activeGoal.targetType) {
                 com.timewallet.mvp.domain.model.GoalTargetType.TAG ->
                     tagById[activeGoal.targetKey]?.category?.key ?: TimeCategory.OTHER.key
                 com.timewallet.mvp.domain.model.GoalTargetType.CATEGORY -> activeGoal.targetKey
             }
             val progress = GoalRules.progress(activeGoal, records, today, nowEpochMs, zone, activeTimer = activeTimer)
-            val math = GoalDisplayMath.from(progress.usedSeconds, activeGoal.targetSeconds)
+            val math = GoalDisplayMath.from(progress.usedSeconds, activeGoal.targetSeconds, locale)
             val (pStart, pEnd) = GoalRules.periodBounds(activeGoal.period, today)
             val confSec = GoalRules.confirmedUsedSeconds(
                 activeGoal.targetType, activeGoal.targetKey, records, pStart, pEnd, nowEpochMs, zone
@@ -516,8 +589,10 @@ object WallyContextEngine {
         records: List<LedgerRecord>,
         activeTimer: ActiveTimerSession?,
         nowEpochMs: Long,
-        zone: ZoneId
+        zone: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): List<String> {
+        val en = locale == AppLocale.EN
         if (!perms.readLedger || proposals.isEmpty()) return emptyList()
         val warnings = mutableListOf<String>()
         for (p in proposals) {
@@ -532,29 +607,34 @@ object WallyContextEngine {
                     val rStart = r.startedAt ?: continue
                     val rEnd = r.endedAt ?: continue
                     if (rEnd > rStart && maxOf(pStart, rStart) < minOf(pEnd, rEnd)) {
-                        add(r.title.ifBlank { r.category.displayName })
+                        add(r.title.ifBlank { r.category.localizedName(locale) })
                     }
                 }
                 if (activeTimer != null) {
                     val tStart = activeTimer.startedAtEpochMs
                     val tEnd = maxOf(nowEpochMs, tStart + 60_000L)
                     if (maxOf(pStart, tStart) < minOf(pEnd, tEnd)) {
-                        add(activeTimer.title.ifBlank { TimeCategory.fromKeyOrDefault(activeTimer.categoryKey).displayName })
+                        add(activeTimer.title.ifBlank { TimeCategory.fromKeyOrDefault(activeTimer.categoryKey).localizedName(locale) })
                     }
                 }
             }
             if (conflictingTitles.isNotEmpty()) {
                 val firstTitle = conflictingTitles.first()
-                warnings += "Lưu ý: khung giờ ${s}–${e} (${p.dateLocal}) đang giao với \"$firstTitle\" trên lịch."
+                warnings += if (en) {
+                    "Note: ${s}–${e} (${p.dateLocal}) overlaps with \"$firstTitle\" on your schedule."
+                } else {
+                    "Lưu ý: khung giờ ${s}–${e} (${p.dateLocal}) đang giao với \"$firstTitle\" trên lịch."
+                }
             }
         }
         return warnings
     }
 
-    private fun capContextBlock(text: String): String {
+    private fun capContextBlock(text: String, locale: AppLocale = AppLocale.VI): String {
         if (text.length <= MAX_CONTEXT_CHARS) return text
         val truncated = text.take(MAX_CONTEXT_CHARS - 20)
         val lastNewline = truncated.lastIndexOf('\n')
-        return (if (lastNewline > 200) truncated.substring(0, lastNewline) else truncated) + "\n- (đã rút gọn theo giới hạn)"
+        val suffix = if (locale == AppLocale.EN) "\n- (truncated to fit limit)" else "\n- (đã rút gọn theo giới hạn)"
+        return (if (lastNewline > 200) truncated.substring(0, lastNewline) else truncated) + suffix
     }
 }

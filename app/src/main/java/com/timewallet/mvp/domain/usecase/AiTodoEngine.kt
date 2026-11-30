@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.LedgerRecord
 import com.timewallet.mvp.domain.model.LocalCategoryRule
@@ -28,12 +30,15 @@ data class ParsedNaturalTask(
     val matchedRuleKeyword: String? = null
 )
 
-enum class TodoRiskKind(val shortLabel: String) {
-    OVERDUE("Quá hạn"),
-    DUE_TODAY_SOON("Gần hạn"),
-    SCHEDULE_CONFLICT("Trùng lịch"),
-    REPEATED_POSTPONE("Hoãn nhiều"),
-    WORKLOAD_OVERFLOW("Quá tải ngày")
+enum class TodoRiskKind(val shortLabel: String, val shortLabelEn: String = shortLabel) {
+    OVERDUE("Quá hạn", "Overdue"),
+    DUE_TODAY_SOON("Gần hạn", "Due soon"),
+    SCHEDULE_CONFLICT("Trùng lịch", "Schedule conflict"),
+    REPEATED_POSTPONE("Hoãn nhiều", "Often postponed"),
+    WORKLOAD_OVERFLOW("Quá tải ngày", "Overloaded day");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) shortLabelEn else shortLabel
 }
 
 data class TodoRiskAlert(
@@ -44,11 +49,14 @@ data class TodoRiskAlert(
     val detailVi: String
 )
 
-enum class AiTodoProposalKind(val labelVi: String) {
-    SCHEDULE_INTO_GAP("Xếp vào khoảng trống"),
-    PRIORITIZE_TODAY("Đặt ưu tiên P1"),
-    POSTPONE_TO_TOMORROW("Hoãn sang ngày mai"),
-    SPLIT_SUBTASKS("Chia thành bước nhỏ")
+enum class AiTodoProposalKind(val labelVi: String, val labelEn: String = labelVi) {
+    SCHEDULE_INTO_GAP("Xếp vào khoảng trống", "Schedule into free slot"),
+    PRIORITIZE_TODAY("Đặt ưu tiên P1", "Prioritize P1 today"),
+    POSTPONE_TO_TOMORROW("Hoãn sang ngày mai", "Defer to tomorrow"),
+    SPLIT_SUBTASKS("Chia thành bước nhỏ", "Break into steps");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) labelEn else labelVi
 }
 
 data class AiTodoProposal(
@@ -106,8 +114,11 @@ object AiTodoEngine {
         val normAscii = TagRules.nameKey(normalized)
 
         val priority = when {
-            hasWord(normAscii, "p1") || normAscii.contains("khan cap") || normAscii.contains("rat gap") || normAscii.contains("uu tien cao") -> TaskPriority.P1
-            hasWord(normAscii, "p3") || normAscii.contains("khong gap") || normAscii.contains("uu tien thap") -> TaskPriority.P3
+            hasWord(normAscii, "p1") || normAscii.contains("khan cap") || normAscii.contains("rat gap") ||
+                normAscii.contains("uu tien cao") || hasWord(normAscii, "urgent") || hasWord(normAscii, "asap") ||
+                normAscii.contains("high priority") || normAscii.contains("top priority") -> TaskPriority.P1
+            hasWord(normAscii, "p3") || normAscii.contains("khong gap") || normAscii.contains("uu tien thap") ||
+                normAscii.contains("low priority") || normAscii.contains("not urgent") -> TaskPriority.P3
             else -> quick.priority
         }
 
@@ -136,8 +147,10 @@ object AiTodoEngine {
         activeTimer: ActiveTimerSession?,
         todayLocal: String,
         nowEpochMs: Long,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: AppLocale = AppLocale.VI
     ): List<TodoRiskAlert> {
+        val en = locale == AppLocale.EN
         val openTasks = tasks.filter { !it.isDone && it.status != TaskStatus.ARCHIVED }
         if (openTasks.isEmpty()) return emptyList()
 
@@ -168,7 +181,11 @@ object AiTodoEngine {
                         taskTitle = task.title,
                         kind = TodoRiskKind.OVERDUE,
                         severityHigh = true,
-                        detailVi = "Đã quá hạn (${task.dueDateLocal}) — nên làm ngay hoặc dời ngày hợp lý."
+                        detailVi = if (en) {
+                            "Overdue (${task.dueDateLocal}) — prioritize today or reschedule."
+                        } else {
+                            "Đã quá hạn (${task.dueDateLocal}) — nên làm ngay hoặc dời ngày hợp lý."
+                        }
                     )
                 } else if (dueDate == todayDate) {
                     val dueMin = task.dueTimeLocal?.let { TimeRange.parseMinuteOfDay(it) }
@@ -180,7 +197,11 @@ object AiTodoEngine {
                                 taskTitle = task.title,
                                 kind = TodoRiskKind.OVERDUE,
                                 severityHigh = true,
-                                detailVi = "Mốc ${task.dueTimeLocal} hôm nay đã trôi qua."
+                                detailVi = if (en) {
+                                    "Today's ${task.dueTimeLocal} deadline has passed."
+                                } else {
+                                    "Mốc ${task.dueTimeLocal} hôm nay đã trôi qua."
+                                }
                             )
                         } else if (dueMin - nowMinute in 0..90) {
                             alerts += TodoRiskAlert(
@@ -188,7 +209,11 @@ object AiTodoEngine {
                                 taskTitle = task.title,
                                 kind = TodoRiskKind.DUE_TODAY_SOON,
                                 severityHigh = false,
-                                detailVi = "Sắp tới mốc ${task.dueTimeLocal} (còn ${dueMin - nowMinute}p)."
+                                detailVi = if (en) {
+                                    "Upcoming ${task.dueTimeLocal} deadline (in ${dueMin - nowMinute}${AppTimeFormat.minuteSuffix(locale)})."
+                                } else {
+                                    "Sắp tới mốc ${task.dueTimeLocal} (còn ${dueMin - nowMinute}p)."
+                                }
                             )
                         }
                         // Kiểm tra trùng khung giờ với lịch trình có sẵn
@@ -201,7 +226,11 @@ object AiTodoEngine {
                                 taskTitle = task.title,
                                 kind = TodoRiskKind.SCHEDULE_CONFLICT,
                                 severityHigh = true,
-                                detailVi = "Mốc ${task.dueTimeLocal} trùng với \"${conflicting.title}\" (${ScheduleGridEngine.formatHmWindow(conflicting.startMinute, conflicting.endMinute)})."
+                                detailVi = if (en) {
+                                    "${task.dueTimeLocal} overlaps with \"${conflicting.title}\" (${ScheduleGridEngine.formatHmWindow(conflicting.startMinute, conflicting.endMinute)})."
+                                } else {
+                                    "Mốc ${task.dueTimeLocal} trùng với \"${conflicting.title}\" (${ScheduleGridEngine.formatHmWindow(conflicting.startMinute, conflicting.endMinute)})."
+                                }
                             )
                         }
                     }
@@ -213,7 +242,11 @@ object AiTodoEngine {
                     taskTitle = task.title,
                     kind = TodoRiskKind.REPEATED_POSTPONE,
                     severityHigh = task.postponedCount >= 3,
-                    detailVi = "Đã hoãn ${task.postponedCount} lần — cân nhắc chia thành bước 15–25p."
+                    detailVi = if (en) {
+                        "Postponed ${task.postponedCount} times — consider breaking into 15–25m steps."
+                    } else {
+                        "Đã hoãn ${task.postponedCount} lần — cân nhắc chia thành bước 15–25p."
+                    }
                 )
             }
         }
@@ -223,10 +256,14 @@ object AiTodoEngine {
         if (dueTodayTasks.isNotEmpty() && neededMins > remainingFreeMinutes + 15) {
             alerts += TodoRiskAlert(
                 taskId = dueTodayTasks.last().id,
-                taskTitle = "Khối lượng hôm nay (${dueTodayTasks.size} việc)",
+                taskTitle = if (en) "Today's workload (${dueTodayTasks.size} tasks)" else "Khối lượng hôm nay (${dueTodayTasks.size} việc)",
                 kind = TodoRiskKind.WORKLOAD_OVERFLOW,
                 severityHigh = neededMins > remainingFreeMinutes + 60,
-                detailVi = "Cần ~${TimeRange.formatDuration(neededMins)} cho việc ưu tiên nhưng quỹ trống còn ${TimeRange.formatDuration(remainingFreeMinutes)}."
+                detailVi = if (en) {
+                    "Need ~${TimeRange.formatDuration(neededMins, locale)} for priority work, with ${TimeRange.formatDuration(remainingFreeMinutes, locale)} free today."
+                } else {
+                    "Cần ~${TimeRange.formatDuration(neededMins, locale)} cho việc ưu tiên nhưng quỹ trống còn ${TimeRange.formatDuration(remainingFreeMinutes, locale)}."
+                }
             )
         }
         return alerts
@@ -241,8 +278,11 @@ object AiTodoEngine {
         activeTimer: ActiveTimerSession?,
         todayLocal: String,
         nowEpochMs: Long,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: AppLocale = AppLocale.VI
     ): List<AiTodoProposal> {
+        val en = locale == AppLocale.EN
+        val minUnit = AppTimeFormat.minuteSuffix(locale)
         val openTasks = tasks
             .filter { !it.isDone && it.status != TaskStatus.ARCHIVED }
             .sortedWith(
@@ -286,16 +326,30 @@ object AiTodoEngine {
             if ((task.postponedCount >= 2 || (task.estimatedMinutes ?: 0) >= 90) && task.subtasks.isEmpty()) {
                 val est = (task.estimatedMinutes ?: 45).coerceIn(30, 180)
                 val step = (est / 3).coerceAtLeast(10)
+                val lastStep = (est - 2 * step).coerceAtLeast(10)
                 proposals += AiTodoProposal(
                     id = "prop_split_${task.id}",
                     kind = AiTodoProposalKind.SPLIT_SUBTASKS,
                     taskId = task.id,
                     taskTitle = task.title,
-                    reasonVi = if (task.postponedCount >= 2) "Đã hoãn ${task.postponedCount} lần, chia nhỏ giúp dễ bắt đầu" else "Thời lượng ~${est}p khá dài, nên tách 3 bước",
-                    suggestedSubtasks = listOf(
+                    reasonVi = when {
+                        en && task.postponedCount >= 2 ->
+                            "Postponed ${task.postponedCount} times — splitting makes starting easier"
+                        en ->
+                            "~${est}$minUnit is large — consider 3 focused steps"
+                        task.postponedCount >= 2 ->
+                            "Đã hoãn ${task.postponedCount} lần, chia nhỏ giúp dễ bắt đầu"
+                        else ->
+                            "Thời lượng ~${est}p khá dài, nên tách 3 bước"
+                    },
+                    suggestedSubtasks = if (en) listOf(
+                        "Outline scope & goal ($step$minUnit)",
+                        "Complete core work ($step$minUnit)",
+                        "Review & finalize ($lastStep$minUnit)"
+                    ) else listOf(
                         "Phác khung & mục tiêu (${step}p)",
                         "Hoàn thành phần lõi (${step}p)",
-                        "Rà soát & chốt (${(est - 2 * step).coerceAtLeast(10)}p)"
+                        "Rà soát & chốt (${lastStep}p)"
                     ),
                     categoryKey = task.category.key,
                     tagId = task.tagId,
@@ -320,9 +374,14 @@ object AiTodoEngine {
                             endHm = eHm,
                             todayLocal = todayLocal,
                             nowEpochMs = nowEpochMs,
-                            zoneId = zoneId
+                            zoneId = zoneId,
+                            locale = locale
                         )
-                        val baseReason = "Phù hợp khung trống ${ScheduleGridEngine.formatHmWindow(startMin, endMin)} hôm nay (${task.priority.badgeText})"
+                        val baseReason = if (en) {
+                            "Fits today's free slot ${ScheduleGridEngine.formatHmWindow(startMin, endMin)} (${task.priority.badgeText})"
+                        } else {
+                            "Phù hợp khung trống ${ScheduleGridEngine.formatHmWindow(startMin, endMin)} hôm nay (${task.priority.badgeText})"
+                        }
                         proposals += AiTodoProposal(
                             id = "prop_sched_${task.id}",
                             kind = AiTodoProposalKind.SCHEDULE_INTO_GAP,
@@ -349,11 +408,11 @@ object AiTodoEngine {
             // 3. Nếu hết giờ trống hợp lý cho việc P2/P3 hôm nay -> đề xuất hoãn sang ngày mai
             if (task.dueDateLocal == todayLocal && task.priority != TaskPriority.P1 && openGaps.isEmpty()) {
                 val oldDueLabel = buildString {
-                    append(formatShortDateVi(task.dueDateLocal))
+                    append(formatShortDateVi(task.dueDateLocal, locale))
                     if (!task.dueTimeLocal.isNullOrBlank()) append(" ${task.dueTimeLocal}")
                 }
                 val newDueLabel = buildString {
-                    append(formatShortDateVi(tomorrowStr))
+                    append(formatShortDateVi(tomorrowStr, locale))
                     if (!task.dueTimeLocal.isNullOrBlank()) append(" ${task.dueTimeLocal}")
                 }
                 proposals += AiTodoProposal(
@@ -361,7 +420,11 @@ object AiTodoEngine {
                     kind = AiTodoProposalKind.POSTPONE_TO_TOMORROW,
                     taskId = task.id,
                     taskTitle = task.title,
-                    reasonVi = "Hết khoảng trống phù hợp hôm nay — đổi hạn $oldDueLabel → $newDueLabel",
+                    reasonVi = if (en) {
+                        "No fitting free slot left today — defer due date $oldDueLabel → $newDueLabel"
+                    } else {
+                        "Hết khoảng trống phù hợp hôm nay — đổi hạn $oldDueLabel → $newDueLabel"
+                    },
                     targetDateLocal = tomorrowStr,
                     categoryKey = task.category.key,
                     tagId = task.tagId,
@@ -382,8 +445,10 @@ object AiTodoEngine {
         endHm: String,
         todayLocal: String,
         nowEpochMs: Long,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: AppLocale = AppLocale.VI
     ): String? {
+        val en = locale == AppLocale.EN
         val dueDateStr = task.dueDateLocal ?: return null
         val dueDate = runCatching { LocalDate.parse(dueDateStr) }.getOrNull() ?: return null
         val targetDate = runCatching { LocalDate.parse(targetDateLocal) }.getOrNull() ?: return null
@@ -401,22 +466,29 @@ object AiTodoEngine {
         if (!isOverdueNow && !isSlotAfterDeadline) return null
 
         val dueLabel = buildString {
-            append(if (dueDate == todayDate) "hôm nay" else formatShortDateVi(dueDateStr))
+            append(
+                if (dueDate == todayDate) (if (en) "today" else "hôm nay")
+                else formatShortDateVi(dueDateStr, locale)
+            )
             if (!task.dueTimeLocal.isNullOrBlank()) append(" ${task.dueTimeLocal}")
         }
-        val overdueStatus = if (isOverdueNow) " (đã quá hạn)" else ""
+        val overdueStatus = if (isOverdueNow) (if (en) " (overdue)" else " (đã quá hạn)") else ""
         val slotRelation = when {
             targetDate.isAfter(dueDate) || (targetDate == dueDate && dueMin != null && startMin >= dueMin) ->
-                "khung $startHm–$endHm nằm sau hạn"
+                if (en) "slot $startHm–$endHm is past the deadline" else "khung $startHm–$endHm nằm sau hạn"
             else ->
-                "khung $startHm–$endHm kết thúc sau hạn"
+                if (en) "slot $startHm–$endHm finishes past the deadline" else "khung $startHm–$endHm kết thúc sau hạn"
         }
-        return "Hạn $dueLabel$overdueStatus — $slotRelation (hạn gốc vẫn giữ nguyên)."
+        return if (en) {
+            "Due $dueLabel$overdueStatus — $slotRelation (original due date unchanged)."
+        } else {
+            "Hạn $dueLabel$overdueStatus — $slotRelation (hạn gốc vẫn giữ nguyên)."
+        }
     }
 
-    private fun formatShortDateVi(dateLocal: String): String {
+    private fun formatShortDateVi(dateLocal: String, locale: AppLocale = AppLocale.VI): String {
         val parsed = runCatching { LocalDate.parse(dateLocal) }.getOrNull() ?: return dateLocal
-        return "${parsed.dayOfMonth.toString().padStart(2, '0')}/${parsed.monthValue.toString().padStart(2, '0')}"
+        return AppTimeFormat.shortDate(parsed, locale)
     }
 
     /**
@@ -429,8 +501,10 @@ object AiTodoEngine {
         activeTimer: ActiveTimerSession?,
         todayLocal: String,
         nowEpochMs: Long,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: AppLocale = AppLocale.VI
     ): List<AiTodoProposal> {
+        val en = locale == AppLocale.EN
         val openById = tasks.filter { !it.isDone && it.status != TaskStatus.ARCHIVED }.associateBy { it.id }
         val todayDate = runCatching { LocalDate.parse(todayLocal) }.getOrElse { LocalDate.now(zoneId) }
         val blocksByDate = mutableMapOf<String, List<ScheduleGridBlock>>()
@@ -453,11 +527,14 @@ object AiTodoEngine {
                     endHm = prop.endHm,
                     todayLocal = todayLocal,
                     nowEpochMs = nowEpochMs,
-                    zoneId = zoneId
+                    zoneId = zoneId,
+                    locale = locale
                 )
                 prop.copy(
                     taskTitle = task.title,
-                    conflictWarningVi = conflict?.let { "Vừa phát sinh trùng lịch với \"${it.title}\"" },
+                    conflictWarningVi = conflict?.let {
+                        if (en) "New conflict with \"${it.title}\"" else "Vừa phát sinh trùng lịch với \"${it.title}\""
+                    },
                     deadlineWarningVi = deadlineWarn,
                     needsConfirmation = true
                 )
@@ -585,21 +662,21 @@ object AiTodoEngine {
     }
 
     private fun parseVietnameseDateCue(normAscii: String, today: LocalDate): LocalDate? {
-        if (normAscii.contains("hom nay")) return today
-        if (normAscii.contains("ngay mai") || hasWord(normAscii, "mai")) return today.plusDays(1)
-        if (normAscii.contains("ngay kia") || hasWord(normAscii, "mot")) return today.plusDays(2)
-        if (normAscii.contains("cuoi tuan")) {
+        if (normAscii.contains("hom nay") || hasWord(normAscii, "today")) return today
+        if (normAscii.contains("ngay mai") || hasWord(normAscii, "mai") || hasWord(normAscii, "tomorrow")) return today.plusDays(1)
+        if (normAscii.contains("ngay kia") || hasWord(normAscii, "mot") || normAscii.contains("day after tomorrow")) return today.plusDays(2)
+        if (normAscii.contains("cuoi tuan") || hasWord(normAscii, "weekend")) {
             val delta = (DayOfWeek.SATURDAY.value - today.dayOfWeek.value + 7) % 7
             return today.plusDays(if (delta == 0) 0L else delta.toLong())
         }
         val dowMap = listOf(
-            listOf("thu 2", "thu hai", "t2") to DayOfWeek.MONDAY,
-            listOf("thu 3", "thu ba", "t3") to DayOfWeek.TUESDAY,
-            listOf("thu 4", "thu tu", "t4") to DayOfWeek.WEDNESDAY,
-            listOf("thu 5", "thu nam", "t5") to DayOfWeek.THURSDAY,
-            listOf("thu 6", "thu sau", "t6") to DayOfWeek.FRIDAY,
-            listOf("thu 7", "thu bay", "t7") to DayOfWeek.SATURDAY,
-            listOf("chu nhat", "cn") to DayOfWeek.SUNDAY
+            listOf("thu 2", "thu hai", "t2", "monday", "mon") to DayOfWeek.MONDAY,
+            listOf("thu 3", "thu ba", "t3", "tuesday", "tue") to DayOfWeek.TUESDAY,
+            listOf("thu 4", "thu tu", "t4", "wednesday", "wed") to DayOfWeek.WEDNESDAY,
+            listOf("thu 5", "thu nam", "t5", "thursday", "thu") to DayOfWeek.THURSDAY,
+            listOf("thu 6", "thu sau", "t6", "friday", "fri") to DayOfWeek.FRIDAY,
+            listOf("thu 7", "thu bay", "t7", "saturday", "sat") to DayOfWeek.SATURDAY,
+            listOf("chu nhat", "cn", "sunday", "sun") to DayOfWeek.SUNDAY
         )
         for ((keys, dow) in dowMap) {
             if (keys.any { k -> hasPhrase(normAscii, k) }) {
@@ -625,29 +702,62 @@ object AiTodoEngine {
 
     private fun parseExplicitWallTimeHm(raw: String): String? {
         val tokens = raw.split(' ', ',', ';')
-        val cuePrefixes = setOf("luc", "lúc", "tu", "từ", "den", "đến", "truoc", "trước", "han", "hạn", "vao", "vào", "gio", "giờ", "mai", "nay", "kia", "sang", "sáng", "trua", "trưa", "chieu", "chiều", "toi", "tối")
+        val cuePrefixes = setOf(
+            "luc", "lúc", "tu", "từ", "den", "đến", "truoc", "trước", "han", "hạn", "vao", "vào", "gio", "giờ",
+            "mai", "nay", "kia", "sang", "sáng", "trua", "trưa", "chieu", "chiều", "toi", "tối",
+            "at", "by", "due", "before", "from", "around", "about", "until", "till"
+        )
         for (i in tokens.indices) {
             val tok = tokens[i].trim().lowercase()
-            if (tok.isEmpty() || tok.endsWith("p") || tok.endsWith("m")) continue
+            if (tok.isEmpty()) continue
+            val isAmInline = tok.endsWith("am") && tok.length > 2
+            val isPmInline = tok.endsWith("pm") && tok.length > 2
+            val bare = when {
+                isAmInline -> tok.removeSuffix("am")
+                isPmInline -> tok.removeSuffix("pm")
+                else -> tok
+            }
+            if (!isAmInline && !isPmInline && (tok.endsWith("p") || tok.endsWith("m"))) continue
             val prev = tokens.getOrNull(i - 1)?.trim()?.lowercase().orEmpty()
             val next = tokens.getOrNull(i + 1)?.trim()?.lowercase().orEmpty()
-            val hIdx = tok.indexOf('h')
-            if (tok.contains(':')) {
-                val mins = TimeRange.parseMinuteOfDay(tok)
-                if (mins != null && mins in 0 until 1440) return TimeRange.formatHm(mins)
+            val isAmNext = next == "am"
+            val isPmNext = next == "pm"
+            val hIdx = bare.indexOf('h')
+            if (bare.contains(':')) {
+                val mins = TimeRange.parseMinuteOfDay(bare)
+                if (mins != null && mins in 0 until 1440) {
+                    val h0 = mins / 60
+                    val m0 = mins % 60
+                    val h = when {
+                        (isPmInline || isPmNext) && h0 in 1..11 -> h0 + 12
+                        (isAmInline || isAmNext) && h0 == 12 -> 0
+                        else -> h0
+                    }
+                    return TimeRange.formatHm(h * 60 + m0)
+                }
+            } else if ((isAmInline || isPmInline || isAmNext || isPmNext) && bare.all(Char::isDigit)) {
+                val rawH = bare.toIntOrNull()
+                if (rawH != null && rawH in 1..12) {
+                    val h = when {
+                        (isPmInline || isPmNext) && rawH in 1..11 -> rawH + 12
+                        (isAmInline || isAmNext) && rawH == 12 -> 0
+                        else -> rawH
+                    }
+                    return TimeRange.formatHm(h * 60)
+                }
             } else if (hIdx > 0) {
-                val hPart = tok.substring(0, hIdx)
-                val mPart = tok.substring(hIdx + 1)
+                val hPart = bare.substring(0, hIdx)
+                val mPart = bare.substring(hIdx + 1)
                 if (hPart.all(Char::isDigit) && mPart.all(Char::isDigit)) {
                     val rawH = hPart.toIntOrNull()
                     val m = if (mPart.isEmpty()) 0 else mPart.toIntOrNull()
                     if (rawH != null && rawH in 0..23 && m != null && m in 0..59) {
                         val h = when {
-                            rawH in 1..11 && (next == "chiều" || next == "chieu" || next == "tối" || next == "toi" || next == "đêm" || next == "dem") -> rawH + 12
-                            rawH == 12 && (next == "sáng" || next == "sang" || next == "đêm" || next == "dem") -> 0
+                            rawH in 1..11 && (isPmInline || isPmNext || next == "chiều" || next == "chieu" || next == "tối" || next == "toi" || next == "đêm" || next == "dem") -> rawH + 12
+                            rawH == 12 && (isAmInline || isAmNext || next == "sáng" || next == "sang" || next == "đêm" || next == "dem") -> 0
                             else -> rawH
                         }
-                        val hasCue = prev in cuePrefixes || h >= 7 || mPart.isNotEmpty() || next in setOf("sáng", "sang", "trưa", "trua", "chiều", "chieu", "tối", "toi", "đêm", "dem")
+                        val hasCue = isAmInline || isPmInline || isAmNext || isPmNext || prev in cuePrefixes || h >= 7 || mPart.isNotEmpty() || next in setOf("sáng", "sang", "trưa", "trua", "chiều", "chieu", "tối", "toi", "đêm", "dem")
                         if (hasCue) {
                             return TimeRange.formatHm(h * 60 + m)
                         }
@@ -665,20 +775,23 @@ object AiTodoEngine {
         for (i in tokens.indices) {
             val tok = tokens[i]
             val next = tokens.getOrNull(i + 1).orEmpty()
-            // "45p", "30m"
-            if ((tok.endsWith("p") || tok.endsWith("m")) && tok.length >= 2) {
-                val nStr = tok.dropLast(1)
+            // "45p", "30m", "30min", "30mins", "30minutes"
+            val inlineMinSuffix = listOf("minutes", "minute", "mins", "min", "phut", "p", "m").firstOrNull { suf ->
+                tok.endsWith(suf) && tok.length > suf.length
+            }
+            if (inlineMinSuffix != null) {
+                val nStr = tok.removeSuffix(inlineMinSuffix)
                 if (nStr.all(Char::isDigit)) {
                     val m = nStr.toIntOrNull()
                     if (m != null && m in 1..480) {
                         totalMins += m
                         matchedAny = true
                     }
+                    continue
                 }
-                continue
             }
-            // "45 phut" / "45 min"
-            if (tok.all(Char::isDigit) && (next == "phut" || next == "min")) {
+            // "45 phut" / "45 min" / "45 mins" / "45 minutes"
+            if (tok.all(Char::isDigit) && next in setOf("phut", "min", "mins", "minute", "minutes")) {
                 val m = tok.toIntOrNull()
                 if (m != null && m in 1..480) {
                     totalMins += m
@@ -686,9 +799,9 @@ object AiTodoEngine {
                 }
                 continue
             }
-            // "1h30p"
+            // "1h30p" / "1h30m"
             val hIdx = tok.indexOf('h')
-            if (hIdx > 0 && tok.endsWith("p")) {
+            if (hIdx > 0 && (tok.endsWith("p") || tok.endsWith("m"))) {
                 val h = tok.substring(0, hIdx).toIntOrNull()
                 val m = tok.substring(hIdx + 1, tok.length - 1).toIntOrNull()
                 if (h != null && m != null && h in 0..8 && m in 0..59) {
@@ -697,14 +810,25 @@ object AiTodoEngine {
                 }
                 continue
             }
-            // "2 tieng" / "2 gio" (tránh nhầm "15h" khi đã tách giờ đồng hồ)
-            if (tok.all(Char::isDigit) && next == "tieng") {
+            // "2 tieng" / "2 hr" / "2 hrs" / "2 hours"
+            if (tok.all(Char::isDigit) && next in setOf("tieng", "hr", "hrs", "hour", "hours")) {
                 val h = tok.toIntOrNull()
                 if (h != null && h in 1..8) {
                     totalMins += h * 60
                     matchedAny = true
                 }
                 continue
+            }
+            val inlineHrSuffix = listOf("hours", "hour", "hrs", "hr").firstOrNull { suf ->
+                tok.endsWith(suf) && tok.length > suf.length
+            }
+            if (inlineHrSuffix != null) {
+                val h = tok.removeSuffix(inlineHrSuffix).toIntOrNull()
+                if (h != null && h in 1..8) {
+                    totalMins += h * 60
+                    matchedAny = true
+                    continue
+                }
             }
             if (!hasExplicitWallClock && tok.endsWith("h") && tok.length in 2..2) {
                 val h = tok.dropLast(1).toIntOrNull()
@@ -721,18 +845,23 @@ object AiTodoEngine {
         var cleaned = original.trim().ifBlank { quickClean }
         // Gỡ cụm hạn/thời điểm, ngày, thời lượng, mức ưu tiên để giữ tên việc gọn sạch (vd: "Soạn báo cáo").
         val patterns = listOf(
-            Rx.uni("""(?:^|[\s,;])(?:trước|truoc|hạn|han|lúc|luc|vào|vao|từ|tu|đến|den|tới|toi)?\s*\d{1,2}(?::\d{2}|h\d{0,2})(?:\s*(?:giờ\s*|gio\s*)?(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem))?(?=\s|$|[,.;:!?])""", RegexOption.IGNORE_CASE),
-            Rx.uni("""(?:^|[\s,;])(?:cần|can|khoảng|khoang|dự\s*kiến|du\s*kien|tầm|tam|mất|mat)?\s*(?:\d+\s*h\s*\d*\s*p?|\d+\s*(?:phút|phut|p|min|tiếng|tieng|giờ|gio))(?=\s|$|[,.;:!?])""", RegexOption.IGNORE_CASE),
-            Rx.uni("""(?:^|[\s,;])(?:ngày\s*hôm\s*nay|ngay\s*hom\s*nay|hôm\s*nay|hom\s*nay|ngày\s*mai|ngay\s*mai|ngày\s*kia|ngay\s*kia|cuối\s*tuần|cuoi\s*tuan|chủ\s*nhật|chu\s*nhat|thứ\s*[2-7]|thu\s*[2-7]|thứ\s*(?:hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay))(?=\s|$|[,.;:!?])""", RegexOption.IGNORE_CASE),
+            // 1. Giờ hẹn có giới từ đi kèm (vd: "trước 15h", "by 3pm", "lúc 9h30")
+            Rx.uni("""(?:^|[\s,;])(?:trước|truoc|hạn|han|lúc|luc|vào|vao|từ|tu|đến|den|tới|toi|by|before|due|at|around|about|until|till)\s*\d{1,2}(?:(?::\d{2}|h\d{0,2})(?:\s*(?:am|pm))?(?:\s*(?:giờ\s*|gio\s*)?(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem))?|\s*(?:am|pm)(?:\s*(?:giờ\s*|gio\s*)?(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem))?|\s*(?:giờ\s*|gio\s*)?(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem))(?=\s|$|[,.;:!?])""", RegexOption.IGNORE_CASE),
+            // 2. Thời lượng (vd: "cần 45 phút", "30p", "for 45 min", "1h30")
+            Rx.uni("""(?:^|[\s,;])(?:cần|can|khoảng|khoang|dự\s*kiến|du\s*kien|tầm|tam|mất|mat|for|about|takes?|around)?\s*(?:\d+\s*h\s*\d*\s*[pm]?|\d+\s*(?:phút|phut|minutes?|mins?|min|m|p|tiếng|tieng|giờ|gio|hours?|hrs?|hr))(?=\s|$|[,.;:!?])""", RegexOption.IGNORE_CASE),
+            // 3. Mốc giờ đứng riêng (vd: "15:00", "3h chiều", "3pm")
+            Rx.uni("""(?:^|[\s,;])\d{1,2}(?:(?::\d{2}|h\d{0,2})(?:\s*(?:am|pm))?(?:\s*(?:giờ\s*|gio\s*)?(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem))?|\s*(?:am|pm)(?:\s*(?:giờ\s*|gio\s*)?(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem))?|\s*(?:giờ\s*|gio\s*)(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem))(?=\s|$|[,.;:!?])""", RegexOption.IGNORE_CASE),
+            Rx.uni("""(?:^|[\s,;])(?:ngày\s*hôm\s*nay|ngay\s*hom\s*nay|hôm\s*nay|hom\s*nay|ngày\s*mai|ngay\s*mai|ngày\s*kia|ngay\s*kia|cuối\s*tuần|cuoi\s*tuan|chủ\s*nhật|chu\s*nhat|thứ\s*[2-7]|thu\s*[2-7]|thứ\s*(?:hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay)|day\s+after\s+tomorrow|today|tomorrow|this\s+weekend|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)(?=\s|$|[,.;:!?])""", RegexOption.IGNORE_CASE),
             Rx.uni("""(?:^|[\s,;])\d{1,2}/\d{1,2}(?=\s|$|[,.;:!?])""", RegexOption.IGNORE_CASE),
-            Rx.uni("""(?:^|[\s,;])(?:ưu\s*tiên\s*cao|uu\s*tien\s*cao|ưu\s*tiên\s*thấp|uu\s*tien\s*thap|khẩn\s*cấp|khan\s*cap|rất\s*gấp|rat\s*gap|không\s*gấp|khong\s*gap|p1|p2|p3)(?=\s|$|[,.;:!?])""", RegexOption.IGNORE_CASE),
+            Rx.uni("""(?:^|[\s,;])(?:ưu\s*tiên\s*cao|uu\s*tien\s*cao|ưu\s*tiên\s*thấp|uu\s*tien\s*thap|khẩn\s*cấp|khan\s*cap|rất\s*gấp|rat\s*gap|không\s*gấp|khong\s*gap|high\s+priority|top\s+priority|low\s+priority|not\s+urgent|urgent|asap|p1|p2|p3)(?=\s|$|[,.;:!?])""", RegexOption.IGNORE_CASE),
             Rx.uni("""(?:^|\s)(?:mai|mốt|mot)(?=\s|$|[,.;:!?])""")
         )
         for (rx in patterns) {
             cleaned = rx.replace(cleaned, " ")
         }
         // Dọn từ nối còn sót ở cuối câu sau khi bóc thời hạn/thời lượng
-        cleaned = Rx.uni("""(?:[\s,;]+(?:trước|truoc|hạn|han|lúc|luc|vào|vao|cần|can|dự\s*kiến|khoảng|tầm))+$""", RegexOption.IGNORE_CASE).replace(cleaned, "")
+        cleaned = cleaned.replace(Rx.uni("""\s*[,;]+\s*"""), ", ").trim(' ', ',', ';', '-', '–', ':')
+        cleaned = Rx.uni("""(?:[\s,;]+(?:trước|truoc|hạn|han|lúc|luc|vào|vao|cần|can|dự\s*kiến|khoảng|tầm|by|before|due|at|around|for))+$""", RegexOption.IGNORE_CASE).replace(cleaned, "")
         cleaned = collapseSpaces(cleaned.replace(Rx.uni("""\s*[,;]+\s*"""), ", ").trim(' ', ',', ';', '-', '–', ':'))
         return cleaned.ifBlank { quickClean.ifBlank { original.trim() } }
     }

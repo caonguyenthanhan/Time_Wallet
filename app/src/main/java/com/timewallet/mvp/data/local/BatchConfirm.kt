@@ -1,5 +1,6 @@
 package com.timewallet.mvp.data.local
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.LedgerRecord
 import com.timewallet.mvp.domain.usecase.ActivityBreakEngine
@@ -45,8 +46,10 @@ object BatchProposalPlanner {
         existingRecords: List<LedgerRecord>,
         activeTimer: ActiveTimerSession?,
         nowEpochMs: Long,
-        zone: ZoneId
+        zone: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): BatchOverlapStep {
+        val en = locale == AppLocale.EN
         if (inputs.isEmpty()) return BatchOverlapStep.ReadyAll(emptyList(), 0)
         val existingKeys = existingRecords.mapTo(HashSet()) { it.idempotencyKey }
         val seenInBatch = HashSet<String>()
@@ -62,7 +65,10 @@ object BatchProposalPlanner {
             }
             val parsedRange = if (!input.startHm.isNullOrBlank() && !input.endHm.isNullOrBlank()) {
                 LedgerValidator.parseTimeRangeToEpochMillis(input.dateLocal, input.startHm, input.endHm, zone)
-                    ?: return BatchOverlapStep.Invalid("Khoảng giờ của \"${input.rawTitle}\" không hợp lệ (HH:mm).")
+                    ?: return BatchOverlapStep.Invalid(
+                        if (en) "Time range for \"${input.rawTitle}\" is invalid (HH:mm)."
+                        else "Khoảng giờ của \"${input.rawTitle}\" không hợp lệ (HH:mm)."
+                    )
             } else {
                 null
             }
@@ -84,7 +90,8 @@ object BatchProposalPlanner {
                 tagId = input.tagId,
                 isMarkedWaste = input.isMarkedWaste,
                 taskId = input.taskId,
-                habitId = input.habitId
+                habitId = input.habitId,
+                locale = locale
             )) {
                 is ValidationResult.Invalid -> return BatchOverlapStep.Invalid(validated.message)
                 is ValidationResult.Valid -> uniqueBuilt += (input.copy(id = effectiveId, idempotencyKey = effectiveKey) to validated.record)
@@ -105,7 +112,8 @@ object BatchProposalPlanner {
                     endMs = record.endedAt,
                     existingRecords = projectedExisting,
                     activeTimer = activeTimer,
-                    nowEpochMs = nowEpochMs
+                    nowEpochMs = nowEpochMs,
+                    locale = locale
                 )
                 if (conflicts.isNotEmpty()) {
                     val remainingIds = uniqueBuilt.drop(idx + 1).map { it.first.id!! }
@@ -139,15 +147,18 @@ object BatchConfirm {
         readActiveTimer: () -> ActiveTimerSession?,
         nowEpochMs: Long,
         zone: ZoneId,
+        locale: AppLocale = AppLocale.VI,
         readNowMs: () -> Long = { System.currentTimeMillis() }
     ): ConfirmResult {
+        val en = locale == AppLocale.EN
         val existing = dao.getAllRecordsSnapshot().map { it.toDomain() }
         return when (val batch = LedgerValidator.validateBatchAtomic(
             inputs = inputs,
             existingRecords = existing,
             activeTimer = activeTimer,
             nowEpochMs = nowEpochMs,
-            zoneId = zone
+            zoneId = zone,
+            locale = locale
         )) {
             is BatchValidationResult.Invalid -> ConfirmResult.Invalid(batch.message)
             is BatchValidationResult.Valid -> {
@@ -156,11 +167,14 @@ object BatchConfirm {
                     LedgerValidator.findActiveTimerConflict(
                         records = batch.records,
                         activeTimer = readActiveTimer(),
-                        nowEpochMs = readNowMs()
+                        nowEpochMs = readNowMs(),
+                        locale = locale
                     )
                 }
                 if (outcome.abortedAtomically) {
-                    ConfirmResult.Aborted(outcome.errorMessage ?: "dữ liệu không hợp lệ hoặc trùng giờ.")
+                    ConfirmResult.Aborted(
+                        outcome.errorMessage ?: if (en) "invalid data or time overlap." else "dữ liệu không hợp lệ hoặc trùng giờ."
+                    )
                 } else {
                     ConfirmResult.Committed(outcome.savedCount, outcome.skippedDuplicates)
                 }

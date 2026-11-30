@@ -118,6 +118,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import com.timewallet.mvp.ui.screens.GlyphIcon
 import com.timewallet.mvp.ui.screens.ProductInfoDialog
+import com.timewallet.mvp.ui.screens.DayPlanPreviewSheet
 import com.timewallet.mvp.ui.screens.TimeBudgetEditorDialog
 import com.timewallet.mvp.ui.screens.TimeWalletBottomBar
 import com.timewallet.mvp.ui.screens.TimeWalletTopBar
@@ -169,7 +170,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         captureNotificationIntent(intent)
         setContent {
-            TimeWalletTheme {
+            val initLocale = remember { com.timewallet.mvp.data.local.TimerAndSettingsStore.resolveAppLocale(this) }
+            TimeWalletTheme(appLocale = initLocale) {
                 TimeWalletAppRoot(
                     pendingNotificationRecordId = pendingNotificationRecordId.value,
                     onNotificationHandled = { pendingNotificationRecordId.value = null },
@@ -275,9 +277,9 @@ fun TimeWalletAppRoot(
                     out.write(content.toByteArray(Charsets.UTF_8))
                 }
                 viewModel.closeExportJsonDialog()
-                viewModel.showToast("Đã lưu tệp JSON thành công.")
+                viewModel.showToast(state.resolvedLocale.tr("Đã lưu tệp JSON thành công.", "Saved JSON file."))
             } catch (_: Exception) {
-                viewModel.showToast("Không thể ghi tệp JSON do lỗi lưu trữ thiết bị.")
+                viewModel.showToast(state.resolvedLocale.tr("Không thể ghi tệp JSON do lỗi lưu trữ thiết bị.", "Could not write JSON file due to device storage error."))
             }
         }
         pendingJsonToWrite = null
@@ -294,10 +296,10 @@ fun TimeWalletAppRoot(
                 if (content != null) {
                     viewModel.updateImportJsonText(content)
                 } else {
-                    viewModel.showToast("Không đọc được nội dung tệp JSON.")
+                    viewModel.showToast(state.resolvedLocale.tr("Không đọc được nội dung tệp JSON.", "Could not read JSON file content."))
                 }
             } catch (_: Exception) {
-                viewModel.showToast("Không thể mở tệp JSON từ bộ nhớ thiết bị.")
+                viewModel.showToast(state.resolvedLocale.tr("Không thể mở tệp JSON từ bộ nhớ thiết bị.", "Could not open JSON file from device storage."))
             }
         }
     }
@@ -323,17 +325,22 @@ fun TimeWalletAppRoot(
         val apkPath = state.pendingApkInstallPath ?: return@LaunchedEffect
         viewModel.consumePendingApkInstall()
         if (!AndroidApkInstallerLauncher.canRequestPackageInstalls(context)) {
-            viewModel.showToast("Hãy bật quyền \"Cài đặt ứng dụng không xác định\" cho Time Wallet rồi bấm Cài đặt ngay lại.")
+            viewModel.showToast(
+                state.resolvedLocale.tr(
+                    "Hãy bật quyền \"Cài đặt ứng dụng không xác định\" cho Time Wallet rồi bấm Cài đặt ngay lại.",
+                    "Allow 'Install unknown apps' for Time Wallet, then tap Install now again."
+                )
+            )
             runCatching {
                 context.startActivity(AndroidApkInstallerLauncher.buildUnknownSourcesPermissionIntent(context))
             }.onFailure {
-                viewModel.showToast("Không mở được màn hình cấp quyền cài đặt của hệ thống.")
+                viewModel.showToast(state.resolvedLocale.tr("Không mở được màn hình cấp quyền cài đặt của hệ thống.", "Couldn't open system install permission screen."))
             }
         } else {
             runCatching {
                 context.startActivity(AndroidApkInstallerLauncher.buildInstallIntent(context, File(apkPath)))
             }.onFailure {
-                viewModel.showToast("Không mở được trình cài đặt APK hệ thống.")
+                viewModel.showToast(state.resolvedLocale.tr("Không mở được trình cài đặt APK hệ thống.", "Couldn't launch system APK installer."))
             }
         }
     }
@@ -402,7 +409,8 @@ fun TimeWalletAppRoot(
 
     TimeWalletTheme(
         darkTheme = isDark,
-        fontScaleMultiplier = state.customization.fontScale.multiplier
+        fontScaleMultiplier = state.customization.fontScale.multiplier,
+        appLocale = state.resolvedLocale
     ) {
     Box(
         modifier = Modifier
@@ -503,6 +511,7 @@ fun TimeWalletAppRoot(
                                 onScheduleTaskOnDate = { task, date -> viewModel.scheduleTaskOnCalendar(task, date) },
                                 onOpenDailyReview = { viewModel.openDailyReview(state.todayDateLocal) },
                                 onOpenTasksTab = { viewModel.selectTab(AppTab.TASKS) },
+                                onRequestDayPlan = { viewModel.requestDayPlanPreview() },
                                 onRequestWallyReplan = viewModel::requestWallyReplanInbox
                             )
                         }
@@ -624,7 +633,7 @@ fun TimeWalletAppRoot(
                             tagsCount = activeTags.size,
                             coach = state.coach,
                             aiEnabled = state.aiPreferences.optInEnabled && state.aiPreferences.apiKey.isNotBlank(),
-                            aiModeLabel = "${state.aiPreferences.modeTitle()} · ${state.aiPreferences.actualModelDisplay()}",
+                            aiModeLabel = "${state.aiPreferences.modeTitle(state.resolvedLocale)} · ${state.aiPreferences.actualModelDisplay(state.resolvedLocale)}",
                             hasSavedTodayReview = hasSavedTodayReview,
                             onOpenBudgetEditor = viewModel::openBudgetEditor,
                             onDeleteBudget = { pendingBudgetDelete = it },
@@ -647,7 +656,8 @@ fun TimeWalletAppRoot(
                             onOpenMarkdownExport = viewModel::prepareExportDailyMarkdown,
                             onOpenWallyChat = { viewModel.openWallyOverlay() },
                             onOpenProfileSettings = viewModel::openProfileSettings,
-                            onExecuteWallyStoryAction = viewModel::executeWallyStoryAction
+                            onExecuteWallyStoryAction = viewModel::executeWallyStoryAction,
+                            onRequestDayPlan = { viewModel.requestDayPlanPreview() }
                         )
                     }
                 }
@@ -696,7 +706,8 @@ fun TimeWalletAppRoot(
                     showBackButton = true,
                     onBackClick = viewModel::closeScheduleWorkspace,
                     tasks = state.tasks,
-                    embeddedInScrollContainer = false
+                    embeddedInScrollContainer = false,
+                    onRequestDayPlan = { viewModel.requestDayPlanPreview() }
                 )
             }
         }
@@ -750,7 +761,7 @@ fun TimeWalletAppRoot(
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFF233E33))
                         .semantics { role = Role.Button }
-                        .clickable(onClickLabel = "Đóng thông báo") { viewModel.dismissToast() }
+                        .clickable(onClickLabel = com.timewallet.mvp.ui.i18n.tr("Đóng thông báo", "Dismiss notification")) { viewModel.dismissToast() }
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Text(
@@ -855,7 +866,7 @@ fun TimeWalletAppRoot(
                 createDocumentLauncher.launch(fileName)
             },
             onCopiedToast = {
-                viewModel.showToast("Đã sao chép JSON vào bộ nhớ tạm.")
+                viewModel.showToast(state.resolvedLocale.tr("Đã sao chép JSON vào bộ nhớ tạm.", "Copied JSON to clipboard."))
             }
         )
     }
@@ -1000,11 +1011,19 @@ fun TimeWalletAppRoot(
             onOpenAppUpdate = viewModel::openAppUpdateDialog,
             floatingAssistantEnabled = state.floatingAssistantEnabled,
             onToggleFloatingAssistant = viewModel::setFloatingAssistantEnabled,
+            appLanguage = state.appLanguage,
+            resolvedLocale = state.resolvedLocale,
+            onSelectAppLanguage = viewModel::setAppLanguage,
             onRequestOverlayPermission = {
                 val pkgUri = Uri.parse("package:${context.packageName}")
                 val intent = Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri)
                 runCatching { context.startActivity(intent) }.onFailure {
-                    viewModel.showToast("Không mở được màn hình cấp quyền Hiển thị trên ứng dụng khác.")
+                    viewModel.showToast(
+                        state.resolvedLocale.tr(
+                            "Không mở được màn hình cấp quyền Hiển thị trên ứng dụng khác.",
+                            "Couldn't open the 'Display over other apps' permission screen."
+                        )
+                    )
                 }
             }
         )
@@ -1051,6 +1070,24 @@ fun TimeWalletAppRoot(
         )
     }
 
+    state.dayPlanProposal?.let { proposal ->
+        val tomorrowDateLocal = runCatching {
+            java.time.LocalDate.parse(state.todayDateLocal).plusDays(1).toString()
+        }.getOrDefault(state.todayDateLocal)
+        DayPlanPreviewSheet(
+            proposal = proposal,
+            todayDateLocal = state.todayDateLocal,
+            tomorrowDateLocal = tomorrowDateLocal,
+            isConfirming = state.dayPlanConfirming,
+            onSwitchTargetDate = { dateStr -> viewModel.requestDayPlanPreview(dateStr) },
+            onToggleItem = viewModel::toggleDayPlanItem,
+            onAdjustItemTime = viewModel::adjustDayPlanItem,
+            onToggleProtectBreaks = viewModel::toggleDayPlanBreaks,
+            onConfirm = viewModel::confirmDayPlanProposals,
+            onDismiss = viewModel::dismissDayPlanPreview
+        )
+    }
+
     if (state.showWallyOverlay) {
         WallyAiOverlay(
             aiReadPermissions = state.aiReadPermissions,
@@ -1086,7 +1123,7 @@ fun TimeWalletAppRoot(
             chatHistory = state.chatHistory,
             onClearChatHistory = viewModel::clearChatHistory,
             onCleanChatInput = viewModel::cleanChatInput,
-            onCopyPromptToast = { viewModel.showToast("Đã sao chép prompt.") },
+            onCopyPromptToast = { viewModel.showToast(state.resolvedLocale.tr("Đã sao chép prompt.", "Copied prompt.")) },
             onEditAndResubmitPrompt = viewModel::editAndResubmitChatPrompt,
             onOpenAppIntro = viewModel::openAppIntro,
             tags = activeTags,
@@ -1119,7 +1156,7 @@ fun TimeWalletAppRoot(
         MarkdownExportDialog(
             markdownText = md,
             onDismiss = viewModel::closeExportMarkdownDialog,
-            onCopied = { viewModel.showToast("Đã sao chép nhật ký Markdown.") }
+            onCopied = { viewModel.showToast(state.resolvedLocale.tr("Đã sao chép nhật ký Markdown.", "Copied Markdown log.")) }
         )
     }
     }
@@ -1133,6 +1170,7 @@ private fun WallyPopOnBubble(
     onClick: () -> Unit
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val appLocale = com.timewallet.mvp.ui.i18n.LocalAppLocale.current
         val density = LocalDensity.current
         val bubbleSize = 42.dp
         val bubblePx = with(density) { bubbleSize.toPx() }
@@ -1202,10 +1240,10 @@ private fun WallyPopOnBubble(
                     .fillMaxSize()
                     .minimumInteractiveComponentSize()
                     .semantics {
-                        contentDescription = "Bóng chat Wally Pop-on"
+                        contentDescription = appLocale.tr("Bóng chat Wally Pop-on", "Floating Wally chat bubble")
                         role = Role.Button
                     }
-                    .clickable(onClickLabel = "Mở bóng chat Wally AI", onClick = onClick)
+                    .clickable(onClickLabel = com.timewallet.mvp.ui.i18n.tr("Mở bóng chat Wally AI", "Open Wally AI bubble"), onClick = onClick)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     WallyMascotAvatar(size = 29.dp, contentDescription = null)

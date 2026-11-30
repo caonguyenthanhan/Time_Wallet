@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.ActivityReviewNote
 import com.timewallet.mvp.domain.model.CategoryTimeBudget
@@ -46,7 +47,8 @@ object DerivedStatsCalculator {
         zone: ZoneId,
         nowMs: Long,
         goals: List<Goal> = emptyList(),
-        tags: List<Tag> = emptyList()
+        tags: List<Tag> = emptyList(),
+        locale: AppLocale = AppLocale.VI
     ): DerivedStats {
         val todayStr = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().toString()
         val dayStats = LedgerAnalyticsCalculator.computeDayStats(
@@ -54,7 +56,7 @@ object DerivedStatsCalculator {
         )
         val weekly = LedgerAnalyticsCalculator.computeWeeklyInsights(
             endDateLocal = todayStr, records = records, zoneId = zone, nowEpochMs = nowMs,
-            activeTimer = activeTimer, budgets = budgets
+            activeTimer = activeTimer, budgets = budgets, locale = locale
         )
         val weeklyEfficiency = LedgerAnalyticsCalculator.computeWeeklyEfficiency(
             endDateLocal = todayStr,
@@ -65,7 +67,8 @@ object DerivedStatsCalculator {
             zoneId = zone,
             nowEpochMs = nowMs,
             activeTimer = activeTimer,
-            weeklyInsights = weekly
+            weeklyInsights = weekly,
+            locale = locale
         )
         val targetReviewDate = reviewDateOverride ?: selectedReviewDate.ifBlank { todayStr }
         val reviewSnapshot = DailyReviewAssistant.buildSnapshotForDate(
@@ -76,7 +79,8 @@ object DerivedStatsCalculator {
             activityNotes = activityNotes.filter { it.dateLocal == targetReviewDate },
             zoneId = zone,
             nowEpochMs = nowMs,
-            activeTimer = activeTimer
+            activeTimer = activeTimer,
+            locale = locale
         )
         val diceCtx = DopamineTimeDiceEngine.deriveContextFromRecords(
             todayDateLocal = todayStr,
@@ -85,7 +89,7 @@ object DerivedStatsCalculator {
             consecutiveBreakRolls = consecutiveBreakRolls,
             preferredFocusCategory = preferredFocusCategory
         )
-        val (cog, probs) = DopamineTimeDiceEngine.computeProbabilities(diceCtx)
+        val (cog, probs) = DopamineTimeDiceEngine.computeProbabilities(diceCtx, locale)
         return DerivedStats(
             todayDateLocal = todayStr,
             targetReviewDate = targetReviewDate,

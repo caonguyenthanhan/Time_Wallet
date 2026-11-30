@@ -57,7 +57,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.timewallet.mvp.data.local.AiPreferences
 import com.timewallet.mvp.data.local.WallyModelPreset
+import com.timewallet.mvp.domain.i18n.AppLanguage
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.AiReadPermissions
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.systemAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.domain.model.CustomizationSettings
 import com.timewallet.mvp.domain.model.FontScalePreference
 import com.timewallet.mvp.domain.model.LocalCategoryRule
@@ -113,6 +118,9 @@ fun ProfileSettingsScreen(
     onOpenAppUpdate: () -> Unit = {},
     floatingAssistantEnabled: Boolean = false,
     onToggleFloatingAssistant: (Boolean) -> Unit = {},
+    appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    resolvedLocale: AppLocale = AppLocale.VI,
+    onSelectAppLanguage: (AppLanguage) -> Unit = {},
     onRequestOverlayPermission: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -131,8 +139,8 @@ fun ProfileSettingsScreen(
     }
     val versionLabel = remember {
         runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.2.4"
-        }.getOrDefault("2.2.4")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.3.0"
+        }.getOrDefault("2.3.0")
     }
 
     Box(
@@ -153,20 +161,21 @@ fun ProfileSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val closeLabel = tr("Đóng Hồ sơ & Cài đặt", "Close Profile & Settings")
                 Box(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(WalletCardBg)
                         .border(1.dp, WalletStroke, CircleShape)
-                        .semantics { contentDescription = "Đóng Hồ sơ & Cài đặt" }
-                        .walletClickable(onClickLabel = "Đóng Hồ sơ & Cài đặt", onClick = onBack),
+                        .semantics { contentDescription = closeLabel }
+                        .walletClickable(onClickLabel = closeLabel, onClick = onBack),
                     contentAlignment = Alignment.Center
                 ) {
                     GlyphIcon(WalletGlyph.BACK, color = WalletInk, size = 18.dp)
                 }
                 Text(
-                    text = "Hồ sơ & Cài đặt",
+                    text = tr("Hồ sơ & Cài đặt", "Profile & Settings"),
                     fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletInk
@@ -199,7 +208,7 @@ fun ProfileSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        WallyMascotAvatar(size = 52.dp, contentDescription = "Linh vật Wally")
+                        WallyMascotAvatar(size = 52.dp, contentDescription = tr("Linh vật Wally", "Wally mascot"))
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -211,7 +220,10 @@ fun ProfileSettingsScreen(
                                 color = WalletInk
                             )
                             Text(
-                                text = "Hiểu cách bạn dùng 24 giờ — trung thực, không phán xét.",
+                                text = tr(
+                                    "Hiểu cách bạn dùng 24 giờ — trung thực, không phán xét.",
+                                    "Understand your 24 hours — honest, judgment-free."
+                                ),
                                 fontSize = 12.sp,
                                 color = WalletMuted
                             )
@@ -219,19 +231,65 @@ fun ProfileSettingsScreen(
                     }
                 }
 
-                SettingsGroupSection(title = "Giao diện & Module") {
+                val sysResolvedLocale = remember(resolvedLocale) { systemAppLocale() }
+                SettingsGroupSection(title = tr("Ngôn ngữ / Language", "Language")) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Chủ đề giao diện", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
+                        Text(
+                            text = tr("Ngôn ngữ ứng dụng & Wally", "App & Wally Language"),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WalletInk
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AppLanguage.entries.forEach { langOption ->
+                                val isSel = appLanguage == langOption
+                                val optLabel = langOption.label(resolvedLocale)
+                                WalletPill(
+                                    onClickLabel = optLabel,
+                                    containerColor = if (isSel) WalletMintDark else WalletSoftNeutral,
+                                    borderColor = if (isSel) WalletMintDark else WalletStroke,
+                                    selected = isSel,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                                    onClick = { onSelectAppLanguage(langOption) }
+                                ) {
+                                    Text(
+                                        text = optLabel,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSel) Color.White else WalletInk,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = appLanguage.subtitle(resolvedLocale, sysResolvedLocale),
+                            fontSize = 11.5.sp,
+                            color = WalletMuted
+                        )
+                    }
+                }
+
+                SettingsGroupSection(title = tr("Giao diện & Module", "Appearance & Modules")) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(tr("Chủ đề giao diện", "Theme"), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ThemeModePreference.entries.forEach { mode ->
                                 val isSel = customization.themeMode == mode
+                                val modeLbl = mode.localizedLabel(resolvedLocale)
                                 WalletPill(
-                                    onClickLabel = "Chủ đề ${mode.labelVi}",
+                                    onClickLabel = tr("Chủ đề $modeLbl", "Theme $modeLbl"),
                                     containerColor = if (isSel) WalletMintDark else WalletSoftNeutral,
                                     borderColor = if (isSel) WalletMintDark else WalletStroke,
                                     selected = isSel,
@@ -239,7 +297,7 @@ fun ProfileSettingsScreen(
                                     onClick = { onUpdateCustomization { it.copy(themeMode = mode) } }
                                 ) {
                                     Text(
-                                        text = mode.labelVi,
+                                        text = modeLbl,
                                         fontSize = 12.sp,
                                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSel) Color.White else WalletInk,
@@ -255,9 +313,9 @@ fun ProfileSettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Cỡ chữ hiển thị", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
+                            Text(tr("Cỡ chữ hiển thị", "Display font size"), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
                             Text(
-                                text = "Hiện tại: ${customization.fontScale.labelVi}",
+                                text = tr("Hiện tại: ${customization.fontScale.localizedLabel(resolvedLocale)}", "Current: ${customization.fontScale.localizedLabel(resolvedLocale)}"),
                                 fontSize = 11.sp,
                                 color = WalletMuted
                             )
@@ -265,8 +323,9 @@ fun ProfileSettingsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FontScalePreference.entries.forEach { scale ->
                                 val isSel = customization.fontScale == scale
+                                val scaleLbl = scale.localizedLabel(resolvedLocale)
                                 WalletPill(
-                                    onClickLabel = "Cỡ chữ ${scale.labelVi}",
+                                    onClickLabel = tr("Cỡ chữ $scaleLbl", "Font size $scaleLbl"),
                                     containerColor = if (isSel) WalletMintDark else WalletSoftNeutral,
                                     borderColor = if (isSel) WalletMintDark else WalletStroke,
                                     selected = isSel,
@@ -274,7 +333,7 @@ fun ProfileSettingsScreen(
                                     onClick = { onUpdateCustomization { it.copy(fontScale = scale) } }
                                 ) {
                                     Text(
-                                        text = scale.labelVi,
+                                        text = scaleLbl,
                                         fontSize = 12.sp,
                                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSel) Color.White else WalletInk,
@@ -293,58 +352,58 @@ fun ProfileSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Công cụ trên tab Công việc & Tập trung",
+                            text = tr("Công cụ trên tab Công việc & Tập trung", "Tools on Tasks & Focus tabs"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMintAccent
                         )
                         SettingsSwitchRow(
-                            title = "Bảng Kanban",
-                            subtitle = "Quản lý việc theo cột Cần làm · Đang làm · Xong",
+                            title = tr("Bảng Kanban", "Kanban Board"),
+                            subtitle = tr("Quản lý việc theo cột Cần làm · Đang làm · Xong", "Track tasks across To do · Doing · Done"),
                             checked = customization.enableKanban,
                             onCheckedChange = { v -> onUpdateCustomization { it.copy(enableKanban = v) } }
                         )
                         SettingsSwitchRow(
-                            title = "Ma trận Eisenhower",
-                            subtitle = "Sắp xếp việc theo mức Gấp & Quan trọng",
+                            title = tr("Ma trận Eisenhower", "Eisenhower Matrix"),
+                            subtitle = tr("Sắp xếp việc theo mức Gấp & Quan trọng", "Organize tasks by Urgent & Important"),
                             checked = customization.enableEisenhower,
                             onCheckedChange = { v -> onUpdateCustomization { it.copy(enableEisenhower = v) } }
                         )
                         SettingsSwitchRow(
-                            title = "Thói quen (Habits)",
-                            subtitle = "Theo dõi chuỗi 7 ngày & tự đánh dấu từ Sổ cái",
+                            title = tr("Thói quen (Habits)", "Habits"),
+                            subtitle = tr("Theo dõi chuỗi 7 ngày & tự đánh dấu từ Sổ cái", "Track 7-day streaks & auto-complete from ledger"),
                             checked = customization.enableHabits,
                             onCheckedChange = { v -> onUpdateCustomization { it.copy(enableHabits = v) } }
                         )
                         SettingsSwitchRow(
-                            title = "Chế độ Pomodoro",
-                            subtitle = "Đặt mục tiêu phiên tập trung 25p / 45p",
+                            title = tr("Chế độ Pomodoro", "Pomodoro Mode"),
+                            subtitle = tr("Đặt mục tiêu phiên tập trung 25p / 45p", "Set 25m / 45m focus targets"),
                             checked = customization.enablePomodoro,
                             onCheckedChange = { v -> onUpdateCustomization { it.copy(enablePomodoro = v) } }
                         )
                         SettingsSwitchRow(
-                            title = "Xúc xắc thời gian",
-                            subtitle = "Gợi ý phiên ngẫu nhiên theo mức năng lượng",
+                            title = tr("Xúc xắc thời gian", "Time Dice"),
+                            subtitle = tr("Gợi ý phiên ngẫu nhiên theo mức năng lượng", "Suggest a random session by energy level"),
                             checked = customization.enableDice,
                             onCheckedChange = { v -> onUpdateCustomization { it.copy(enableDice = v) } }
                         )
                         HorizontalDivider(color = WalletDivider, modifier = Modifier.padding(vertical = 2.dp))
                         Text(
-                            text = "Đồng hành Wally & màn hình chính",
+                            text = tr("Đồng hành Wally & màn hình chính", "Wally Companion & Home Screen"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMintAccent
                         )
                         SettingsSwitchRow(
-                            title = "Trợ lý Wally AI",
-                            subtitle = "Nút mở nhanh Wally ở thanh trên cùng",
+                            title = tr("Trợ lý Wally AI", "Wally AI Assistant"),
+                            subtitle = tr("Nút mở nhanh Wally ở thanh trên cùng", "Quick access button for Wally in the top bar"),
                             checked = customization.enableAiAssistant,
                             onCheckedChange = { v -> onUpdateCustomization { it.copy(enableAiAssistant = v) } }
                         )
                         if (canDrawOverlays) {
                             SettingsSwitchRow(
-                                title = "Trợ lý nổi trên ứng dụng khác",
-                                subtitle = "Bong bóng Wally nổi · Chạm Chat · Nhấn giữ mở Bảng nhanh",
+                                title = tr("Trợ lý nổi trên ứng dụng khác", "Floating assistant over apps"),
+                                subtitle = tr("Bong bóng Wally nổi · Chạm Chat · Nhấn giữ mở Bảng nhanh", "Floating Wally bubble · Tap to chat · Hold for quick panel"),
                                 checked = floatingAssistantEnabled,
                                 onCheckedChange = onToggleFloatingAssistant
                             )
@@ -352,17 +411,17 @@ fun ProfileSettingsScreen(
                             HorizontalDivider(color = WalletDivider)
                             SettingsRowItem(
                                 glyph = WalletGlyph.SETTINGS,
-                                title = "Trợ lý nổi trên ứng dụng khác",
-                                subtitle = "Chạm để cấp quyền Hiển thị trên ứng dụng khác (SYSTEM_ALERT_WINDOW)",
-                                badgeText = "Cấp quyền",
+                                title = tr("Trợ lý nổi trên ứng dụng khác", "Floating assistant over apps"),
+                                subtitle = tr("Chạm để cấp quyền Hiển thị trên ứng dụng khác (SYSTEM_ALERT_WINDOW)", "Tap to grant Display over other apps permission"),
+                                badgeText = tr("Cấp quyền", "Grant"),
                                 onClick = onRequestOverlayPermission
                             )
                         }
                         HorizontalDivider(color = WalletDivider)
                         SettingsRowItem(
                             glyph = WalletGlyph.GOAL,
-                            title = "Ghim Widget Wally lên màn hình chính",
-                            subtitle = "Xem Đang làm, Sắp làm, thời gian trống & To-do ngay ngoài màn hình chính",
+                            title = tr("Ghim Widget Wally lên màn hình chính", "Pin Wally Widget to home screen"),
+                            subtitle = tr("Xem Đang làm, Sắp làm, thời gian trống & To-do ngay ngoài màn hình chính", "View tracking, upcoming, free time & to-dos from home screen"),
                             badgeText = "Widget",
                             onClick = {
                                 val mgr = android.appwidget.AppWidgetManager.getInstance(context)
@@ -375,7 +434,10 @@ fun ProfileSettingsScreen(
                                 } else {
                                     android.widget.Toast.makeText(
                                         context,
-                                        "Nhấn giữ màn hình chính → chọn Widget → Wally · Lịch & To-do.",
+                                        resolvedLocale.tr(
+                                            "Nhấn giữ màn hình chính → chọn Widget → Wally · Lịch & To-do.",
+                                            "Long press home screen → Widgets → Wally · Schedule & To-do."
+                                        ),
                                         android.widget.Toast.LENGTH_LONG
                                     ).show()
                                 }
@@ -384,16 +446,19 @@ fun ProfileSettingsScreen(
                     }
                 }
 
-                SettingsGroupSection(title = "Trợ lý AI & Quyền dữ liệu") {
+                SettingsGroupSection(title = tr("Trợ lý AI & Quyền dữ liệu", "AI Assistant & Data Permissions")) {
                     SettingsRowItem(
                         glyph = WalletGlyph.SETTINGS,
-                        title = "Cấu hình Wally AI",
+                        title = tr("Cấu hình Wally AI", "Wally AI Configuration"),
                         subtitle = if (aiEnabled) {
-                            "${aiPreferences.modeTitle()} (${aiPreferences.actualModelDisplay()}) · đã kết nối API"
+                            tr(
+                                "${aiPreferences.modeTitle(resolvedLocale)} (${aiPreferences.actualModelDisplay(resolvedLocale)}) · đã kết nối API",
+                                "${aiPreferences.modeTitle(resolvedLocale)} (${aiPreferences.actualModelDisplay(resolvedLocale)}) · API connected"
+                            )
                         } else {
-                            "Chưa bật API · đang dùng phân tích cục bộ"
+                            tr("Chưa bật API · đang dùng phân tích cục bộ", "API disabled · using on-device insights")
                         },
-                        badgeText = if (aiEnabled) "Bật" else "Tắt",
+                        badgeText = if (aiEnabled) tr("Bật", "On") else tr("Tắt", "Off"),
                         onClick = onOpenAiSettings
                     )
                     HorizontalDivider(color = WalletDivider)
@@ -403,10 +468,17 @@ fun ProfileSettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Chế độ Wally (Claude)", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
+                        val isFoza = com.timewallet.mvp.data.local.AiProviderPreset.detectFromBaseUrl(aiPreferences.baseUrl) == com.timewallet.mvp.data.local.AiProviderPreset.FOZA
+                        Text(
+                            if (isFoza) tr("Chế độ Wally (Claude)", "Wally Mode (Claude)") else tr("Chế độ Wally (AI)", "Wally Mode (AI)"),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WalletInk
+                        )
                         WallyModelModeSelector(
                             currentModelName = aiPreferences.modelName,
                             onSelectPreset = onSelectWallyPreset,
+                            baseUrl = aiPreferences.baseUrl,
                             compact = false,
                             showAutoFutureHint = false
                         )
@@ -418,33 +490,36 @@ fun ProfileSettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Quyền đọc dữ liệu của AI", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
+                        Text(tr("Quyền đọc dữ liệu của AI", "AI Data Access"), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
                         Text(
-                            text = "Kiểm soát những phần dữ liệu nào AI được phép đọc khi tóm tắt hoặc đề xuất.",
+                            text = tr(
+                                "Kiểm soát những phần dữ liệu nào AI được phép đọc khi tóm tắt hoặc đề xuất.",
+                                "Control which records AI may read when generating summaries or suggestions."
+                            ),
                             fontSize = 11.5.sp,
                             color = WalletMuted
                         )
                         SettingsSwitchRow(
-                            title = "Sổ cái thời gian (24h)",
-                            subtitle = "Lịch sử các khối giờ đã thực hiện & dự kiến",
+                            title = tr("Sổ cái thời gian (24h)", "Time Ledger (24h)"),
+                            subtitle = tr("Lịch sử các khối giờ đã thực hiện & dự kiến", "History of completed & planned time blocks"),
                             checked = aiReadPermissions.readLedger,
                             onCheckedChange = { v -> onUpdateAiPermissions { it.copy(readLedger = v) } }
                         )
                         SettingsSwitchRow(
-                            title = "Công việc & Inbox",
-                            subtitle = "Danh sách việc cần xếp lịch hoặc chia nhỏ",
+                            title = tr("Công việc & Inbox", "Tasks & Inbox"),
+                            subtitle = tr("Danh sách việc cần xếp lịch hoặc chia nhỏ", "Tasks awaiting scheduling or breakdown"),
                             checked = aiReadPermissions.readTasks,
                             onCheckedChange = { v -> onUpdateAiPermissions { it.copy(readTasks = v) } }
                         )
                         SettingsSwitchRow(
-                            title = "Thói quen",
-                            subtitle = "Tiến độ hoàn thành thói quen theo ngày",
+                            title = tr("Thói quen", "Habits"),
+                            subtitle = tr("Tiến độ hoàn thành thói quen theo ngày", "Daily habit completion progress"),
                             checked = aiReadPermissions.readHabits,
                             onCheckedChange = { v -> onUpdateAiPermissions { it.copy(readHabits = v) } }
                         )
                         SettingsSwitchRow(
-                            title = "Mục tiêu & Phản tư",
-                            subtitle = "Mục tiêu MIN/MAX và tiến độ kỳ",
+                            title = tr("Mục tiêu & Phản tư", "Goals & Reflection"),
+                            subtitle = tr("Mục tiêu MIN/MAX và tiến độ kỳ", "MIN/MAX targets and period progress"),
                             checked = aiReadPermissions.readGoals,
                             onCheckedChange = { v -> onUpdateAiPermissions { it.copy(readGoals = v) } }
                         )
@@ -468,13 +543,20 @@ fun ProfileSettingsScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Ghim thông báo tập trung",
+                                text = tr("Ghim thông báo tập trung", "Pin focus notification"),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = WalletInk
                             )
                             Text(
-                                text = if (focusPinEnabled) focusPinPreview.headline else "Hiện việc theo kế hoạch hoặc gợi ý tuần trước · hôm qua · 3 ngày",
+                                text = if (focusPinEnabled) {
+                                    focusPinPreview.headline
+                                } else {
+                                    tr(
+                                        "Hiện việc theo kế hoạch hoặc gợi ý tuần trước · hôm qua · 3 ngày",
+                                        "Show current planned block or past-week · yesterday · 3-day focus suggestions"
+                                    )
+                                },
                                 fontSize = 11.5.sp,
                                 color = WalletMuted
                             )
@@ -490,7 +572,7 @@ fun ProfileSettingsScreen(
                 var newRuleKw by rememberSaveable { mutableStateOf("") }
                 var newRuleCatKey by rememberSaveable { mutableStateOf(TimeCategory.WORK.key) }
                 var newRuleWaste by rememberSaveable { mutableStateOf(false) }
-                SettingsGroupSection(title = "Quy tắc phân loại cục bộ (Offline)") {
+                SettingsGroupSection(title = tr("Quy tắc phân loại cục bộ (Offline)", "Local classification rules (Offline)")) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -498,7 +580,10 @@ fun ProfileSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Tự gán nhóm danh mục khi ghi nhanh có chứa từ khóa (không cần AI).",
+                            text = tr(
+                                "Tự gán nhóm danh mục khi ghi nhanh có chứa từ khóa (không cần AI).",
+                                "Auto-assign category when quick entries contain a keyword (no AI needed)."
+                            ),
                             fontSize = 11.5.sp,
                             color = WalletMuted
                         )
@@ -512,19 +597,22 @@ fun ProfileSettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
+                                val wasteTag = if (rule.markWasteByDefault) tr(" (Lãng phí)", " (Waste)") else ""
                                 Text(
-                                    text = "\"${rule.keyword}\" → ${rule.category.displayName}${if (rule.markWasteByDefault) " (Lãng phí)" else ""}",
+                                    text = "\"${rule.keyword}\" → ${rule.category.localizedName(resolvedLocale)}$wasteTag",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = WalletInk,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = "Xóa",
+                                    text = tr("Xóa", "Delete"),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = WalletDangerText,
-                                    modifier = Modifier.walletClickable(onClickLabel = "Xóa quy tắc ${rule.keyword}") {
+                                    modifier = Modifier.walletClickable(
+                                        onClickLabel = tr("Xóa quy tắc ${rule.keyword}", "Delete rule ${rule.keyword}")
+                                    ) {
                                         onDeleteLocalRule(rule.id)
                                     }
                                 )
@@ -538,7 +626,7 @@ fun ProfileSettingsScreen(
                             OutlinedTextField(
                                 value = newRuleKw,
                                 onValueChange = { newRuleKw = it },
-                                placeholder = { Text("Từ khóa (VD: lướt tiktok)", fontSize = 12.sp) },
+                                placeholder = { Text(tr("Từ khóa (VD: lướt tiktok)", "Keyword (e.g. youtube shorts)"), fontSize = 12.sp) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
@@ -555,68 +643,74 @@ fun ProfileSettingsScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = WalletMintDark, contentColor = Color.White),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("+ Thêm", fontWeight = FontWeight.Bold)
+                                Text(tr("+ Thêm", "+ Add"), fontWeight = FontWeight.Bold)
                             }
                         }
                         CategoryChipRow(selectedKey = newRuleCatKey, onSelectCategory = { newRuleCatKey = it })
                         SettingsSwitchRow(
-                            title = "Mặc định đánh dấu Lãng phí",
-                            subtitle = "Tự đánh dấu tầng Lãng phí khi khớp từ khóa này",
+                            title = tr("Mặc định đánh dấu Lãng phí", "Mark as Waste by default"),
+                            subtitle = tr("Tự đánh dấu tầng Lãng phí khi khớp từ khóa này", "Auto-flag as Waste when this keyword matches"),
                             checked = newRuleWaste,
                             onCheckedChange = { newRuleWaste = it }
                         )
                     }
                 }
 
-                SettingsGroupSection(title = "Dữ liệu & Tuỳ chỉnh") {
+                SettingsGroupSection(title = tr("Dữ liệu & Tuỳ chỉnh", "Data & Preferences")) {
                     SettingsRowItem(
                         glyph = WalletGlyph.GOAL,
-                        title = "Mục tiêu cá nhân",
-                        subtitle = "Đang theo dõi $goalsCount mục tiêu",
+                        title = tr("Mục tiêu cá nhân", "Personal Goals"),
+                        subtitle = tr("Đang theo dõi $goalsCount mục tiêu", "Tracking $goalsCount goals"),
                         onClick = onOpenGoals
                     )
                     HorizontalDivider(color = WalletDivider)
                     SettingsRowItem(
                         glyph = WalletGlyph.LIST,
-                        title = "Quản lý Tag & Danh mục",
-                        subtitle = "$tagsCount tag đang hoạt động",
+                        title = tr("Quản lý Tag & Danh mục", "Tags & Categories"),
+                        subtitle = tr("$tagsCount tag đang hoạt động", "$tagsCount active tags"),
                         onClick = onOpenTags
                     )
                     HorizontalDivider(color = WalletDivider)
                     SettingsRowItem(
                         glyph = WalletGlyph.MORE,
-                        title = "Dữ liệu & Sao lưu JSON",
-                        subtitle = "Xuất JSON, khôi phục sao lưu an toàn, nạp mẫu",
+                        title = tr("Dữ liệu & Sao lưu JSON", "Data & JSON Backup"),
+                        subtitle = tr("Xuất JSON, khôi phục sao lưu an toàn, nạp mẫu", "Export JSON, restore backup, load sample data"),
                         onClick = onOpenData
                     )
                 }
 
-                SettingsGroupSection(title = "Khám phá Time Wallet") {
+                SettingsGroupSection(title = tr("Khám phá Time Wallet", "About Time Wallet")) {
                     SettingsRowItem(
                         glyph = WalletGlyph.SPARK,
-                        title = "Giới thiệu ứng dụng & Triết lý",
-                        subtitle = "Xem lại 4 trang hướng dẫn nhanh cách dùng app",
+                        title = tr("Giới thiệu ứng dụng & Triết lý", "App Intro & Philosophy"),
+                        subtitle = tr("Xem lại 4 trang hướng dẫn nhanh cách dùng app", "Revisit the 4-step quick tour"),
                         onClick = onOpenIntro
                     )
                     HorizontalDivider(color = WalletDivider)
                     SettingsRowItem(
                         glyph = WalletGlyph.BOOK,
-                        title = "Cách hiểu 5 trạng thái & Lịch trình",
-                        subtitle = "Chú giải sổ cái, nhật ký lỗi và thông tin bản dựng",
-                        badgeText = if (hasCrashReport) "Có nhật ký" else null,
+                        title = tr("Cách hiểu 5 trạng thái & Lịch trình", "Understanding the 5 States & Schedule"),
+                        subtitle = tr("Chú giải sổ cái, nhật ký lỗi và thông tin bản dựng", "Ledger guide, diagnostics log, and build info"),
+                        badgeText = if (hasCrashReport) tr("Có nhật ký", "Has log") else null,
                         onClick = onOpenInfo
                     )
                     HorizontalDivider(color = WalletDivider)
                     val updateCand = appUpdate.availableCandidate
                     SettingsRowItem(
                         glyph = WalletGlyph.ARROW_UP,
-                        title = "Cập nhật ứng dụng (GitHub Releases)",
+                        title = tr("Cập nhật ứng dụng (GitHub Releases)", "App Updates (GitHub Releases)"),
                         subtitle = if (updateCand != null) {
-                            "Có bản mới ${updateCand.tagName} · hiện tại v$versionLabel"
+                            tr(
+                                "Có bản mới ${updateCand.tagName} · hiện tại v$versionLabel",
+                                "Update ${updateCand.tagName} available · current v$versionLabel"
+                            )
                         } else {
-                            "Kiểm tra phiên bản mới · hiện tại v$versionLabel"
+                            tr(
+                                "Kiểm tra phiên bản mới · hiện tại v$versionLabel",
+                                "Check for updates · current v$versionLabel"
+                            )
                         },
-                        badgeText = if (updateCand != null) "Mới" else null,
+                        badgeText = if (updateCand != null) tr("Mới", "New") else null,
                         onClick = onOpenAppUpdate
                     )
                 }
@@ -742,31 +836,68 @@ private data class IntroSlide(
 fun AppIntroDialog(
     onDismiss: () -> Unit
 ) {
-    val slides = remember {
+    val appLocale = LocalAppLocale.current
+    val slides = remember(appLocale) {
         listOf(
             IntroSlide(
-                stepTitle = "1 / 4 · Triết lý 24 giờ",
-                headline = "Hiểu 24 giờ của bạn, không phán xét nghỉ ngơi",
-                body = "Mỗi ngày đều có 24 giờ. Time Wallet tách rõ thời gian cho Mục tiêu, sinh hoạt phục hồi (ngủ, nghỉ ngơi, giải trí vừa đủ) và chỉ tính Lãng phí khi bạn tự đánh dấu.",
-                highlight = "Cân bằng giữa mục tiêu và phục hồi bền vững"
+                stepTitle = appLocale.tr("1 / 4 · Triết lý 24 giờ", "1 / 4 · 24-Hour Philosophy"),
+                headline = appLocale.tr(
+                    "Hiểu 24 giờ của bạn, không phán xét nghỉ ngơi",
+                    "Understand your 24 hours without judging rest"
+                ),
+                body = appLocale.tr(
+                    "Mỗi ngày đều có 24 giờ. Time Wallet tách rõ thời gian cho Mục tiêu, sinh hoạt phục hồi (ngủ, nghỉ ngơi, giải trí vừa đủ) và chỉ tính Lãng phí khi bạn tự đánh dấu.",
+                    "Every day has 24 hours. Time Wallet separates goal-focused work, restorative living (sleep, rest, balanced leisure), and only flags Waste when you choose to."
+                ),
+                highlight = appLocale.tr(
+                    "Cân bằng giữa mục tiêu và phục hồi bền vững",
+                    "Balance purposeful work and sustainable rest"
+                )
             ),
             IntroSlide(
-                stepTitle = "2 / 4 · Sổ cái trung thực",
-                headline = "Không bao giờ tự bịa giờ bắt đầu hay kết thúc",
-                body = "Hoạt động có mốc giờ hiển thị thẳng trên Lịch trình. Việc chỉ có thời lượng (như \"Đọc sách 30p\") nằm ở khay riêng để bạn tự đặt giờ sau.",
-                highlight = "Tách bạch rõ ràng: Đã đo · Có giờ · Chưa gắn giờ · Dự kiến"
+                stepTitle = appLocale.tr("2 / 4 · Sổ cái trung thực", "2 / 4 · Honest Time Ledger"),
+                headline = appLocale.tr(
+                    "Không bao giờ tự bịa giờ bắt đầu hay kết thúc",
+                    "Never guess start or end timestamps"
+                ),
+                body = appLocale.tr(
+                    "Hoạt động có mốc giờ hiển thị thẳng trên Lịch trình. Việc chỉ có thời lượng (như \"Đọc sách 30p\") nằm ở khay riêng để bạn tự đặt giờ sau.",
+                    "Timed activities appear directly on your Schedule. Duration-only logs (like \"Read book 30m\") stay in a separate tray until you place them."
+                ),
+                highlight = appLocale.tr(
+                    "Tách bạch rõ ràng: Đã đo · Có giờ · Chưa gắn giờ · Dự kiến",
+                    "Clear layers: Measured · Logged Timed · Untimed · Planned"
+                )
             ),
             IntroSlide(
-                stepTitle = "3 / 4 · Dự kiến vs Thực tế",
-                headline = "Soi chiếu kế hoạch với điều đã diễn ra",
-                body = "Xem Ngày, 3 ngày, Tuần hoặc Tháng. Chạm giữ để kéo ô giờ trống, đổi giờ trực tiếp và đối chiếu Kế hoạch vs Thực tế song song.",
-                highlight = "Giờ dự kiến không bao giờ tự ghi đè giờ thực tế"
+                stepTitle = appLocale.tr("3 / 4 · Dự kiến vs Thực tế", "3 / 4 · Planned vs Actual"),
+                headline = appLocale.tr(
+                    "Soi chiếu kế hoạch với điều đã diễn ra",
+                    "Compare your plan against what really happened"
+                ),
+                body = appLocale.tr(
+                    "Xem Ngày, 3 ngày, Tuần hoặc Tháng. Chạm giữ để kéo ô giờ trống, đổi giờ trực tiếp và đối chiếu Kế hoạch vs Thực tế song song.",
+                    "Browse Day, 3-Day, Week, or Month views. Press & drag empty slots, move blocks directly, and compare Planned vs Actual side by side."
+                ),
+                highlight = appLocale.tr(
+                    "Giờ dự kiến không bao giờ tự ghi đè giờ thực tế",
+                    "Planned blocks never silently overwrite actual records"
+                )
             ),
             IntroSlide(
-                stepTitle = "4 / 4 · Wally đồng hành mọi lúc",
-                headline = "Tập trung có chủ đích cùng trợ lý AI",
-                body = "Wally hỗ trợ qua Widget, Bảng nổi và AI To-do — gợi ý việc cần ưu tiên, mọi thay đổi luôn chờ bạn bấm xác nhận.",
-                highlight = "Wally chỉ đề xuất · Bạn giữ toàn quyền quyết định"
+                stepTitle = appLocale.tr("4 / 4 · Wally đồng hành mọi lúc", "4 / 4 · Wally Everywhere"),
+                headline = appLocale.tr(
+                    "Tập trung có chủ đích cùng trợ lý AI",
+                    "Intentional focus with your AI companion"
+                ),
+                body = appLocale.tr(
+                    "Wally hỗ trợ qua Widget, Bảng nổi và AI To-do — gợi ý việc cần ưu tiên, mọi thay đổi luôn chờ bạn bấm xác nhận.",
+                    "Wally helps via Home Widget, Floating Overlay, and AI To-do — suggesting priorities while every ledger write waits for your confirmation."
+                ),
+                highlight = appLocale.tr(
+                    "Wally chỉ đề xuất · Bạn giữ toàn quyền quyết định",
+                    "Wally only proposes · You stay in control"
+                )
             )
         )
     }
@@ -807,13 +938,16 @@ fun AppIntroDialog(
                             color = WalletMintAccent
                         )
                         Text(
-                            text = "Bỏ qua",
+                            text = tr("Bỏ qua", "Skip"),
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMuted,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .walletClickable(onClickLabel = "Bỏ qua giới thiệu ứng dụng", onClick = onDismiss)
+                                .walletClickable(
+                                    onClickLabel = tr("Bỏ qua giới thiệu ứng dụng", "Skip intro"),
+                                    onClick = onDismiss
+                                )
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -877,7 +1011,7 @@ fun AppIntroDialog(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(0.9f).heightIn(min = 48.dp)
                             ) {
-                                Text("‹ Trước", fontWeight = FontWeight.Bold)
+                                Text(tr("‹ Trước", "‹ Back"), fontWeight = FontWeight.Bold)
                             }
                         }
                         Button(
@@ -889,7 +1023,7 @@ fun AppIntroDialog(
                             modifier = Modifier.weight(1.4f).heightIn(min = 48.dp)
                         ) {
                             Text(
-                                text = if (page < slides.lastIndex) "Tiếp theo ›" else "Bắt đầu ngay",
+                                text = if (page < slides.lastIndex) tr("Tiếp theo ›", "Next ›") else tr("Bắt đầu ngay", "Get started"),
                                 fontWeight = FontWeight.Bold
                             )
                         }

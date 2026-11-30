@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.Goal
 import com.timewallet.mvp.domain.model.GoalGroupState
@@ -46,11 +47,20 @@ object GoalRules {
         data class Invalid(val message: String) : Check()
     }
 
-    fun checkTarget(period: GoalPeriod, targetSeconds: Long): Check = when {
-        targetSeconds < 60L -> Check.Invalid("Mục tiêu tối thiểu 1 phút.")
-        period == GoalPeriod.DAY && targetSeconds > MAX_DAY_SECONDS -> Check.Invalid("Mục tiêu theo ngày không vượt quá 24 giờ.")
-        period == GoalPeriod.WEEK && targetSeconds > MAX_WEEK_SECONDS -> Check.Invalid("Mục tiêu theo tuần không vượt quá 168 giờ.")
-        else -> Check.Ok
+    fun checkTarget(period: GoalPeriod, targetSeconds: Long, locale: AppLocale = AppLocale.VI): Check {
+        val en = locale == AppLocale.EN
+        return when {
+            targetSeconds < 60L -> Check.Invalid(
+                if (en) "Goal target must be at least 1 minute." else "Mục tiêu tối thiểu 1 phút."
+            )
+            period == GoalPeriod.DAY && targetSeconds > MAX_DAY_SECONDS -> Check.Invalid(
+                if (en) "Daily goal cannot exceed 24 hours." else "Mục tiêu theo ngày không vượt quá 24 giờ."
+            )
+            period == GoalPeriod.WEEK && targetSeconds > MAX_WEEK_SECONDS -> Check.Invalid(
+                if (en) "Weekly goal cannot exceed 168 hours." else "Mục tiêu theo tuần không vượt quá 168 giờ."
+            )
+            else -> Check.Ok
+        }
     }
 
     fun create(
@@ -251,16 +261,17 @@ object GoalRules {
         nowEpochMs: Long,
         zone: ZoneId,
         includeEnded: Boolean = false,
-        activeTimer: ActiveTimerSession? = null
+        activeTimer: ActiveTimerSession? = null,
+        locale: AppLocale = AppLocale.VI
     ): List<Summary> = goals.groupBy { it.groupId }.mapNotNull { (gid, versions) ->
         val last = latest(versions) ?: return@mapNotNull null
         val st = groupState(versions)
         if (st == GoalGroupState.ENDED && !includeEnded) return@mapNotNull null
-        Summary(gid, displayName(last, tagNameOf), st, last, if (st == GoalGroupState.ACTIVE) progress(last, records, today, nowEpochMs, zone, activeTimer) else null)
+        Summary(gid, displayName(last, tagNameOf, locale), st, last, if (st == GoalGroupState.ACTIVE) progress(last, records, today, nowEpochMs, zone, activeTimer) else null)
     }.sortedWith(compareBy<Summary>({ it.state.ordinal }, { it.name.lowercase() }))
 
-    fun displayName(goal: Goal, tagNameOf: (String) -> String?): String = when (goal.targetType) {
-        GoalTargetType.TAG -> tagNameOf(goal.targetKey) ?: "Tag đã xóa"
-        GoalTargetType.CATEGORY -> TimeCategory.fromKeyOrDefault(goal.targetKey).displayName
+    fun displayName(goal: Goal, tagNameOf: (String) -> String?, locale: AppLocale = AppLocale.VI): String = when (goal.targetType) {
+        GoalTargetType.TAG -> tagNameOf(goal.targetKey) ?: if (locale == AppLocale.EN) "Deleted tag" else "Tag đã xóa"
+        GoalTargetType.CATEGORY -> TimeCategory.fromKeyOrDefault(goal.targetKey).localizedName(locale)
     }
 }

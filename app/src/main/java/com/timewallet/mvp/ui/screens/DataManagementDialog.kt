@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletDangerBg
 import com.timewallet.mvp.ui.theme.WalletDangerSolid
@@ -48,10 +49,13 @@ fun DataManagementDialog(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             containerColor = WalletCardBg,
-            title = { Text("Xóa toàn bộ bản ghi?", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+            title = { Text(tr("Xóa toàn bộ bản ghi?", "Delete all records?"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
             text = {
                 Text(
-                    "Xóa toàn bộ bản ghi giờ và nhật ký phản tư trên thiết bị này? Ngân sách đã đặt được giữ lại. Thao tác này không thể hoàn tác.",
+                    tr(
+                        "Xóa toàn bộ bản ghi giờ và nhật ký phản tư trên thiết bị này? Ngân sách đã đặt được giữ lại. Thao tác này không thể hoàn tác.",
+                        "Delete all time records and daily reviews on this device? Saved budgets are kept. This cannot be undone."
+                    ),
                     fontSize = 12.sp,
                     color = WalletMuted
                 )
@@ -65,11 +69,11 @@ fun DataManagementDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = WalletDangerSolid, contentColor = Color.White)
                 ) {
-                    Text("Xóa toàn bộ", fontWeight = FontWeight.Bold)
+                    Text(tr("Xóa toàn bộ", "Delete all"), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Hủy", color = WalletMuted) }
+                TextButton(onClick = { confirmClear = false }) { Text(tr("Hủy", "Cancel"), color = WalletMuted) }
             }
         )
         return
@@ -78,30 +82,39 @@ fun DataManagementDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
-        title = { Text("Dữ liệu & sao lưu", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+        title = { Text(tr("Dữ liệu & sao lưu", "Data & backup"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DataActionRow(title = "Xuất JSON", subtitle = "Lưu bản sao dữ liệu ra tệp") {
+                DataActionRow(
+                    title = tr("Xuất JSON", "Export JSON"),
+                    subtitle = tr("Lưu bản sao dữ liệu ra tệp", "Save a backup copy to file")
+                ) {
                     onDismiss()
                     onExportJson()
                 }
-                DataActionRow(title = "Nhập / khôi phục JSON", subtitle = "Gộp an toàn hoặc khôi phục từ tệp sao lưu") {
+                DataActionRow(
+                    title = tr("Nhập / khôi phục JSON", "Import / restore JSON"),
+                    subtitle = tr("Gộp an toàn hoặc khôi phục từ tệp sao lưu", "Safely merge or restore from backup")
+                ) {
                     onDismiss()
                     onImportJson()
                 }
-                DataActionRow(title = "Nạp dữ liệu mẫu", subtitle = "Thêm dữ liệu thử để xem giao diện") {
+                DataActionRow(
+                    title = tr("Nạp dữ liệu mẫu", "Load sample data"),
+                    subtitle = tr("Thêm dữ liệu thử để xem giao diện", "Add sample entries to explore the app")
+                ) {
                     onDismiss()
                     onLoadSampleData()
                 }
                 DataActionRow(
-                    title = "Xóa toàn bộ bản ghi",
-                    subtitle = "Giữ lại ngân sách · không thể hoàn tác",
+                    title = tr("Xóa toàn bộ bản ghi", "Delete all records"),
+                    subtitle = tr("Giữ lại ngân sách · không thể hoàn tác", "Keeps budgets · cannot be undone"),
                     danger = true
                 ) { confirmClear = true }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Đóng", fontWeight = FontWeight.Bold) }
+            TextButton(onClick = onDismiss) { Text(tr("Đóng", "Close"), fontWeight = FontWeight.Bold) }
         }
     )
 }

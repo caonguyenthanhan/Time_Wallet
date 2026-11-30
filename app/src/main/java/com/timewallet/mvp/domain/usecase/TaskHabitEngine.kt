@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.AiReadPermissions
 import com.timewallet.mvp.domain.model.ConfirmationState
 import com.timewallet.mvp.domain.model.Habit
@@ -67,12 +69,15 @@ data class PlanAccuracySummary(
     val excludedNote: String? = null
 )
 
-enum class TaskSmartFilter(val labelVi: String) {
-    TODAY("Hôm nay"),
-    INBOX("Inbox"),
-    HIGH_PRIORITY("Ưu tiên cao"),
-    ALL_OPEN("Chưa xong"),
-    DONE("Đã xong")
+enum class TaskSmartFilter(val labelVi: String, val labelEn: String = labelVi) {
+    TODAY("Hôm nay", "Today"),
+    INBOX("Inbox", "Inbox"),
+    HIGH_PRIORITY("Ưu tiên cao", "High priority"),
+    ALL_OPEN("Chưa xong", "Open"),
+    DONE("Đã xong", "Done");
+
+    fun localizedLabel(locale: com.timewallet.mvp.domain.i18n.AppLocale = com.timewallet.mvp.domain.i18n.AppLocale.VI): String =
+        if (locale == com.timewallet.mvp.domain.i18n.AppLocale.EN) labelEn else labelVi
 }
 
 /**
@@ -192,7 +197,8 @@ object TaskHabitEngine {
 
         var priority = TaskPriority.P2
         when {
-            containsWord(trimmed, "P1") || lower.contains("khẩn") || lower.contains("gấp") -> priority = TaskPriority.P1
+            containsWord(trimmed, "P1") || lower.contains("khẩn") || lower.contains("gấp") ||
+                lower.contains("urgent") || containsWord(trimmed, "asap") -> priority = TaskPriority.P1
             containsWord(trimmed, "P3") -> priority = TaskPriority.P3
         }
 
@@ -295,7 +301,10 @@ object TaskHabitEngine {
      *   khi vượt 300% hoặc toàn bộ kế hoạch < 15p thì hiển thị trực tiếp thời lượng kế hoạch, thực tế và phút chênh.
      * - Khi thiếu cặp đối chiếu tập trung, trả về `sampleCount = 0` để UI ẩn chỉ số.
      */
-    fun computePlanVsActualDelta(records: List<LedgerRecord>): PlanAccuracySummary {
+    fun computePlanVsActualDelta(
+        records: List<LedgerRecord>,
+        locale: AppLocale = AppLocale.VI
+    ): PlanAccuracySummary {
         val nowMs = System.currentTimeMillis()
         val eligibleStates = setOf(
             ConfirmationState.COMPLETED,
@@ -315,7 +324,10 @@ object TaskHabitEngine {
         val compared = rawPaired.filter { it.category !in setOf(TimeCategory.SLEEP, TimeCategory.REST) }
 
         val sleepNote = if (excludedSleepRest > 0) {
-            "Đã loại $excludedSleepRest phiên Ngủ/nghỉ khỏi chỉ số tập trung."
+            locale.tr(
+                "Đã loại $excludedSleepRest phiên Ngủ/nghỉ khỏi chỉ số tập trung.",
+                "Excluded $excludedSleepRest Sleep/Rest sessions from focus drift."
+            )
         } else {
             null
         }
@@ -354,20 +366,12 @@ object TaskHabitEngine {
         val pctEligible = compared.filter { (it.plannedDurationSeconds ?: 0L) >= 900L }
         val shortPlansCount = compared.size - pctEligible.size
 
-        fun fmtMins(mins: Long): String {
-            val h = mins / 60L
-            val m = mins % 60L
-            return when {
-                h > 0L && m > 0L -> "${h}h ${m}p"
-                h > 0L -> "${h}h"
-                else -> "${mins}p"
-            }
-        }
+        fun fmtMins(mins: Long): String = AppTimeFormat.compactMinutesTight(mins, locale)
 
         fun signedDiffText(diffMins: Long): String = when {
-            diffMins > 0L -> "chênh +${fmtMins(diffMins)}"
-            diffMins < 0L -> "chênh -${fmtMins(-diffMins)}"
-            else -> "khớp đúng"
+            diffMins > 0L -> locale.tr("chênh +${fmtMins(diffMins)}", "+${fmtMins(diffMins)} variance")
+            diffMins < 0L -> locale.tr("chênh -${fmtMins(-diffMins)}", "-${fmtMins(-diffMins)} variance")
+            else -> locale.tr("khớp đúng", "exact match")
         }
 
         val topCat = compared.groupBy { it.category }
@@ -376,7 +380,10 @@ object TaskHabitEngine {
             }?.key
 
         val shortNote = if (shortPlansCount > 0 && pctEligible.isNotEmpty()) {
-            "Không tính % cho $shortPlansCount phiên có kế hoạch dưới 15p."
+            locale.tr(
+                "Không tính % cho $shortPlansCount phiên có kế hoạch dưới 15p.",
+                "Excluded $shortPlansCount short plans under 15m from percentage drift."
+            )
         } else {
             null
         }
@@ -386,8 +393,10 @@ object TaskHabitEngine {
             val plannedTotal = evidenceList.sumOf { it.plannedMinutes }
             val actualTotal = evidenceList.sumOf { it.actualMinutes }
             val diffTotal = actualTotal - plannedTotal
-            val msg = "Độ sát (${compared.size} phiên kế hoạch < 15p): kế hoạch ${fmtMins(plannedTotal)}, " +
-                "thực tế ${fmtMins(actualTotal)} (${signedDiffText(diffTotal)})."
+            val msg = locale.tr(
+                "Độ sát (${compared.size} phiên kế hoạch < 15p): kế hoạch ${fmtMins(plannedTotal)}, thực tế ${fmtMins(actualTotal)} (${signedDiffText(diffTotal)}).",
+                "Accuracy (${compared.size} sessions < 15m planned): planned ${fmtMins(plannedTotal)}, actual ${fmtMins(actualTotal)} (${signedDiffText(diffTotal)})."
+            )
             return PlanAccuracySummary(
                 sampleCount = compared.size,
                 avgDeltaPercent = 0,
@@ -412,8 +421,10 @@ object TaskHabitEngine {
         val eligibleDiffTotal = eligibleActualTotal - eligiblePlannedTotal
 
         if (kotlin.math.abs(avgDelta) > 300) {
-            val msg = "Độ lệch vượt 300%: kế hoạch ${fmtMins(eligiblePlannedTotal)}, " +
-                "thực tế ${fmtMins(eligibleActualTotal)} (${signedDiffText(eligibleDiffTotal)} · ${pctEligible.size} phiên)."
+            val msg = locale.tr(
+                "Độ lệch vượt 300%: kế hoạch ${fmtMins(eligiblePlannedTotal)}, thực tế ${fmtMins(eligibleActualTotal)} (${signedDiffText(eligibleDiffTotal)} · ${pctEligible.size} phiên).",
+                "Variance exceeds 300%: planned ${fmtMins(eligiblePlannedTotal)}, actual ${fmtMins(eligibleActualTotal)} (${signedDiffText(eligibleDiffTotal)} · ${pctEligible.size} sessions)."
+            )
             return PlanAccuracySummary(
                 sampleCount = compared.size,
                 avgDeltaPercent = avgDelta,
@@ -429,11 +440,20 @@ object TaskHabitEngine {
         }
 
         val sign = if (avgDelta > 0) "+" else ""
-        val catLabel = topCat?.displayName ?: "chung"
+        val catLabel = topCat?.localizedName(locale) ?: locale.tr("chung", "overall")
         val msg = when {
-            avgDelta > 10 -> "Thực tế trung bình dài hơn kế hoạch $sign$avgDelta% (lệch nhiều ở $catLabel · ${pctEligible.size} phiên)."
-            avgDelta < -10 -> "Thực tế trung bình ngắn hơn kế hoạch $avgDelta% (ở $catLabel · ${pctEligible.size} phiên)."
-            else -> "Ước lượng bám sát kế hoạch ($sign$avgDelta% qua ${pctEligible.size} phiên)."
+            avgDelta > 10 -> locale.tr(
+                "Thực tế trung bình dài hơn kế hoạch $sign$avgDelta% (lệch nhiều ở $catLabel · ${pctEligible.size} phiên).",
+                "Actual sessions averaged $sign$avgDelta% longer than planned (mostly in $catLabel · ${pctEligible.size} sessions)."
+            )
+            avgDelta < -10 -> locale.tr(
+                "Thực tế trung bình ngắn hơn kế hoạch $avgDelta% (ở $catLabel · ${pctEligible.size} phiên).",
+                "Actual sessions averaged $avgDelta% shorter than planned ($catLabel · ${pctEligible.size} sessions)."
+            )
+            else -> locale.tr(
+                "Ước lượng bám sát kế hoạch ($sign$avgDelta% qua ${pctEligible.size} phiên).",
+                "Estimates match reality closely ($sign$avgDelta% across ${pctEligible.size} sessions)."
+            )
         }
         return PlanAccuracySummary(
             sampleCount = compared.size,

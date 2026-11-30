@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+
 /**
  * v1.0.12 (P1-AI): vệ sinh khóa API trước khi đưa vào header xác thực của yêu cầu AI.
  *
@@ -17,7 +19,9 @@ package com.timewallet.mvp.domain.usecase
  */
 object ApiKeyHygiene {
 
-    data class Problem(val position: Int, val kindVi: String)
+    data class Problem(val position: Int, val kindVi: String, val kindEn: String = kindVi) {
+        fun localizedKind(locale: AppLocale = AppLocale.VI): String = if (locale == AppLocale.EN) kindEn else kindVi
+    }
 
     private val DASHES = setOf('‐', '‑', '‒', '–', '—', '―', '−', '﹘', '﹣', '－')
     private val QUOTES = setOf('"', '\'', '`', '“', '”', '‘', '’', '«', '»')
@@ -47,9 +51,21 @@ object ApiKeyHygiene {
     fun check(key: String): Problem? {
         for ((i, c) in key.withIndex()) {
             when {
-                c.code < 0x20 || c.code == 0x7F -> return Problem(i + 1, "ký tự điều khiển")
-                c.code > 0x7E -> return Problem(i + 1, "ký tự ngoài ASCII (chữ có dấu hoặc dấu câu đặc biệt)")
-                c.code == 0x20 -> return Problem(i + 1, "khoảng trắng")
+                c.code < 0x20 || c.code == 0x7F -> return Problem(
+                    position = i + 1,
+                    kindVi = "ký tự điều khiển",
+                    kindEn = "control character"
+                )
+                c.code > 0x7E -> return Problem(
+                    position = i + 1,
+                    kindVi = "ký tự ngoài ASCII (chữ có dấu hoặc dấu câu đặc biệt)",
+                    kindEn = "non-ASCII character (accented letter or special punctuation)"
+                )
+                c.code == 0x20 -> return Problem(
+                    position = i + 1,
+                    kindVi = "khoảng trắng",
+                    kindEn = "whitespace"
+                )
             }
         }
         return null

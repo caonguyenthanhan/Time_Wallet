@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.AiReadPermissions
 import com.timewallet.mvp.domain.model.LedgerRecord
@@ -109,8 +111,11 @@ object WallyHubSnapshotEngine {
         zoneId: ZoneId = ZoneId.systemDefault(),
         aiReadPermissions: AiReadPermissions = AiReadPermissions(),
         cachedAiReport: AiTodoAnalysisReport? = null,
-        aiEnabled: Boolean = false
+        aiEnabled: Boolean = false,
+        locale: AppLocale = AppLocale.VI
     ): WallyHubSnapshot {
+        val en = locale == AppLocale.EN
+        val minUnit = AppTimeFormat.minuteSuffix(locale)
         val nowZoned = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId)
         val today = nowZoned.toLocalDate()
         val todayLocal = today.toString()
@@ -140,20 +145,20 @@ object WallyHubSnapshotEngine {
                 val startHm = Instant.ofEpochMilli(activeTimer.startedAtEpochMs).atZone(zoneId).format(HM_FMT)
                 ActiveActivitySnapshot(
                     mode = CurrentWorkMode.ACTIVE_TIMER,
-                    title = activeTimer.title.ifBlank { cat.displayName },
+                    title = activeTimer.title.ifBlank { cat.localizedName(locale) },
                     category = cat,
                     startedAtEpochMs = activeTimer.startedAtEpochMs,
                     elapsedSeconds = snap.elapsedSeconds,
                     startedElapsedRealtimeMs = activeTimer.startedElapsedRealtimeMs,
                     targetDurationSeconds = activeTimer.targetDurationSeconds,
                     taskId = activeTimer.taskId,
-                    subtitleVi = "Đang đo thực tế · từ $startHm",
+                    subtitleVi = if (en) "Timer running · since $startHm" else "Đang đo thực tế · từ $startHm",
                     tagId = activeTimer.tagId
                 )
             }
             pausedTimer != null -> {
                 val cat = TimeCategory.fromKeyOrDefault(pausedTimer.categoryKey)
-                val savedStr = TimeRange.formatDuration(((pausedTimer.accumulatedSeconds + 30L) / 60L).toInt().coerceAtLeast(0))
+                val savedStr = TimeRange.formatDuration(((pausedTimer.accumulatedSeconds + 30L) / 60L).toInt().coerceAtLeast(0), locale)
                 ActiveActivitySnapshot(
                     mode = CurrentWorkMode.PAUSED_TIMER,
                     title = pausedTimer.title,
@@ -162,7 +167,11 @@ object WallyHubSnapshotEngine {
                     elapsedSeconds = pausedTimer.accumulatedSeconds,
                     targetDurationSeconds = pausedTimer.targetDurationSeconds,
                     taskId = pausedTimer.taskId,
-                    subtitleVi = if (pausedTimer.accumulatedSeconds >= 60L) "Đã tạm dừng · đã ghi $savedStr" else "Đang tạm dừng · chạm Tiếp tục",
+                    subtitleVi = if (pausedTimer.accumulatedSeconds >= 60L) {
+                        if (en) "Paused · saved $savedStr" else "Đã tạm dừng · đã ghi $savedStr"
+                    } else {
+                        if (en) "Paused · tap Resume" else "Đang tạm dừng · chạm Tiếp tục"
+                    },
                     tagId = pausedTimer.tagId
                 )
             }
@@ -183,7 +192,11 @@ object WallyHubSnapshotEngine {
                         elapsedSeconds = ((nowMinute - blk.startMinute).coerceAtLeast(0)) * 60L,
                         targetDurationSeconds = ((blk.endMinute - blk.startMinute).coerceAtLeast(1)) * 60L,
                         taskId = blk.record?.taskId,
-                        subtitleVi = "Theo kế hoạch ${ScheduleGridEngine.formatHmWindow(blk.startMinute, blk.endMinute)} · còn ${remain}p",
+                        subtitleVi = if (en) {
+                            "Planned ${ScheduleGridEngine.formatHmWindow(blk.startMinute, blk.endMinute)} · ${remain}m left"
+                        } else {
+                            "Theo kế hoạch ${ScheduleGridEngine.formatHmWindow(blk.startMinute, blk.endMinute)} · còn ${remain}p"
+                        },
                         tagId = blk.record?.tagId
                     )
                 }
@@ -287,7 +300,7 @@ object WallyHubSnapshotEngine {
             }
 
         // 4. To-do hôm nay & rủi ro
-        val risks = AiTodoEngine.analyzeWorkloadAndRisks(tasks, records, activeTimer, todayLocal, nowEpochMs, zoneId)
+        val risks = AiTodoEngine.analyzeWorkloadAndRisks(tasks, records, activeTimer, todayLocal, nowEpochMs, zoneId, locale)
         val risksByTaskId = risks.groupBy { it.taskId }
 
         val relevantOpen = tasks.filter { !it.isDone && it.status != TaskStatus.ARCHIVED }
@@ -315,13 +328,19 @@ object WallyHubSnapshotEngine {
             val tRisks = risksByTaskId[t.id].orEmpty()
             val primaryRisk = tRisks.maxByOrNull { it.severityHigh }
             val dueText = when {
-                t.dueDateLocal != null && t.dueDateLocal < todayLocal -> "Quá hạn ${t.dueDateLocal.substring(5)}"
-                t.dueDateLocal == todayLocal && t.dueTimeLocal != null -> "Hôm nay ${t.dueTimeLocal}"
-                t.dueDateLocal == todayLocal -> "Hôm nay"
+                t.dueDateLocal != null && t.dueDateLocal < todayLocal ->
+                    if (en) "Overdue ${t.dueDateLocal.substring(5)}" else "Quá hạn ${t.dueDateLocal.substring(5)}"
+                t.dueDateLocal == todayLocal && t.dueTimeLocal != null ->
+                    if (en) "Today ${t.dueTimeLocal}" else "Hôm nay ${t.dueTimeLocal}"
+                t.dueDateLocal == todayLocal ->
+                    if (en) "Today" else "Hôm nay"
                 t.dueDateLocal != null -> t.dueDateLocal.substring(5)
                 else -> null
             }
-            val subText = if (t.subtasks.isNotEmpty()) "${t.subtasks.count { it.isDone }}/${t.subtasks.size} bước" else null
+            val subText = if (t.subtasks.isNotEmpty()) {
+                val doneN = t.subtasks.count { it.isDone }
+                if (en) "$doneN/${t.subtasks.size} steps" else "$doneN/${t.subtasks.size} bước"
+            } else null
             TodoItemSnapshot(
                 id = t.id,
                 title = t.title,
@@ -331,7 +350,7 @@ object WallyHubSnapshotEngine {
                 dueLabel = dueText,
                 subtaskSummary = subText,
                 hasRiskWarning = primaryRisk != null,
-                riskLabel = primaryRisk?.kind?.shortLabel,
+                riskLabel = primaryRisk?.kind?.localizedLabel(locale),
                 isDone = t.isDone,
                 postponedCount = t.postponedCount,
                 tagId = t.tagId
@@ -355,12 +374,20 @@ object WallyHubSnapshotEngine {
             val p1Count = relevantOpen.count { it.priority == TaskPriority.P1 }
             buildString {
                 if (relevantOpen.isEmpty() && nextPlanBlock == null) {
-                    append("Lịch trống ${TimeRange.formatDuration(freeRemainingMinutes)} · chưa có việc cần làm.")
+                    if (en) append("Free time ${TimeRange.formatDuration(freeRemainingMinutes, locale)} · no open tasks.")
+                    else append("Lịch trống ${TimeRange.formatDuration(freeRemainingMinutes, locale)} · chưa có việc cần làm.")
                 } else {
-                    append("Còn ${relevantOpen.size} việc")
-                    if (p1Count > 0) append(" ($p1Count P1)")
-                    if (highRisks > 0) append(" · ⚠ $highRisks lưu ý")
-                    if (nextFreeWindowLabel != null) append(" · trống $nextFreeWindowLabel")
+                    if (en) {
+                        append("${relevantOpen.size} open tasks")
+                        if (p1Count > 0) append(" ($p1Count P1)")
+                        if (highRisks > 0) append(" · ⚠ $highRisks alerts")
+                        if (nextFreeWindowLabel != null) append(" · free $nextFreeWindowLabel")
+                    } else {
+                        append("Còn ${relevantOpen.size} việc")
+                        if (p1Count > 0) append(" ($p1Count P1)")
+                        if (highRisks > 0) append(" · ⚠ $highRisks lưu ý")
+                        if (nextFreeWindowLabel != null) append(" · trống $nextFreeWindowLabel")
+                    }
                 }
             }
         }

@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.ConfirmationState
 import com.timewallet.mvp.domain.model.LedgerRecord
@@ -63,23 +65,32 @@ object FocusPinPolicy {
         records: List<LedgerRecord>,
         activeTimer: ActiveTimerSession?,
         nowEpochMs: Long,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: AppLocale = AppLocale.VI
     ): FocusPinState {
+        val en = locale == AppLocale.EN
         val upcomingPlan = findNextUpcomingPlan(records, nowEpochMs)
 
         if (activeTimer != null) {
             val cat = TimeCategory.fromKeyOrDefault(activeTimer.categoryKey)
-            val title = activeTimer.title.ifBlank { cat.displayName }
+            val catName = cat.localizedName(locale)
+            val title = activeTimer.title.ifBlank { catName }
             val startHm = Instant.ofEpochMilli(activeTimer.startedAtEpochMs).atZone(zoneId).format(HM_FORMATTER)
             val nextSuffix = upcomingPlan?.let { p ->
                 val pStart = p.startedAt?.let { Instant.ofEpochMilli(it).atZone(zoneId).format(HM_FORMATTER) }.orEmpty()
-                if (pStart.isNotEmpty()) "\nTiếp theo theo lịch: $pStart · ${p.title}" else ""
+                if (pStart.isNotEmpty()) {
+                    if (en) "\nNext scheduled: $pStart · ${p.title}" else "\nTiếp theo theo lịch: $pStart · ${p.title}"
+                } else ""
             }.orEmpty()
             return FocusPinState(
                 kind = FocusPinKind.ACTIVE_TIMER,
-                headline = "Đang tập trung: $title",
-                bodyText = "${cat.displayName} · Bắt đầu lúc $startHm",
-                expandedText = "Đang bấm giờ đo thực tế ($startHm · ${cat.displayName}). Chạm để mở lại đồng hồ khi kết thúc.$nextSuffix",
+                headline = if (en) "Focusing: $title" else "Đang tập trung: $title",
+                bodyText = if (en) "$catName · Started at $startHm" else "$catName · Bắt đầu lúc $startHm",
+                expandedText = if (en) {
+                    "Timer running ($startHm · $catName). Tap to open the timer when finished.$nextSuffix"
+                } else {
+                    "Đang bấm giờ đo thực tế ($startHm · $catName). Chạm để mở lại đồng hồ khi kết thúc.$nextSuffix"
+                },
                 suggestedTitle = title,
                 suggestedCategory = cat,
                 suggestedTagId = activeTimer.tagId,
@@ -95,12 +106,18 @@ object FocusPinPolicy {
             val endHm = Instant.ofEpochMilli(endMs).atZone(zoneId).format(HM_FORMATTER)
             val remainMin = ((endMs - nowEpochMs + 59_999L) / 60_000L).coerceAtLeast(1L)
             val nextTransition = listOfNotNull(endMs, upcomingPlan?.startedAt).minOrNull()
+            val catName = activePlan.category.localizedName(locale)
+            val remainStr = formatMinutes(remainMin, locale)
             return FocusPinState(
                 kind = FocusPinKind.CURRENT_PLANNED,
-                headline = "Theo kế hoạch: ${activePlan.title}",
-                bodyText = "$startHm–$endHm · ${activePlan.category.displayName} · Còn ${formatMinutes(remainMin)}",
-                expandedText = "Khung giờ hiện tại ($startHm–$endHm · ${activePlan.category.displayName}) đang có lịch \"${activePlan.title}\". " +
-                    "Chạm \"▶ Bấm giờ\" để đo thực tế đúng khoảng này hoặc mở app để đối soát.",
+                headline = if (en) "Scheduled now: ${activePlan.title}" else "Theo kế hoạch: ${activePlan.title}",
+                bodyText = if (en) "$startHm–$endHm · $catName · $remainStr left" else "$startHm–$endHm · $catName · Còn $remainStr",
+                expandedText = if (en) {
+                    "Current slot ($startHm–$endHm · $catName) has \"${activePlan.title}\" planned. Tap \"▶ Start\" to track actual time or open the app to review."
+                } else {
+                    "Khung giờ hiện tại ($startHm–$endHm · $catName) đang có lịch \"${activePlan.title}\". " +
+                        "Chạm \"▶ Bấm giờ\" để đo thực tế đúng khoảng này hoặc mở app để đối soát."
+                },
                 suggestedTitle = activePlan.title,
                 suggestedCategory = activePlan.category,
                 suggestedTagId = activePlan.tagId,
@@ -112,9 +129,9 @@ object FocusPinPolicy {
         val today = nowZoned.toLocalDate()
         val nowWallTime = nowZoned.toLocalTime()
 
-        val lastWeekHint = findBestOnDate(records, today.minusDays(7), nowWallTime, zoneId, "Giờ này tuần trước")
-        val yesterdayHint = findBestOnDate(records, today.minusDays(1), nowWallTime, zoneId, "Giờ này hôm qua")
-        val recent3DaysHint = findBestInRecent3Days(records, today, nowWallTime, zoneId)
+        val lastWeekHint = findBestOnDate(records, today.minusDays(7), nowWallTime, zoneId, if (en) "This time last week" else "Giờ này tuần trước", locale)
+        val yesterdayHint = findBestOnDate(records, today.minusDays(1), nowWallTime, zoneId, if (en) "This time yesterday" else "Giờ này hôm qua", locale)
+        val recent3DaysHint = findBestInRecent3Days(records, today, nowWallTime, zoneId, locale)
 
         val secondaryHints = listOfNotNull(lastWeekHint, yesterdayHint, recent3DaysHint)
         val primary = when {
@@ -135,13 +152,17 @@ object FocusPinPolicy {
         if (primary == null) {
             val nextLine = upcomingPlan?.let { p ->
                 val pStart = p.startedAt?.let { Instant.ofEpochMilli(it).atZone(zoneId).format(HM_FORMATTER) }.orEmpty()
-                " · Kế hoạch tiếp: $pStart ${p.title}"
+                if (en) " · Next plan: $pStart ${p.title}" else " · Kế hoạch tiếp: $pStart ${p.title}"
             }.orEmpty()
             return FocusPinState(
                 kind = FocusPinKind.EMPTY_NO_HISTORY,
-                headline = "Chưa có kế hoạch giờ này",
-                bodyText = "Chạm để bắt đầu bấm giờ hoặc chọn việc ưu tiên$nextLine",
-                expandedText = "Chưa có lịch dự kiến hay dữ liệu trùng giờ từ tuần trước / hôm qua / 3 ngày gần đây.$nextLine",
+                headline = if (en) "Nothing scheduled right now" else "Chưa có kế hoạch giờ này",
+                bodyText = if (en) "Tap to start a timer or pick a priority task$nextLine" else "Chạm để bắt đầu bấm giờ hoặc chọn việc ưu tiên$nextLine",
+                expandedText = if (en) {
+                    "No planned blocks or matching history from last week / yesterday / past 3 days at this hour.$nextLine"
+                } else {
+                    "Chưa có lịch dự kiến hay dữ liệu trùng giờ từ tuần trước / hôm qua / 3 ngày gần đây.$nextLine"
+                },
                 suggestedTitle = upcomingPlan?.title,
                 suggestedCategory = upcomingPlan?.category,
                 suggestedTagId = upcomingPlan?.tagId,
@@ -151,18 +172,23 @@ object FocusPinPolicy {
 
         val (kind, bestHint) = primary
         val freqNote = if (kind == FocusPinKind.SUGGESTION_RECENT_3_DAYS && bestHint.frequencyDays > 1) {
-            " · ${bestHint.frequencyDays}/3 ngày"
+            if (en) " · ${bestHint.frequencyDays}/3 days" else " · ${bestHint.frequencyDays}/3 ngày"
         } else ""
         val otherLines = secondaryHints
             .filter { it !== bestHint }
             .joinToString("\n") { "• ${it.sourceLabel}: ${it.title} (${it.timeRangeLabel})" }
         val nextPlanLine = upcomingPlan?.let { p ->
             val pStart = p.startedAt?.let { Instant.ofEpochMilli(it).atZone(zoneId).format(HM_FORMATTER) }.orEmpty()
-            "\nKế hoạch sắp tới: $pStart · ${p.title}"
+            if (en) "\nUpcoming plan: $pStart · ${p.title}" else "\nKế hoạch sắp tới: $pStart · ${p.title}"
         }.orEmpty()
+        val bestCatName = bestHint.category.localizedName(locale)
         val expanded = buildString {
-            append("Không có lịch dự kiến giờ này. Gợi ý theo ${bestHint.sourceLabel.lowercase()}: ")
-            append("${bestHint.title} (${bestHint.category.displayName}, ${bestHint.timeRangeLabel}$freqNote).")
+            if (en) {
+                append("Nothing planned right now. Suggested from ${bestHint.sourceLabel.lowercase()}: ")
+            } else {
+                append("Không có lịch dự kiến giờ này. Gợi ý theo ${bestHint.sourceLabel.lowercase()}: ")
+            }
+            append("${bestHint.title} ($bestCatName, ${bestHint.timeRangeLabel}$freqNote).")
             if (otherLines.isNotEmpty()) append("\n").append(otherLines)
             if (nextPlanLine.isNotEmpty()) append(nextPlanLine)
         }
@@ -170,7 +196,8 @@ object FocusPinPolicy {
         return FocusPinState(
             kind = kind,
             headline = "${bestHint.sourceLabel}: ${bestHint.title}",
-            bodyText = "Chưa có kế hoạch · ${bestHint.category.displayName} (${bestHint.timeRangeLabel}$freqNote)",
+            bodyText = if (en) "No plan · $bestCatName (${bestHint.timeRangeLabel}$freqNote)"
+            else "Chưa có kế hoạch · $bestCatName (${bestHint.timeRangeLabel}$freqNote)",
             expandedText = expanded,
             suggestedTitle = bestHint.title,
             suggestedCategory = bestHint.category,
@@ -219,18 +246,20 @@ object FocusPinPolicy {
         targetDate: LocalDate,
         wallTime: java.time.LocalTime,
         zoneId: ZoneId,
-        sourceLabel: String
+        sourceLabel: String,
+        locale: AppLocale = AppLocale.VI
     ): FocusPinSuggestion? {
         val refMs = targetDate.atTime(wallTime).atZone(zoneId).toInstant().toEpochMilli()
         val best = eligibleHistoryCandidates(records, targetDate, refMs).firstOrNull() ?: return null
-        return toSuggestion(best.record, sourceLabel, zoneId, frequencyDays = 1)
+        return toSuggestion(best.record, sourceLabel, zoneId, frequencyDays = 1, locale = locale)
     }
 
     private fun findBestInRecent3Days(
         records: List<LedgerRecord>,
         today: LocalDate,
         wallTime: java.time.LocalTime,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): FocusPinSuggestion? {
         val allCandidates = (1L..3L).flatMap { offset ->
             val day = today.minusDays(offset)
@@ -259,9 +288,10 @@ object FocusPinPolicy {
         val distinctDays = winningGroup.map { it.dayDate }.distinct().size
         return toSuggestion(
             record = representative.record,
-            sourceLabel = "Giờ này 3 ngày gần đây",
+            sourceLabel = if (locale == AppLocale.EN) "Recent 3 days at this hour" else "Giờ này 3 ngày gần đây",
             zoneId = zoneId,
-            frequencyDays = distinctDays
+            frequencyDays = distinctDays,
+            locale = locale
         )
     }
 
@@ -298,11 +328,12 @@ object FocusPinPolicy {
         record: LedgerRecord,
         sourceLabel: String,
         zoneId: ZoneId,
-        frequencyDays: Int
+        frequencyDays: Int,
+        locale: AppLocale = AppLocale.VI
     ): FocusPinSuggestion {
         val sHm = record.startedAt?.let { Instant.ofEpochMilli(it).atZone(zoneId).format(HM_FORMATTER) }.orEmpty()
         val eHm = record.endedAt?.let { Instant.ofEpochMilli(it).atZone(zoneId).format(HM_FORMATTER) }.orEmpty()
-        val range = if (sHm.isNotEmpty() && eHm.isNotEmpty()) "$sHm–$eHm" else "${record.durationMinutes}p"
+        val range = if (sHm.isNotEmpty() && eHm.isNotEmpty()) "$sHm–$eHm" else "${record.durationMinutes}${AppTimeFormat.minuteSuffix(locale)}"
         return FocusPinSuggestion(
             sourceLabel = sourceLabel,
             title = record.title,
@@ -330,13 +361,15 @@ object FocusPinPolicy {
         return sb.toString().trimEnd()
     }
 
-    private fun formatMinutes(minutes: Long): String {
+    private fun formatMinutes(minutes: Long, locale: AppLocale = AppLocale.VI): String {
         val h = minutes / 60L
         val m = minutes % 60L
+        val hUnit = AppTimeFormat.hourSuffix(locale)
+        val mUnit = AppTimeFormat.minuteSuffix(locale)
         return when {
-            h > 0L && m > 0L -> "${h}h ${m}p"
-            h > 0L -> "${h}h"
-            else -> "${m}p"
+            h > 0L && m > 0L -> "${h}$hUnit ${m}$mUnit"
+            h > 0L -> "${h}$hUnit"
+            else -> "${m}$mUnit"
         }
     }
 }

@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.PausedTimerContinuation
 import com.timewallet.mvp.domain.model.TimeCategory
@@ -82,7 +83,8 @@ import com.timewallet.mvp.domain.model.Tag
 import com.timewallet.mvp.domain.model.TaskItem
 import com.timewallet.mvp.domain.usecase.FocusPinPolicy
 import com.timewallet.mvp.domain.usecase.FocusPinState
-import com.timewallet.mvp.domain.usecase.TimeRange
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletBg
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletDangerSolid
@@ -146,6 +148,7 @@ fun TimerScreen(
     idleQuickStartTasks: List<TaskItem> = emptyList(),
     onQuickStartTask: (TaskItem) -> Unit = {}
 ) {
+    val appLocale = LocalAppLocale.current
     val isRunning = activeTimer != null
     val hours = elapsedSeconds / 3600L
     val minutes = (elapsedSeconds % 3600L) / 60L
@@ -159,12 +162,12 @@ fun TimerScreen(
     val tinyViewport = cfg.screenHeightDp < 640 || cfg.screenWidthDp < 360
     val compactOrb = LocalDensity.current.fontScale > 1.15f || cfg.screenHeightDp < 720
     val orbSize = when {
-        tinyViewport -> 92.dp
+        tinyViewport -> 116.dp
         compactOrb -> 146.dp
         else -> 170.dp
     }
     val clockDp = when {
-        tinyViewport -> if (hours > 0L) 19.dp else 25.dp
+        tinyViewport -> if (hours > 0L) 21.dp else 28.dp
         compactOrb -> if (hours > 0L) 30.dp else 42.dp
         else -> if (hours > 0L) 34.dp else 46.dp
     }
@@ -215,7 +218,7 @@ fun TimerScreen(
         if (tinyViewport) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "Tập trung",
+                    text = tr("Tập trung", "Focus"),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletInk,
@@ -223,7 +226,7 @@ fun TimerScreen(
                 )
                 if (isRunning) {
                     Text(
-                        text = "● Đang đo",
+                        text = tr("● Đang đo", "● Tracking"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletMintAccent
@@ -231,7 +234,7 @@ fun TimerScreen(
                 }
             }
         } else {
-            ScreenTitle("Tập trung")
+            ScreenTitle(tr("Tập trung", "Focus"))
         }
 
         if (!isRunning && enablePomodoro) {
@@ -243,16 +246,16 @@ fun TimerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 listOf(
-                    Triple(false, 25, "Đếm xuôi"),
-                    Triple(true, 25, "Pomodoro 25p"),
-                    Triple(true, 45, "Sâu 45p")
+                    Triple(false, 25, tr("Đếm xuôi", "Stopwatch")),
+                    Triple(true, 25, "Pomodoro ${AppTimeFormat.compactMinutes(25, appLocale)}"),
+                    Triple(true, 45, tr("Sâu 45p", "Deep 45m"))
                 ).forEach { (isPomo, mins, label) ->
                     val selected = if (!isPomo) !pomodoroMode else (pomodoroMode && pomodoroTargetMinutes == mins)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(100.dp))
                             .background(if (selected) WalletMint else WalletSoftNeutral)
-                            .walletClickable(onClickLabel = "Chế độ $label") { onSetPomodoroMode(isPomo, mins) }
+                            .walletClickable(onClickLabel = tr("Chế độ $label", "$label mode")) { onSetPomodoroMode(isPomo, mins) }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
@@ -273,7 +276,7 @@ fun TimerScreen(
         val orbAccentStart = WalletMint
         val orbAccentMid = Color(0xFF39B98A)
         val orbAccentEnd = Color(0xFF66E2B4)
-        val ringStrokeDp = if (tinyViewport) 9.dp else 11.dp
+        val ringStrokeDp = if (tinyViewport) 8.dp else 11.dp
         Box(
             modifier = Modifier.size(orbSize),
             contentAlignment = Alignment.Center
@@ -308,18 +311,22 @@ fun TimerScreen(
             }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = if (tinyViewport) 6.dp else if (compactOrb) 10.dp else 18.dp)
+                modifier = Modifier.padding(horizontal = if (tinyViewport) 12.dp else if (compactOrb) 10.dp else 18.dp)
             ) {
                 Text(
-                    text = if (targetSeconds != null) "MỤC TIÊU ${targetSeconds / 60} PHÚT" else "THỜI GIAN THỰC",
-                    fontSize = if (tinyViewport) 8.sp else 10.sp,
+                    text = if (targetSeconds != null) {
+                        tr("MỤC TIÊU ${targetSeconds / 60} PHÚT", "GOAL ${targetSeconds / 60} MIN")
+                    } else {
+                        tr("THỜI GIAN THỰC", "ELAPSED TIME")
+                    },
+                    fontSize = if (tinyViewport) 7.5.sp else 10.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = if (tinyViewport) 0.35.sp else 1.0.sp,
+                    letterSpacing = if (tinyViewport) 0.25.sp else 1.0.sp,
                     color = WalletMuted,
                     maxLines = 1,
                     softWrap = false
                 )
-                Spacer(modifier = Modifier.height(if (tinyViewport) 2.dp else 3.dp))
+                Spacer(modifier = Modifier.height(if (tinyViewport) 1.dp else 3.dp))
                 Text(
                     text = formattedClock,
                     fontSize = clockSize,
@@ -337,7 +344,7 @@ fun TimerScreen(
                     val remSec = (remaining % 60L).toString().padStart(2, '0')
                     val pct = ((elapsedSeconds * 100L) / targetSeconds).coerceIn(0L, 100L)
                     Text(
-                        text = if (remaining > 0L) "Còn $remMin:$remSec · $pct%" else "Đạt mục tiêu · 100%",
+                        text = if (remaining > 0L) tr("Còn $remMin:$remSec · $pct%", "$remMin:$remSec left · $pct%") else tr("Đạt mục tiêu · 100%", "Goal reached · 100%"),
                         fontSize = if (tinyViewport) 11.sp else 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletMintAccent,
@@ -347,7 +354,7 @@ fun TimerScreen(
                     )
                 } else {
                     Text(
-                        text = if (isRunning) "● Đang ghi nhận" else "Sẵn sàng",
+                        text = if (isRunning) tr("● Đang ghi nhận", "● Recording") else tr("Sẵn sàng", "Ready"),
                         fontSize = if (tinyViewport) 11.sp else 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isRunning) WalletMintAccent else WalletMuted
@@ -363,7 +370,11 @@ fun TimerScreen(
             enabled = !isRunning,
             placeholder = {
                 Text(
-                    text = if (tinyViewport) "Đang làm gì? (VD: Đọc sách)" else "Bạn đang làm gì? (VD: Đọc tài liệu)",
+                    text = if (tinyViewport) {
+                        tr("Đang làm gì? (VD: Đọc sách)", "Working on? (e.g. Reading)")
+                    } else {
+                        tr("Bạn đang làm gì? (VD: Đọc tài liệu)", "What are you working on? (e.g. Study)")
+                    },
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
@@ -382,8 +393,8 @@ fun TimerScreen(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(CircleShape)
-                            .semantics { contentDescription = "Clean · Xóa nhập liệu" }
-                            .walletClickable(onClickLabel = "Xóa nhập liệu đồng hồ") { showCleanTimerConfirm = true }
+                            .semantics { contentDescription = appLocale.tr("Clean · Xóa nhập liệu", "Clear timer input") }
+                            .walletClickable(onClickLabel = tr("Xóa nhập liệu đồng hồ", "Clear timer input")) { showCleanTimerConfirm = true }
                             .padding(6.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -397,6 +408,7 @@ fun TimerScreen(
         )
 
         // Hàng 1 dòng gọn: chip "Nhóm: ... ▾" + gợi ý Tag cá nhân.
+        val activeCatName = activeCategory.localizedName(appLocale)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -408,8 +420,8 @@ fun TimerScreen(
                 modifier = Modifier
                     .clip(RoundedCornerShape(100.dp))
                     .background(if (showCategoryPicker) WalletMint else WalletSoftNeutral)
-                    .semantics { contentDescription = "Nhóm ${activeCategory.displayName}, chạm để đổi" }
-                    .walletClickable(enabled = !isRunning, onClickLabel = "Chọn nhóm hoạt động") {
+                    .semantics { contentDescription = appLocale.tr("Nhóm $activeCatName, chạm để đổi", "Category $activeCatName, tap to change") }
+                    .walletClickable(enabled = !isRunning, onClickLabel = tr("Chọn nhóm hoạt động", "Choose category")) {
                         showCategoryPicker = !showCategoryPicker
                     }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -418,7 +430,7 @@ fun TimerScreen(
             ) {
                 CategoryIcon(activeCategory, size = 14.dp, tint = if (showCategoryPicker) Color.White else WalletMintAccent)
                 Text(
-                    text = "Nhóm: ${activeCategory.displayName} ${if (showCategoryPicker) "▴" else "▾"}",
+                    text = tr("Nhóm: $activeCatName ${if (showCategoryPicker) "▴" else "▾"}", "Category: $activeCatName ${if (showCategoryPicker) "▴" else "▾"}"),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (showCategoryPicker) Color.White else WalletInk,
@@ -451,7 +463,7 @@ fun TimerScreen(
 
         if (clockSkewDetected) {
             NoticeBox(
-                text = "Giờ hệ thống thay đổi trong khi đo. Đồng hồ đã tự bù lệch.",
+                text = tr("Giờ hệ thống thay đổi trong khi đo. Đồng hồ đã tự bù lệch.", "System clock changed during tracking. Timer adjusted automatically."),
                 bg = WalletWarningBg,
                 fg = WalletWarningText
             )
@@ -459,7 +471,10 @@ fun TimerScreen(
 
         if (focusBreakNudgeVisible && isRunning) {
             NoticeBox(
-                text = "Đã tập trung hơn 90 phút liên tục — cân nhắc tạm dừng lưu phiên và nghỉ ngắn 5–10 phút để giữ hiệu suất.",
+                text = tr(
+                    "Đã tập trung hơn 90 phút liên tục — cân nhắc tạm dừng lưu phiên và nghỉ ngắn 5–10 phút để giữ hiệu suất.",
+                    "Focused for over 90 minutes continuously — consider pausing to save and taking a 5–10 min break."
+                ),
                 bg = WalletMintSoft,
                 fg = WalletMintAccent
             )
@@ -469,19 +484,19 @@ fun TimerScreen(
             SoftCard(padding = 12.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Đang gắn với việc: ${activeTask.title}",
+                        text = tr("Đang gắn với việc: ${activeTask.title}", "Linked task: ${activeTask.title}"),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletMintAccent
                     )
                     if (activeTask.subtasks.isEmpty()) {
-                        Text("Chưa có bước con.", fontSize = 11.sp, color = WalletMuted)
+                        Text(tr("Chưa có bước con.", "No subtasks."), fontSize = 11.sp, color = WalletMuted)
                     } else {
                         activeTask.subtasks.forEach { sub ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .walletClickable(onClickLabel = "Bước ${sub.title}") {
+                                    .walletClickable(onClickLabel = tr("Bước ${sub.title}", "Subtask ${sub.title}")) {
                                         onToggleSubtaskDone(sub)
                                     }
                                     .padding(vertical = 3.dp),
@@ -498,7 +513,10 @@ fun TimerScreen(
         }
         if (isRunning && elapsedSeconds > 86_400L) {
             NoticeBox(
-                text = "Phiên đã chạy hơn 24 giờ. Khi kết thúc, thời gian được lưu thành các đoạn tối đa 24 giờ, không bị mất. Nếu báo trùng giờ, hãy sửa hoặc xóa bản ghi trùng rồi lưu lại.",
+                text = tr(
+                    "Phiên đã chạy hơn 24 giờ. Khi kết thúc, thời gian được lưu thành các đoạn tối đa 24 giờ, không bị mất. Nếu báo trùng giờ, hãy sửa hoặc xóa bản ghi trùng rồi lưu lại.",
+                    "Session exceeded 24 hours. When stopped, it will split into <=24h blocks safely. Resolve any time overlap if prompted."
+                ),
                 bg = WalletInfoBg,
                 fg = WalletInfoText
             )
@@ -507,11 +525,12 @@ fun TimerScreen(
         if (!isRunning) {
             if (pausedTimer != null) {
                 val savedLabel = if (pausedTimer.accumulatedSeconds >= 60L) {
-                    "Đã lưu ${TimeRange.formatDuration(((pausedTimer.accumulatedSeconds + 30L) / 60L).toInt().coerceAtLeast(1))}"
+                    val savedFmt = AppTimeFormat.compactMinutes(((pausedTimer.accumulatedSeconds + 30L) / 60L).toInt().coerceAtLeast(1), appLocale)
+                    tr("Đã lưu $savedFmt", "Saved $savedFmt")
                 } else if (pausedTimer.accumulatedSeconds > 0L) {
-                    "Đã lưu ${pausedTimer.accumulatedSeconds}s"
+                    tr("Đã lưu ${pausedTimer.accumulatedSeconds}s", "Saved ${pausedTimer.accumulatedSeconds}s")
                 } else {
-                    "Đã tạm dừng"
+                    tr("Đã tạm dừng", "Paused")
                 }
                 SoftCard(padding = if (tinyViewport) 8.dp else 12.dp) {
                     Column(
@@ -525,7 +544,7 @@ fun TimerScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = if (tinyViewport) "⏸ ${pausedTimer.title} · $savedLabel" else "⏸ Tạm dừng: ${pausedTimer.title}",
+                                    text = if (tinyViewport) "⏸ ${pausedTimer.title} · $savedLabel" else tr("⏸ Tạm dừng: ${pausedTimer.title}", "⏸ Paused: ${pausedTimer.title}"),
                                     fontSize = if (tinyViewport) 11.5.sp else 12.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = WalletInk,
@@ -534,7 +553,10 @@ fun TimerScreen(
                                 )
                                 if (!tinyViewport) {
                                     Text(
-                                        text = "$savedLabel · Tiếp tục để nối lại \"${pausedTimer.title}\"",
+                                        text = tr(
+                                            "$savedLabel · Tiếp tục để nối lại \"${pausedTimer.title}\"",
+                                            "$savedLabel · Resume to continue \"${pausedTimer.title}\""
+                                        ),
                                         fontSize = 11.sp,
                                         color = WalletMuted,
                                         maxLines = 2,
@@ -543,7 +565,7 @@ fun TimerScreen(
                                 }
                             }
                             WalletPill(
-                                onClickLabel = "Đóng thẻ tạm dừng",
+                                onClickLabel = tr("Đóng thẻ tạm dừng", "Dismiss paused timer card"),
                                 containerColor = WalletCardBg,
                                 borderColor = WalletStroke,
                                 contentPadding = PaddingValues(horizontal = if (tinyViewport) 7.dp else 9.dp, vertical = if (tinyViewport) 4.dp else 7.dp),
@@ -553,14 +575,14 @@ fun TimerScreen(
                             }
                         }
                         WalletPill(
-                            onClickLabel = "Tiếp tục đo ${pausedTimer.title}",
+                            onClickLabel = tr("Tiếp tục đo ${pausedTimer.title}", "Resume ${pausedTimer.title}"),
                             containerColor = WalletMintDark,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = if (tinyViewport) 5.dp else 7.dp),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = onResumePausedTimer
                         ) {
                             Text(
-                                text = "▶ Tiếp tục \"${pausedTimer.title}\"",
+                                text = tr("▶ Tiếp tục \"${pausedTimer.title}\"", "▶ Resume \"${pausedTimer.title}\""),
                                 fontSize = if (tinyViewport) 11.5.sp else 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -585,7 +607,7 @@ fun TimerScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                     contentPadding = PaddingValues(vertical = if (tinyViewport) 9.dp else 14.dp)
                 ) {
-                    Text(text = "▶ Bắt đầu đo", fontSize = if (tinyViewport) 14.sp else 15.5.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(text = tr("▶ Bắt đầu đo", "▶ Start Timer"), fontSize = if (tinyViewport) 14.sp else 15.5.sp, fontWeight = FontWeight.ExtraBold)
                 }
                 if (enableDice) {
                     Box(
@@ -594,8 +616,8 @@ fun TimerScreen(
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (lastDiceRoll != null) WalletMintSoft else WalletMintTint)
                             .border(1.dp, if (lastDiceRoll != null) WalletMintAccent else WalletStroke, RoundedCornerShape(18.dp))
-                            .semantics { contentDescription = "Mở Xúc xắc thời gian" }
-                            .walletClickable(onClickLabel = "Mở Xúc xắc thời gian") { showDiceSheet = true },
+                            .semantics { contentDescription = appLocale.tr("Mở Xúc xắc thời gian", "Open Focus Dice") }
+                            .walletClickable(onClickLabel = tr("Mở Xúc xắc thời gian", "Open Focus Dice")) { showDiceSheet = true },
                         contentAlignment = Alignment.Center
                     ) {
                         GlyphIcon(WalletGlyph.DICE, color = WalletMintAccent, size = 24.dp)
@@ -608,7 +630,7 @@ fun TimerScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DangerOutlineButton(
-                    text = "Hủy",
+                    text = tr("Hủy", "Discard"),
                     modifier = Modifier
                         .weight(0.7f)
                         .heightIn(min = 54.dp),
@@ -624,7 +646,7 @@ fun TimerScreen(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 14.dp)
                 ) {
                     Text(
-                        text = "⏸ Tạm dừng",
+                        text = tr("⏸ Tạm dừng", "⏸ Pause"),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletMintAccent,
@@ -640,7 +662,7 @@ fun TimerScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 14.dp)
                 ) {
-                    Text(text = "■ Lưu", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    Text(text = tr("■ Lưu", "■ Save"), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                 }
             }
         }
@@ -653,7 +675,11 @@ fun TimerScreen(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .walletClickable(
-                    onClickLabel = if (focusPinEnabled) "Tắt ghim thông báo tập trung" else "Bật ghim thông báo tập trung",
+                    onClickLabel = if (focusPinEnabled) {
+                        tr("Tắt ghim thông báo tập trung", "Turn off pinned focus notification")
+                    } else {
+                        tr("Bật ghim thông báo tập trung", "Turn on pinned focus notification")
+                    },
                     role = Role.Switch
                 ) { onToggleFocusPin(!focusPinEnabled) }
         ) {
@@ -671,7 +697,7 @@ fun TimerScreen(
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = if (focusPinEnabled) "Đang ghim tập trung" else "Ghim thông báo tập trung",
+                        text = if (focusPinEnabled) tr("Đang ghim tập trung", "Focus notification pinned") else tr("Ghim thông báo tập trung", "Pin focus notification"),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (focusPinEnabled) WalletMintAccent else WalletInk
@@ -689,7 +715,7 @@ fun TimerScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(100.dp))
                             .background(WalletSoftNeutral)
-                            .walletClickable(onClickLabel = "Điền hoạt động gợi ý vào đồng hồ") {
+                            .walletClickable(onClickLabel = tr("Điền hoạt động gợi ý vào đồng hồ", "Fill suggested activity into timer")) {
                                 onApplyFocusSuggestion(
                                     focusPinPreview.suggestedTitle,
                                     focusPinPreview.suggestedCategory?.key,
@@ -699,7 +725,7 @@ fun TimerScreen(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Chọn",
+                            text = tr("Chọn", "Use"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMintAccent,
@@ -715,7 +741,6 @@ fun TimerScreen(
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = WalletCardBg,
-                border = BorderStroke(1.dp, WalletStroke),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -723,7 +748,7 @@ fun TimerScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Gợi ý trước khi đo",
+                        text = tr("Gợi ý trước khi đo", "Quick-start tasks"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletMuted
@@ -749,8 +774,8 @@ fun TimerScreen(
                                 )
                                 val meta = buildList {
                                     add(task.priority.badgeText)
-                                    task.estimatedMinutes?.let { add("~${it}p") }
-                                    task.dueTimeLocal?.let { add("Hạn $it") }
+                                    task.estimatedMinutes?.let { add("~${AppTimeFormat.compactMinutes(it, appLocale)}") }
+                                    task.dueTimeLocal?.let { add(tr("Hạn $it", "Due $it")) }
                                 }.joinToString(" · ")
                                 Text(
                                     text = meta,
@@ -760,12 +785,12 @@ fun TimerScreen(
                                 )
                             }
                             WalletPill(
-                                onClickLabel = "Bắt đầu tập trung ${task.title}",
+                                onClickLabel = tr("Bắt đầu tập trung ${task.title}", "Start focus for ${task.title}"),
                                 containerColor = WalletMintDark,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 onClick = { onQuickStartTask(task) }
                             ) {
-                                Text("▶ Đo", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, softWrap = false)
+                                Text(tr("▶ Đo", "▶ Start"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -809,10 +834,13 @@ fun TimerScreen(
         AlertDialog(
             onDismissRequest = { showCleanTimerConfirm = false },
             containerColor = WalletCardBg,
-            title = { Text("Xóa nhập liệu đồng hồ?", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+            title = { Text(tr("Xóa nhập liệu đồng hồ?", "Clear timer draft?"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
             text = {
                 Text(
-                    "Tên hoạt động, danh mục và tag đang chọn cho đồng hồ sẽ được đặt lại từ đầu.",
+                    tr(
+                        "Tên hoạt động, danh mục và tag đang chọn cho đồng hồ sẽ được đặt lại từ đầu.",
+                        "The timer title, category, and selected tag will be reset."
+                    ),
                     fontSize = 12.5.sp,
                     color = WalletMuted
                 )
@@ -824,11 +852,11 @@ fun TimerScreen(
                         onCleanDraft()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = WalletDangerSolid, contentColor = Color.White)
-                ) { Text("Xóa nhập liệu", fontWeight = FontWeight.Bold) }
+                ) { Text(tr("Xóa nhập liệu", "Clear"), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { showCleanTimerConfirm = false }) {
-                    Text("Giữ lại", color = WalletMuted)
+                    Text(tr("Giữ lại", "Keep"), color = WalletMuted)
                 }
             }
         )
@@ -852,6 +880,7 @@ private fun NoticeBox(text: String, bg: Color, fg: Color) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CategoryChipRow(selectedKey: String, enabled: Boolean = true, onSelectCategory: (String) -> Unit) {
+    val appLocale = LocalAppLocale.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -860,6 +889,7 @@ internal fun CategoryChipRow(selectedKey: String, enabled: Boolean = true, onSel
     ) {
         TimeCategory.entries.forEach { category ->
             val selected = category.key == selectedKey
+            val catName = category.localizedName(appLocale)
             val requester = remember { BringIntoViewRequester() }
             var skipInitialBringIntoView by remember { mutableStateOf(true) }
             LaunchedEffect(selected) {
@@ -876,7 +906,7 @@ internal fun CategoryChipRow(selectedKey: String, enabled: Boolean = true, onSel
                     .background(if (selected) WalletMint else WalletCardBg)
                     .border(1.dp, if (selected) WalletMint else WalletStroke, RoundedCornerShape(14.dp))
                     .semantics {
-                        contentDescription = "Danh mục ${category.displayName}"
+                        contentDescription = appLocale.tr("Danh mục $catName", "$catName category")
                         this.selected = selected
                     }
                     .walletClickable(role = Role.RadioButton, enabled = enabled) { onSelectCategory(category.key) }
@@ -890,7 +920,7 @@ internal fun CategoryChipRow(selectedKey: String, enabled: Boolean = true, onSel
                     tint = if (selected) Color.White else WalletMintAccent
                 )
                 Text(
-                    text = category.displayName,
+                    text = catName,
                     fontSize = 13.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = if (selected) Color.White else WalletInk,
@@ -915,6 +945,7 @@ private fun DiceSection(
     onRollDice: () -> Unit,
     onApplyAndStart: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     var open by remember { mutableStateOf(initiallyExpanded || lastRoll != null) }
     val buttonsRequester = remember { BringIntoViewRequester() }
     // Chỉ cuộn khi một lượt lắc VỪA kết thúc trong lần hiển thị này (không cuộn khi quay lại tab đã có kết quả cũ).
@@ -946,7 +977,7 @@ private fun DiceSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .walletClickable(onClickLabel = if (open) "Thu gọn xúc xắc" else "Mở xúc xắc") { open = !open }
+                .walletClickable(onClickLabel = if (open) tr("Thu gọn xúc xắc", "Collapse focus dice") else tr("Mở xúc xắc", "Expand focus dice")) { open = !open }
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -965,8 +996,8 @@ private fun DiceSection(
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Chưa biết làm gì?", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
-                Text(text = "Để xúc xắc chọn phiên tiếp theo", fontSize = 12.5.sp, color = WalletMuted)
+                Text(text = tr("Chưa biết làm gì?", "Not sure what to do next?"), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
+                Text(text = tr("Để xúc xắc chọn phiên tiếp theo", "Let Focus Dice pick your next block"), fontSize = 12.5.sp, color = WalletMuted)
             }
             Text(text = if (open) "▴" else "▾", fontSize = 14.sp, color = WalletMuted)
         }
@@ -992,7 +1023,7 @@ private fun DiceSection(
                         ) {
                             CategoryIcon(category = lastRoll.selectedFace.category, size = 15.dp, tint = WalletMint)
                             Text(
-                                text = "${lastRoll.selectedFace.category.displayName} · ${lastRoll.selectedFace.durationMinutes} phút",
+                                text = "${lastRoll.selectedFace.category.localizedName(appLocale)} · ${AppTimeFormat.compactMinutes(lastRoll.selectedFace.durationMinutes, appLocale)}",
                                 fontSize = 13.sp,
                                 color = WalletMuted
                             )
@@ -1016,7 +1047,7 @@ private fun DiceSection(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
                     ) {
                         Text(
-                            text = if (isRolling) "Đang lắc…" else "🎲 Lắc xúc xắc",
+                            text = if (isRolling) tr("Đang lắc…", "Rolling…") else tr("🎲 Lắc xúc xắc", "🎲 Roll dice"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMintAccent,
@@ -1034,8 +1065,9 @@ private fun DiceSection(
                             colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                             contentPadding = PaddingValues(vertical = 12.dp)
                         ) {
+                            val faceDur = AppTimeFormat.compactMinutes(lastRoll.selectedFace.durationMinutes, appLocale)
                             Text(
-                                text = "▶ Chạy ngay (${lastRoll.selectedFace.durationMinutes}p)",
+                                text = tr("▶ Chạy ngay ($faceDur)", "▶ Start now ($faceDur)"),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 2,
@@ -1044,24 +1076,27 @@ private fun DiceSection(
                         }
                     }
                 }
-                InfoToggle(label = "Cách xúc xắc hoạt động") {
+                InfoToggle(label = tr("Cách xúc xắc hoạt động", "How Focus Dice works")) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Gợi ý nhịp tập trung dựa trên sổ thời gian hôm nay (không phải chẩn đoán).",
+                            text = tr(
+                                "Gợi ý nhịp tập trung dựa trên sổ thời gian hôm nay (không phải chẩn đoán).",
+                                "Suggests your next focus rhythm from today's time ledger (not a clinical diagnosis)."
+                            ),
                             fontSize = 12.sp,
                             color = WalletMuted,
                             lineHeight = 17.sp
                         )
-                        Text(text = cognitiveState.titleVi, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
-                        Text(text = cognitiveState.descriptionVi, fontSize = 12.sp, color = WalletInk, lineHeight = 17.sp)
+                        Text(text = cognitiveState.localizedTitle(appLocale), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
+                        Text(text = cognitiveState.localizedDescription(appLocale), fontSize = 12.sp, color = WalletInk, lineHeight = 17.sp)
                         faceProbabilities.forEach { item ->
                             val shortDesc = when (item.face.faceNumber) {
-                                1 -> "Làm 25p"
-                                2 -> "Làm 2 tiếng"
-                                3 -> "Nghỉ 30p"
-                                4 -> "Làm 50p"
-                                5 -> "Giải trí 45p"
-                                else -> "Vận động 20p"
+                                1 -> tr("Làm 25p", "Work 25m")
+                                2 -> tr("Làm 2 tiếng", "Deep work 2h")
+                                3 -> tr("Nghỉ 30p", "Rest 30m")
+                                4 -> tr("Làm 50p", "Work 50m")
+                                5 -> tr("Giải trí 45p", "Leisure 45m")
+                                else -> tr("Vận động 20p", "Move 20m")
                             }
                             val isSelected = lastRoll?.selectedFace?.faceNumber == item.face.faceNumber && !isRolling
                             val isWork = item.face.actionKind == DiceActionKind.WORK_FOCUS
@@ -1073,7 +1108,11 @@ private fun DiceSection(
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(text = "${item.face.diceSymbol} Số ${item.face.faceNumber} · $shortDesc", fontSize = 12.sp, color = WalletInk)
+                                Text(
+                                    text = tr("${item.face.diceSymbol} Số ${item.face.faceNumber} · $shortDesc", "${item.face.diceSymbol} Face ${item.face.faceNumber} · $shortDesc"),
+                                    fontSize = 12.sp,
+                                    color = WalletInk
+                                )
                                 Text(
                                     text = "${item.probabilityPercent}%",
                                     fontSize = 12.sp,
@@ -1084,7 +1123,7 @@ private fun DiceSection(
                         }
                         if (lastRoll != null) {
                             Text(
-                                text = "Cơ sở: ${lastRoll.selectedFace.scienceReason}",
+                                text = tr("Cơ sở: ${lastRoll.selectedFace.scienceReason}", "Rationale: ${lastRoll.selectedFace.scienceReason}"),
                                 fontSize = 12.sp,
                                 color = WalletMuted,
                                 lineHeight = 17.sp

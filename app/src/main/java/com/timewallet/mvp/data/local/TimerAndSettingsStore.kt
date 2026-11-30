@@ -92,6 +92,11 @@ enum class AiProviderPreset(
         suggestedModels = emptyList()
     );
 
+    fun localizedLabel(locale: com.timewallet.mvp.domain.i18n.AppLocale): String = when (this) {
+        CUSTOM -> locale.tr("HTTPS khác", "Custom HTTPS")
+        else -> labelVi
+    }
+
     companion object {
         fun detectFromBaseUrl(rawUrl: String?): AiProviderPreset {
             val host = AiPreferences.extractValidatedHttpsHost(rawUrl.orEmpty())?.substringBefore(':')
@@ -126,6 +131,11 @@ enum class WallyModelPreset(
         descriptionVi = "Tùy chọn nhanh · Trò chuyện nhẹ & phản hồi tốc độ cao"
     );
 
+    fun localizedDescription(locale: com.timewallet.mvp.domain.i18n.AppLocale): String = when (this) {
+        PRO -> locale.tr(descriptionVi, "Default · Deep reasoning, goals & complex context")
+        FLASH -> locale.tr(descriptionVi, "Fast option · Lightweight chat & speedy responses")
+    }
+
     companion object {
         fun fromModelName(rawModel: String): WallyModelPreset? {
             val trimmed = rawModel.trim()
@@ -145,9 +155,12 @@ data class AiPreferences(
 ) {
     fun resolvedPreset(): WallyModelPreset? = WallyModelPreset.fromModelName(modelName)
 
-    fun modeTitle(): String = resolvedPreset()?.displayTitle ?: "Wally Tùy chỉnh"
+    fun modeTitle(locale: com.timewallet.mvp.domain.i18n.AppLocale = com.timewallet.mvp.domain.i18n.AppLocale.VI): String =
+        resolvedPreset()?.displayTitle ?: locale.tr("Wally Tùy chỉnh", "Custom Wally")
 
-    fun actualModelDisplay(): String =
+    fun actualModelDisplay(
+        @Suppress("UNUSED_PARAMETER") locale: com.timewallet.mvp.domain.i18n.AppLocale = com.timewallet.mvp.domain.i18n.AppLocale.VI
+    ): String =
         resolvedPreset()?.actualModelName ?: modelName.trim().ifEmpty { DEFAULT_AI_MODEL }
 
     // WALLY: data class mặc định in cả khóa API; che khóa để không rò qua log/UI state.
@@ -1197,8 +1210,17 @@ class TimerAndSettingsStore(
     fun loadTodoAiAnalysisJson(): String? =
         prefs.getString(KEY_TODO_AI_ANALYSIS_JSON, null)?.takeIf { it.isNotBlank() }
 
+    fun loadAppLanguage(): com.timewallet.mvp.domain.i18n.AppLanguage =
+        com.timewallet.mvp.domain.i18n.AppLanguage.fromStorage(prefs.getString(KEY_APP_LANGUAGE, null))
+
+    fun saveAppLanguage(language: com.timewallet.mvp.domain.i18n.AppLanguage, immediate: Boolean = false) {
+        val edit = prefs.edit().putString(KEY_APP_LANGUAGE, language.storageKey)
+        if (immediate) edit.commit() else edit.apply()
+    }
+
     companion object {
         const val PREFS_NAME = "time_wallet_prefs_v1"
+        private const val KEY_APP_LANGUAGE = "app_language_v1"
         private const val KEY_TIMER_ACTIVE = "timer_active"
         private const val KEY_TIMER_TITLE = "timer_title"
         private const val KEY_TIMER_CATEGORY = "timer_category"
@@ -1250,6 +1272,19 @@ class TimerAndSettingsStore(
                 .edit()
                 .putBoolean(KEY_FOCUS_PIN_ENABLED, enabled)
             if (immediate) edit.commit() else edit.apply()
+        }
+
+        fun loadAppLanguage(context: Context): com.timewallet.mvp.domain.i18n.AppLanguage =
+            com.timewallet.mvp.domain.i18n.AppLanguage.fromStorage(
+                context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(KEY_APP_LANGUAGE, null)
+            )
+
+        fun resolveAppLocale(context: Context): com.timewallet.mvp.domain.i18n.AppLocale {
+            val sysLocale = runCatching {
+                androidx.core.os.ConfigurationCompat.getLocales(android.content.res.Resources.getSystem().configuration)[0]
+            }.getOrNull() ?: Locale.getDefault()
+            return loadAppLanguage(context).resolve(sysLocale)
         }
 
         private val defaultVault: ApiKeyVault = AesGcmKeystoreVault()

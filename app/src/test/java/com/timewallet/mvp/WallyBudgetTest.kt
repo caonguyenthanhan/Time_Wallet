@@ -136,7 +136,7 @@ class WallyBudgetTest {
     fun `F5 preset chips are in a FlowRow, have no weekly suffix in the label and never wrap per character`() {
         val src = File("src/main/java/com/timewallet/mvp/ui/screens/ComponentsAndDialogs.kt").readText()
         assertFalse("chip không được lặp /tuần", src.contains("\"\${presetH}h\${selectedPeriod.shortSuffixVi}\""))
-        val block = src.substring(src.indexOf("WALLY F5"), src.indexOf("label = { Text(\"Số giờ\") }"))
+        val block = src.substring(src.indexOf("WALLY F5"), src.indexOf("label = { Text(tr(\"Số giờ\", \"Hours\")) }"))
         assertTrue(block.contains("FlowRow("))
         assertTrue(block.contains("softWrap = false"))
         assertTrue(block.contains("maxLines = 1"))

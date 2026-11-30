@@ -2,6 +2,7 @@ package com.timewallet.mvp.data.ai
 
 import com.timewallet.mvp.data.diagnostics.AiDiagnostics
 import com.timewallet.mvp.data.local.AiPreferences
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.AiReadPermissions
 import com.timewallet.mvp.domain.model.LedgerRecord
@@ -58,18 +59,21 @@ object WallyTodoAiPlanner {
         trustedHost: String? = null,
         connectionFactory: HttpOpener? = null,
         nowMs: () -> Long = { System.currentTimeMillis() },
-        tags: List<Tag> = emptyList()
+        tags: List<Tag> = emptyList(),
+        locale: AppLocale = AppLocale.VI
     ): TodoPlanOutcome {
+        val en = locale == AppLocale.EN
         val nowEpoch = nowMs()
         if (!aiReadPermissions.readTasks) {
             return TodoPlanOutcome.Blocked(
-                reasonVi = "Quyền đọc Công việc & Inbox đang tắt trong Cài đặt.",
+                reasonVi = if (en) "Tasks & Inbox read permission is disabled in Settings."
+                else "Quyền đọc Công việc & Inbox đang tắt trong Cài đặt.",
                 fault = AiFault.CONFIG
             )
         }
         val openTasks = tasks.filter { !it.isDone && it.status != TaskStatus.ARCHIVED }
-        val localRisks = AiTodoEngine.analyzeWorkloadAndRisks(openTasks, records, activeTimer, todayLocal, nowEpoch, zoneId)
-        val localProposals = AiTodoEngine.buildDeterministicTodoProposals(openTasks, records, activeTimer, todayLocal, nowEpoch, zoneId)
+        val localRisks = AiTodoEngine.analyzeWorkloadAndRisks(openTasks, records, activeTimer, todayLocal, nowEpoch, zoneId, locale)
+        val localProposals = AiTodoEngine.buildDeterministicTodoProposals(openTasks, records, activeTimer, todayLocal, nowEpoch, zoneId, locale)
         val localOrder = openTasks.sortedWith(
             compareBy<TaskItem>(
                 { if (it.dueDateLocal != null && it.dueDateLocal < todayLocal) 0 else 1 },
@@ -97,14 +101,18 @@ object WallyTodoAiPlanner {
             ApiKeyHygiene.check(cleanKey) != null
         ) {
             return TodoPlanOutcome.OfflineFallback(
-                report = localReport("Tổng hợp cục bộ (${openTasks.size} việc mở, ${localRisks.size} lưu ý) — chưa bật Cloud AI."),
-                reasonVi = "Chưa cấu hình hoặc chưa bật Cloud AI; đang dùng bộ lọc & cảnh báo rủi ro cục bộ."
+                report = localReport(
+                    if (en) "Local analysis (${openTasks.size} open tasks, ${localRisks.size} alerts) — Cloud AI is off."
+                    else "Tổng hợp cục bộ (${openTasks.size} việc mở, ${localRisks.size} lưu ý) — chưa bật Cloud AI."
+                ),
+                reasonVi = if (en) "Cloud AI isn't configured or enabled yet; using local triage and risk checks."
+                else "Chưa cấu hình hoặc chưa bật Cloud AI; đang dùng bộ lọc & cảnh báo rủi ro cục bộ."
             )
         }
         if (openTasks.isEmpty()) {
             return TodoPlanOutcome.OfflineFallback(
-                report = localReport("Hôm nay không còn công việc mở."),
-                reasonVi = "Chưa có To-do nào cần AI sắp xếp."
+                report = localReport(if (en) "No open tasks left for today." else "Hôm nay không còn công việc mở."),
+                reasonVi = if (en) "No open tasks for AI to prioritize." else "Chưa có To-do nào cần AI sắp xếp."
             )
         }
 
@@ -114,6 +122,7 @@ object WallyTodoAiPlanner {
         val contextObj = JSONObject().apply {
             put("today", todayLocal)
             put("nowHm", hmFormatter.format(nowTime))
+            put("language", if (en) "en" else "vi")
             put("tasks", JSONArray().apply {
                 openTasks.take(15).forEach { t ->
                     put(
@@ -146,6 +155,11 @@ object WallyTodoAiPlanner {
             }
         }
 
+        val languageDirective = if (en) {
+            "LANGUAGE: Reply in natural English for \"summary\", \"reason\", and \"suggestedSubtasks\". Preserve task titles verbatim."
+        } else {
+            "NGÔN NGỮ: Trả lời bằng tiếng Việt tự nhiên cho \"summary\", \"reason\" và \"suggestedSubtasks\". Giữ nguyên tiêu đề công việc gốc."
+        }
         val systemInstruction = """
             Bạn là Wally AI To-do Planner. Hãy phân tích danh sách công việc trong JSON và trả về ĐÚNG MỘT JSON object:
             {
@@ -164,8 +178,7 @@ object WallyTodoAiPlanner {
                 }
               ]
             }
-            QUY TẮC: Chỉ dùng đúng id từ danh sách; chỉ chọn khoảng giờ trống nằm trong freeGaps; tối đa 5 proposals; mọi thay đổi chỉ là ĐỀ XUẤT chờ người dùng duyệt. Tuyệt đối KHÔNG sửa deadline (dueDate/dueTime) của việc khi gợi ý SCHEDULE_INTO_GAP; nếu khung giờ đề xuất nằm sau hạn hoặc việc đã quá hạn thì phải ghi rõ hạn hiện tại, trạng thái quá hạn và việc khung đề xuất nằm sau hạn trong reason.
-        """.trimIndent()
+            """.trimIndent() + "\n" + languageDirective
 
         val requestId = AiDiagnostics.newRequestId()
         val endpoint = if (cleanBaseUrl.endsWith("/chat/completions")) cleanBaseUrl else "$cleanBaseUrl/chat/completions"

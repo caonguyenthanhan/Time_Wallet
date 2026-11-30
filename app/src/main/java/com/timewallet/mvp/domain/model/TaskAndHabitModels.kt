@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.model
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+
 /**
  * Dự án cá nhân tùy chọn giúp nhóm các Task liên quan (ví dụ: "Wally 2.0", "Sức khỏe", "Ôn thi").
  */
@@ -14,10 +16,18 @@ data class Project(
     val isArchived: Boolean get() = archivedAt != null
 }
 
-enum class TaskPriority(val labelVi: String, val badgeText: String, val sortWeight: Int) {
-    P1("Ưu tiên cao", "P1", 0),
-    P2("Trung bình", "P2", 1),
-    P3("Thấp", "P3", 2);
+enum class TaskPriority(
+    val labelVi: String,
+    val badgeText: String,
+    val sortWeight: Int,
+    val labelEn: String = labelVi
+) {
+    P1("Ưu tiên cao", "P1", 0, "High priority"),
+    P2("Trung bình", "P2", 1, "Medium"),
+    P3("Thấp", "P3", 2, "Low");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) labelEn else labelVi
 
     companion object {
         fun fromStorage(raw: String?): TaskPriority =
@@ -25,12 +35,15 @@ enum class TaskPriority(val labelVi: String, val badgeText: String, val sortWeig
     }
 }
 
-enum class TaskStatus(val labelVi: String) {
-    INBOX("Inbox"),
-    TODO("Cần làm"),
-    DOING("Đang làm"),
-    DONE("Đã xong"),
-    ARCHIVED("Lưu trữ");
+enum class TaskStatus(val labelVi: String, val labelEn: String = labelVi) {
+    INBOX("Inbox", "Inbox"),
+    TODO("Cần làm", "To do"),
+    DOING("Đang làm", "Doing"),
+    DONE("Đã xong", "Done"),
+    ARCHIVED("Lưu trữ", "Archived");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) labelEn else labelVi
 
     companion object {
         fun fromStorage(raw: String?): TaskStatus =
@@ -38,11 +51,22 @@ enum class TaskStatus(val labelVi: String) {
     }
 }
 
-enum class EisenhowerQuad(val labelVi: String, val shortHint: String) {
-    Q1("Gấp & Quan trọng", "Làm ngay"),
-    Q2("Quan trọng · Không gấp", "Lên lịch"),
-    Q3("Gấp · Ít quan trọng", "Thu gọn"),
-    Q4("Không gấp · Khác", "Cân nhắc bỏ");
+enum class EisenhowerQuad(
+    val labelVi: String,
+    val shortHint: String,
+    val labelEn: String = labelVi,
+    val shortHintEn: String = shortHint
+) {
+    Q1("Gấp & Quan trọng", "Làm ngay", "Urgent & Important", "Do now"),
+    Q2("Quan trọng · Không gấp", "Lên lịch", "Important · Not Urgent", "Schedule"),
+    Q3("Gấp · Ít quan trọng", "Thu gọn", "Urgent · Less Important", "Minimize"),
+    Q4("Không gấp · Khác", "Cân nhắc bỏ", "Not Urgent · Other", "Consider drop");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) labelEn else labelVi
+
+    fun localizedShortHint(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) shortHintEn else shortHint
 
     companion object {
         fun fromStorageOrNull(raw: String?): EisenhowerQuad? =
@@ -87,11 +111,14 @@ data class TaskItem(
         }
 }
 
-enum class HabitFrequency(val labelVi: String) {
-    DAILY("Hàng ngày"),
-    WEEKDAYS("T2–T6"),
-    CUSTOM_DAYS("Theo thứ"),
-    TIMES_PER_WEEK("Theo số lần/tuần");
+enum class HabitFrequency(val labelVi: String, val labelEn: String = labelVi) {
+    DAILY("Hàng ngày", "Daily"),
+    WEEKDAYS("T2–T6", "Mon–Fri"),
+    CUSTOM_DAYS("Theo thứ", "Custom days"),
+    TIMES_PER_WEEK("Theo số lần/tuần", "Times per week");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) labelEn else labelVi
 
     companion object {
         fun fromStorage(raw: String?): HabitFrequency =
@@ -126,10 +153,13 @@ data class HabitLog(
     val updatedAt: Long = 0L
 )
 
-enum class ThemeModePreference(val labelVi: String) {
-    SYSTEM("Theo máy"),
-    LIGHT("Sáng"),
-    DARK("Tối");
+enum class ThemeModePreference(val labelVi: String, val labelEn: String = labelVi) {
+    SYSTEM("Theo máy", "System"),
+    LIGHT("Sáng", "Light"),
+    DARK("Tối", "Dark");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) labelEn else labelVi
 
     companion object {
         fun fromStorage(raw: String?): ThemeModePreference =
@@ -137,10 +167,17 @@ enum class ThemeModePreference(val labelVi: String) {
     }
 }
 
-enum class FontScalePreference(val labelVi: String, val multiplier: Float) {
-    SMALL("Nhỏ", 0.86f),
-    MEDIUM("Vừa", 0.93f),
-    LARGE("To", 1.00f);
+enum class FontScalePreference(
+    val labelVi: String,
+    val multiplier: Float,
+    val labelEn: String = labelVi
+) {
+    SMALL("Nhỏ", 0.86f, "Small"),
+    MEDIUM("Vừa", 0.93f, "Medium"),
+    LARGE("To", 1.00f, "Large");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) labelEn else labelVi
 
     companion object {
         fun fromStorage(raw: String?): FontScalePreference =
@@ -186,10 +223,10 @@ data class AiReadPermissions(
     val readHabits: Boolean = true,
     val readGoals: Boolean = true
 ) {
-    fun enabledLabels(): List<String> = buildList {
-        if (readLedger) add("Sổ cái 24h")
-        if (readTasks) add("Công việc")
-        if (readHabits) add("Thói quen")
-        if (readGoals) add("Mục tiêu")
+    fun enabledLabels(locale: AppLocale = AppLocale.VI): List<String> = buildList {
+        if (readLedger) add(locale.tr("Sổ cái 24h", "24h Ledger"))
+        if (readTasks) add(locale.tr("Công việc", "Tasks"))
+        if (readHabits) add(locale.tr("Thói quen", "Habits"))
+        if (readGoals) add(locale.tr("Mục tiêu", "Goals"))
     }
 }

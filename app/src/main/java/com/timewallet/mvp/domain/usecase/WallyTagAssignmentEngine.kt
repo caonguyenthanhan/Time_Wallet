@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.AiReadPermissions
 import com.timewallet.mvp.domain.model.CategoryTimeBudget
@@ -45,32 +47,45 @@ object WallyTagAssignmentEngine {
     private val hmFmt = DateTimeFormatter.ofPattern("HH:mm")
     private val dmFmt = DateTimeFormatter.ofPattern("dd/MM")
 
-    private val assignVerbs = listOf("gan tag", "gan nhan", "doi tag", "chuyen tag", "sua tag", "cap nhat tag", "them tag")
-    private val removeVerbs = listOf("bo tag", "go tag", "xoa tag")
+    private val assignVerbs = listOf(
+        "gan tag", "gan nhan", "doi tag", "chuyen tag", "sua tag", "cap nhat tag", "them tag",
+        "assign tag", "add tag", "set tag", "tag session", "apply tag", "change tag", "switch tag", "update tag", "edit tag", "retag"
+    )
+    private val removeVerbs = listOf(
+        "bo tag", "go tag", "xoa tag",
+        "remove tag", "clear tag", "untag", "delete tag", "strip tag"
+    )
     private val existingRecordCues = listOf(
         "phien", "ban ghi", "hoat dong", "buoi", "luc ", "hom qua", "hom kia",
-        "sang nay", "trua nay", "chieu nay", "toi nay", "tuan nay", "cho cai ", "vao phien"
+        "sang nay", "trua nay", "chieu nay", "toi nay", "tuan nay", "cho cai ", "vao phien",
+        "session", "record", "entry", "activity", "yesterday", "2 days ago", "day before yesterday",
+        "this morning", "this afternoon", "this evening", "tonight", "this week", "to session", "from session"
     )
     private val stopWords = setOf(
         "gan", "doi", "chuyen", "sua", "cap", "nhat", "them", "bo", "go", "xoa",
         "tag", "nhan", "cho", "vao", "khoi", "cua", "o", "phien", "ban", "ghi",
         "hoat", "dong", "buoi", "luc", "ngay", "hom", "qua", "nay", "kia",
-        "sang", "trua", "chieu", "toi", "tuan", "nay", "thanh", "la", "giup",
-        "toi", "minh", "nhe", "nha", "duoc", "khong", "vua", "cu"
+        "sang", "trua", "chieu", "toi", "tuan", "thanh", "la", "giup",
+        "toi", "minh", "nhe", "nha", "duoc", "khong", "vua", "cu",
+        "assign", "add", "set", "apply", "change", "switch", "update", "edit", "remove", "clear", "delete", "untag",
+        "for", "to", "from", "of", "the", "a", "an", "my", "this", "that", "session", "record", "entry", "activity",
+        "today", "yesterday", "morning", "afternoon", "evening", "night", "week", "please", "can", "you"
     )
 
     fun isExistingSessionTagRequest(raw: String, tags: List<Tag>): Boolean {
         val norm = normalizeAscii(raw)
         if (norm.isEmpty()) return false
-        val hasAssign = assignVerbs.any { norm.contains(it) }
+        val explicitEnVerbTag = Rx.ascii("""(?:^|\s)tag\s+[a-z0-9]""").containsMatchIn(norm) &&
+            !Rx.ascii("""(?:create|new|make|delete|show|list|tao|moi|xem|danh sach)\s+tag\b""").containsMatchIn(norm)
+        val hasAssign = assignVerbs.any { norm.contains(it) } || explicitEnVerbTag
         val hasRemove = removeVerbs.any { norm.contains(it) }
         if (!hasAssign && !hasRemove) return false
         val hasSchedNew = WallyConversationEngine.hasSchedulingIntentWithoutTime(raw) ||
-            listOf("ngay mai", "xep lich", "dat lich", "sap xep", "len lich").any { norm.contains(it) }
+            listOf("ngay mai", "xep lich", "dat lich", "sap xep", "len lich", "tomorrow", "schedule", "plan for").any { norm.contains(it) }
         if (hasSchedNew) return false
         val explicitRecord = existingRecordCues.any { norm.contains(it) }
         // Nếu người dùng nói rõ "gắn tag IELTS cho Luyện nghe" (không phải tạo lịch mới) -> coi là gắn tag phiên cũ.
-        val hasCho = (" $norm ").contains(" cho ") || (" $norm ").contains(" vao ") || (" $norm ").contains(" khoi ")
+        val hasCho = listOf(" cho ", " vao ", " khoi ", " to ", " for ", " on ", " from ", " off ", " as ").any { (" $norm ").contains(it) }
         return explicitRecord || (hasAssign && hasCho) || (hasRemove && hasCho && tags.isNotEmpty())
     }
 
@@ -100,8 +115,10 @@ object WallyTagAssignmentEngine {
         records: List<LedgerRecord>,
         tags: List<Tag>,
         today: LocalDate,
-        zone: ZoneId
+        zone: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): TagAssignmentResolution {
+        val en = locale == AppLocale.EN
         val firstRaw = rawIntents.firstOrNull()
         val isExplicitCmd = isExistingSessionTagRequest(userText, tags)
         if (firstRaw == null && !isExplicitCmd) {
@@ -109,7 +126,8 @@ object WallyTagAssignmentEngine {
         }
         if (!perms.readLedger) {
             return TagAssignmentResolution.PermissionDenied(
-                "Chưa bật quyền AI đọc Sổ cái trong Cài đặt nên Wally chưa thể tìm phiên đã lưu để gắn Tag."
+                if (en) "AI Ledger read permission is disabled in Settings, so Wally cannot find saved sessions to tag."
+                else "Chưa bật quyền AI đọc Sổ cái trong Cài đặt nên Wally chưa thể tìm phiên đã lưu để gắn Tag."
             )
         }
 
@@ -132,9 +150,12 @@ object WallyTagAssignmentEngine {
             }
             fromUser ?: fromRaw ?: return TagAssignmentResolution.NotFound(
                 if (activeTags.isEmpty()) {
-                    "Bạn chưa tạo Tag nào. Hãy tạo Tag trong Cài đặt › Quản lý Tag trước."
+                    if (en) "You haven't created any tags yet. Create one in Settings › Tags first."
+                    else "Bạn chưa tạo Tag nào. Hãy tạo Tag trong Cài đặt › Quản lý Tag trước."
                 } else {
-                    "Wally chưa xác định được Tag bạn muốn gắn (${activeTags.take(5).joinToString(", ") { it.name }})."
+                    val sample = activeTags.take(5).joinToString(", ") { it.name }
+                    if (en) "Wally couldn't tell which tag you meant ($sample)."
+                    else "Wally chưa xác định được Tag bạn muốn gắn ($sample)."
                 }
             )
         }
@@ -179,30 +200,39 @@ object WallyTagAssignmentEngine {
         }.sortedWith(compareByDescending<Pair<LedgerRecord, Int>> { it.second }.thenByDescending { it.first.startedAt ?: it.first.createdAt })
 
         if (scored.isEmpty()) {
+            val action = if (en) (targetTag?.let { "assign tag ${it.name}" } ?: "remove the tag") else (targetTag?.let { "gắn tag ${it.name}" } ?: "bỏ tag")
             return TagAssignmentResolution.NotFound(
-                "Chưa tìm thấy phiên đã lưu nào khớp yêu cầu để ${targetTag?.let { "gắn tag ${it.name}" } ?: "bỏ tag"}. Bạn hãy nêu tên hoặc giờ/ngày cụ thể của phiên."
+                if (en) "No matching saved session found to $action. Mention the session title or time/date."
+                else "Chưa tìm thấy phiên đã lưu nào khớp yêu cầu để $action. Bạn hãy nêu tên hoặc giờ/ngày cụ thể của phiên."
             )
         }
 
         val topScore = scored.first().second
         val topCandidates = scored.filter { it.second == topScore }.map { it.first }
         if (topCandidates.size > 1) {
-            val tagPhrase = targetTag?.let { "gắn tag ${it.name}" } ?: "bỏ tag"
+            val tagPhrase = if (en) (targetTag?.let { "apply tag ${it.name}" } ?: "remove the tag") else (targetTag?.let { "gắn tag ${it.name}" } ?: "bỏ tag")
             val chips = topCandidates.take(3).map { rec ->
-                val hm = timeLabelOf(rec, zone)
-                "${targetTag?.let { "Gắn tag ${it.name}" } ?: "Bỏ tag"} cho \"${rec.title}\" (${rec.date} $hm)"
+                val hm = timeLabelOf(rec, zone, locale)
+                if (en) {
+                    val act = targetTag?.let { "Tag ${it.name}" } ?: "Remove tag"
+                    "$act on \"${rec.title}\" (${rec.date} $hm)"
+                } else {
+                    "${targetTag?.let { "Gắn tag ${it.name}" } ?: "Bỏ tag"} cho \"${rec.title}\" (${rec.date} $hm)"
+                }
             }
             return TagAssignmentResolution.Ambiguous(
-                question = "Có ${topCandidates.size} phiên khớp — bạn muốn $tagPhrase cho phiên nào?",
+                question = if (en) "${topCandidates.size} matching sessions — which one should I $tagPhrase?"
+                else "Có ${topCandidates.size} phiên khớp — bạn muốn $tagPhrase cho phiên nào?",
                 suggestions = chips
             )
         }
 
         val chosen = topCandidates.single()
         if (chosen.tagId == targetTag?.id) {
-            val tagLabel = targetTag?.name ?: "không gắn Tag"
+            val tagLabel = targetTag?.name ?: if (en) "untagged" else "không gắn Tag"
             return TagAssignmentResolution.NoChange(
-                "Phiên \"${chosen.title}\" (${chosen.date}) hiện đã mang $tagLabel rồi."
+                if (en) "Session \"${chosen.title}\" (${chosen.date}) already has $tagLabel."
+                else "Phiên \"${chosen.title}\" (${chosen.date}) hiện đã mang $tagLabel rồi."
             )
         }
 
@@ -210,9 +240,10 @@ object WallyTagAssignmentEngine {
         val periodStart = recDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val periodEnd = periodStart.plusDays(6)
         val periodLabel = if (!today.isBefore(periodStart) && !today.isAfter(periodEnd)) {
-            "tuần này"
+            if (en) "this week" else "tuần này"
         } else {
-            "tuần ${periodStart.format(dmFmt)}–${periodEnd.format(dmFmt)}"
+            if (en) "week ${AppTimeFormat.shortDate(periodStart, locale)}–${AppTimeFormat.shortDate(periodEnd, locale)}"
+            else "tuần ${periodStart.format(dmFmt)}–${periodEnd.format(dmFmt)}"
         }
         val prevTag = chosen.tagId?.let { tid -> tags.firstOrNull { it.id == tid } }
         val newCategoryKey = targetTag?.category?.key ?: chosen.category.key
@@ -223,7 +254,7 @@ object WallyTagAssignmentEngine {
                 recordId = chosen.id,
                 recordTitle = chosen.title,
                 recordDateLocal = chosen.date,
-                recordTimeLabel = timeLabelOf(chosen, zone),
+                recordTimeLabel = timeLabelOf(chosen, zone, locale),
                 recordDurationSeconds = chosen.durationSeconds,
                 previousTagId = chosen.tagId,
                 previousTagName = prevTag?.name,
@@ -248,8 +279,10 @@ object WallyTagAssignmentEngine {
         activeTimer: ActiveTimerSession?,
         zone: ZoneId,
         nowEpochMs: Long,
-        wasUndone: Boolean
+        wasUndone: Boolean,
+        locale: AppLocale = AppLocale.VI
     ): ChatAnswer {
+        val en = locale == AppLocale.EN
         val periodStart = runCatching { LocalDate.parse(token.affectedPeriodStart) }.getOrDefault(LocalDate.now(zone))
         val periodEnd = runCatching { LocalDate.parse(token.affectedPeriodEnd) }.getOrDefault(periodStart.plusDays(6))
         val queryPeriod = QueryPeriod(periodStart, periodEnd, token.affectedPeriodLabel, QueryPeriodKind.WEEK)
@@ -275,7 +308,8 @@ object WallyTagAssignmentEngine {
                 activeTimer = activeTimer,
                 budgets = budgets,
                 tags = tags,
-                goals = goals
+                goals = goals,
+                locale = locale
             )
         } else {
             val cat = TimeCategory.fromKeyOrDefault(if (wasUndone) token.previousCategoryKey else token.appliedCategoryKey)
@@ -291,36 +325,49 @@ object WallyTagAssignmentEngine {
                 activeTimer = activeTimer,
                 budgets = budgets,
                 tags = tags,
-                goals = goals
+                goals = goals,
+                locale = locale
             )
         }
 
         val headline = if (wasUndone) {
-            "↶ Đã hoàn tác gắn tag cho \"${token.recordTitle}\""
+            if (en) "↶ Undid tag change for \"${token.recordTitle}\""
+            else "↶ Đã hoàn tác gắn tag cho \"${token.recordTitle}\""
         } else if (token.appliedTagName != null) {
-            "✓ Đã gắn tag ${token.appliedTagName} cho \"${token.recordTitle}\""
+            if (en) "✓ Applied tag ${token.appliedTagName} to \"${token.recordTitle}\""
+            else "✓ Đã gắn tag ${token.appliedTagName} cho \"${token.recordTitle}\""
         } else {
-            "✓ Đã bỏ tag khỏi \"${token.recordTitle}\""
+            if (en) "✓ Removed tag from \"${token.recordTitle}\""
+            else "✓ Đã bỏ tag khỏi \"${token.recordTitle}\""
         }
 
         val lines = buildList {
             if (wasUndone) {
-                add("Tag khôi phục: ${token.previousTagName ?: "Chưa gắn Tag"}")
+                val restored = token.previousTagName ?: if (en) "Untagged" else "Chưa gắn Tag"
+                add(if (en) "Restored tag: $restored" else "Tag khôi phục: $restored")
             } else {
-                val fromName = token.previousTagName ?: "Chưa gắn Tag"
-                val toName = token.appliedTagName ?: "Không gắn Tag"
-                add("Cập nhật Tag: $fromName → $toName")
+                val fromName = token.previousTagName ?: if (en) "Untagged" else "Chưa gắn Tag"
+                val toName = token.appliedTagName ?: if (en) "Untagged" else "Không gắn Tag"
+                add(if (en) "Tag updated: $fromName → $toName" else "Cập nhật Tag: $fromName → $toName")
             }
             add(updatedTotals.headline)
             updatedTotals.lines.take(3).forEach { add(it) }
         }
 
         return ChatAnswer(
-            question = if (wasUndone) "Hoàn tác gắn Tag" else "Cập nhật Tag cho phiên đã lưu",
+            question = if (wasUndone) {
+                if (en) "Undo tag update" else "Hoàn tác gắn Tag"
+            } else {
+                if (en) "Update tag on saved session" else "Cập nhật Tag cho phiên đã lưu"
+            },
             headline = headline,
             lines = lines,
             notes = updatedTotals.notes,
-            label = if (wasUndone) "Đã hoàn tác" else "Đã cập nhật & tính lại",
+            label = if (wasUndone) {
+                if (en) "Undone" else "Đã hoàn tác"
+            } else {
+                if (en) "Updated & recalculated" else "Đã cập nhật & tính lại"
+            },
             undoToken = token.copy(undone = wasUndone)
         )
     }
@@ -348,15 +395,16 @@ object WallyTagAssignmentEngine {
     private fun startHmOf(record: LedgerRecord, zone: ZoneId): String? =
         record.startedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime().format(hmFmt) }
 
-    private fun timeLabelOf(record: LedgerRecord, zone: ZoneId): String {
+    private fun timeLabelOf(record: LedgerRecord, zone: ZoneId, locale: AppLocale = AppLocale.VI): String {
         val s = record.startedAt
         val e = record.endedAt
         return if (s != null && e != null) {
             val st = Instant.ofEpochMilli(s).atZone(zone).toLocalTime().format(hmFmt)
             val en = Instant.ofEpochMilli(e).atZone(zone).toLocalTime().format(hmFmt)
-            "$st–$en (${LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds)})"
+            "$st–$en (${LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds, locale)})"
         } else {
-            "Chưa gắn giờ (${LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds)})"
+            val dur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds, locale)
+            if (locale == AppLocale.EN) "Unplaced ($dur)" else "Chưa gắn giờ ($dur)"
         }
     }
 
@@ -370,10 +418,12 @@ object WallyTagAssignmentEngine {
                 if (parsed != null && !parsed.isAfter(today)) return parsed
             }
         return when {
-            norm.contains("hom kia") -> today.minusDays(2)
-            norm.contains("hom qua") || norm.contains("dem qua") -> today.minusDays(1)
+            norm.contains("hom kia") || norm.contains("day before yesterday") || norm.contains("2 days ago") -> today.minusDays(2)
+            norm.contains("hom qua") || norm.contains("dem qua") || norm.contains("yesterday") || norm.contains("last night") -> today.minusDays(1)
             norm.contains("hom nay") || norm.contains("sang nay") || norm.contains("trua nay") ||
-                norm.contains("chieu nay") || norm.contains("toi nay") -> today
+                norm.contains("chieu nay") || norm.contains("toi nay") ||
+                norm.contains("today") || norm.contains("this morning") || norm.contains("this afternoon") ||
+                norm.contains("this evening") || norm.contains("tonight") -> today
             else -> null
         }
     }

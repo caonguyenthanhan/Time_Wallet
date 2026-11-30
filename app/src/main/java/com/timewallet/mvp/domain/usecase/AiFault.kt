@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+
 /**
  * Nguồn của kết quả (WALLY API-FIRST):
  * - CLOUD: đã gọi Cloud AI (kể cả khi lỗi);
@@ -8,22 +10,81 @@ package com.timewallet.mvp.domain.usecase
  */
 enum class OutcomeSource { LOCAL, CLOUD, NOT_CONFIGURED }
 
-/** Lớp lỗi khi gọi AI. Thông điệp ngắn, tiếng Việt, không chứa nội dung riêng tư hay khóa. */
-enum class AiFault(val messageVi: String, val retryable: Boolean) {
-    OFFLINE("Không kết nối được mạng hoặc máy chủ AI. Bạn vẫn có thể Ghi thủ công.", true),
-    TLS("Kết nối bảo mật (TLS) với máy chủ AI thất bại. Kiểm tra giờ hệ thống và Base URL.", false),
-    TIMEOUT("Máy chủ AI phản hồi quá chậm.", true),
-    AUTH("Máy chủ từ chối khóa API (401/403). Kiểm tra khóa và quyền truy cập.", false),
-    NOT_FOUND("Không tìm thấy endpoint hoặc model (404). Kiểm tra Base URL và tên model.", false),
-    RATE_LIMIT("Máy chủ AI đang giới hạn tốc độ (429).", true),
-    SERVER("Máy chủ AI đang gặp lỗi (5xx).", true),
-    MALFORMED("AI trả về dữ liệu không hợp lệ nên không có đề xuất nào từ AI được dùng.", false),
-    CANCELLED("Đã hủy phân tích.", false),
-    UNKNOWN("Không thể kết nối máy chủ AI. Hãy thử lại hoặc Ghi thủ công.", false),
-    NOT_CONFIGURED("Wally cần khóa API và bật AI để hiểu và trả lời. Mở ⚙ để nhập khóa. Bạn vẫn có thể Ghi thủ công.", false),
-    CONFIG("Cấu hình AI chưa hợp lệ: Base URL phải bắt đầu bằng https:// và khớp host của khóa. Mở ⚙ để kiểm tra.", false),
-    KEY_INVALID("Khóa API có ký tự không hợp lệ (thường do dán thừa dấu cách, xuống dòng hoặc dấu gạch lạ). Mở ⚙ và dán lại khóa.", false),
-    GUARD_UNAVAILABLE("Bộ kiểm tra an toàn của Wally không khởi tạo được trên máy này, nên chưa gửi gì lên AI và chưa tạo đề xuất nào. Bạn vẫn có thể Ghi thủ công.", false)
+/** Lớp lỗi khi gọi AI. Thông điệp ngắn gọn theo ngôn ngữ ứng dụng, không chứa nội dung riêng tư hay khóa. */
+enum class AiFault(val messageVi: String, val messageEn: String, val retryable: Boolean) {
+    OFFLINE(
+        "Không kết nối được mạng hoặc máy chủ AI. Bạn vẫn có thể Ghi thủ công.",
+        "Couldn't reach the network or AI server. You can still log manually.",
+        true
+    ),
+    TLS(
+        "Kết nối bảo mật (TLS) với máy chủ AI thất bại. Kiểm tra giờ hệ thống và Base URL.",
+        "Secure connection (TLS) to the AI server failed. Check device clock and Base URL.",
+        false
+    ),
+    TIMEOUT(
+        "Máy chủ AI phản hồi quá chậm.",
+        "The AI server took too long to respond.",
+        true
+    ),
+    AUTH(
+        "Máy chủ từ chối khóa API (401/403). Kiểm tra khóa và quyền truy cập.",
+        "API key was rejected (401/403). Verify your key and permissions.",
+        false
+    ),
+    NOT_FOUND(
+        "Không tìm thấy endpoint hoặc model (404). Kiểm tra Base URL và tên model.",
+        "Endpoint or model not found (404). Check Base URL and model name.",
+        false
+    ),
+    RATE_LIMIT(
+        "Máy chủ AI đang giới hạn tốc độ (429).",
+        "The AI server rate-limited requests (429).",
+        true
+    ),
+    SERVER(
+        "Máy chủ AI đang gặp lỗi (5xx).",
+        "The AI server encountered an error (5xx).",
+        true
+    ),
+    MALFORMED(
+        "AI trả về dữ liệu không hợp lệ nên không có đề xuất nào từ AI được dùng.",
+        "AI returned an invalid response shape, so no proposals were applied.",
+        false
+    ),
+    CANCELLED(
+        "Đã hủy phân tích.",
+        "Analysis cancelled.",
+        false
+    ),
+    UNKNOWN(
+        "Không thể kết nối máy chủ AI. Hãy thử lại hoặc Ghi thủ công.",
+        "Couldn't reach the AI server. Try again or log manually.",
+        false
+    ),
+    NOT_CONFIGURED(
+        "Wally cần khóa API và bật AI để hiểu và trả lời. Mở ⚙ để nhập khóa. Bạn vẫn có thể Ghi thủ công.",
+        "Wally needs an API key and AI enabled to respond. Open ⚙ to configure, or log manually.",
+        false
+    ),
+    CONFIG(
+        "Cấu hình AI chưa hợp lệ: Base URL phải bắt đầu bằng https:// và khớp host của khóa. Mở ⚙ để kiểm tra.",
+        "Invalid AI configuration: Base URL must use https:// and match the trusted key host.",
+        false
+    ),
+    KEY_INVALID(
+        "Khóa API có ký tự không hợp lệ (thường do dán thừa dấu cách, xuống dòng hoặc dấu gạch lạ). Mở ⚙ và dán lại khóa.",
+        "API key contains invalid characters (check extra spaces or line breaks in ⚙).",
+        false
+    ),
+    GUARD_UNAVAILABLE(
+        "Bộ kiểm tra an toàn của Wally không khởi tạo được trên máy này, nên chưa gửi gì lên AI và chưa tạo đề xuất nào. Bạn vẫn có thể Ghi thủ công.",
+        "Wally's safety guards failed to initialize locally, so no AI request was sent. You can still log manually.",
+        false
+    );
+
+    fun localizedMessage(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) messageEn else messageVi
 }
 
 /** Trạng thái bộ nhớ đệm prompt suy ra từ trường `usage` mà nhà cung cấp trả về. KHÔNG đoán khi nhà cung cấp không báo. */

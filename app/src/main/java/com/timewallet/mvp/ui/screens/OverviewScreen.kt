@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.timewallet.mvp.data.local.ManualEntryDraft
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.LedgerRecord
 import com.timewallet.mvp.domain.model.TimeBudgetProgress
 import com.timewallet.mvp.domain.model.TimeCategory
@@ -50,6 +51,8 @@ import com.timewallet.mvp.domain.usecase.DayLedgerStats
 import com.timewallet.mvp.domain.usecase.LedgerAnalyticsCalculator
 import com.timewallet.mvp.domain.usecase.WallyGreeting
 import com.timewallet.mvp.ui.AppTab
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletClarificationBg
 import com.timewallet.mvp.ui.theme.WalletDangerSolid
@@ -84,9 +87,10 @@ fun Compact24hWalletCard(
     onOpenDailyReview: () -> Unit = {},
     onOpenTasksInbox: () -> Unit = {}
 ) {
+    val appLocale = LocalAppLocale.current
     val summary = remember(todayStats) { DashboardSummary.from(todayStats) }
-    val fmt = LedgerAnalyticsCalculator::formatHoursMinutesFromSeconds
-    val fmtCompact = LedgerAnalyticsCalculator::formatCompactDurationSeconds
+    val fmt: (Long) -> String = { secs -> AppTimeFormat.compactDuration(secs, appLocale) }
+    val fmtCompact: (Long) -> String = { secs -> LedgerAnalyticsCalculator.formatCompactDurationSeconds(secs, appLocale) }
     val recordedFormatted = fmt(summary.recordedSeconds)
     val totalDayHoursLabel = "${todayStats.calendarDaySeconds / 3600L}h"
     val inDayRecordedSeconds = (summary.recordedSeconds - overnightCarryoverSeconds).coerceAtLeast(0L)
@@ -100,7 +104,11 @@ fun Compact24hWalletCard(
             .background(WalletMintTint)
             .border(1.dp, WalletStroke, RoundedCornerShape(14.dp))
             .walletClickable(
-                onClickLabel = if (expanded) "Thu gọn ví 24 giờ" else "Mở rộng chi tiết ví 24 giờ"
+                onClickLabel = if (expanded) {
+                    tr("Thu gọn ví 24 giờ", "Collapse 24h wallet")
+                } else {
+                    tr("Mở rộng chi tiết ví 24 giờ", "Expand 24h wallet details")
+                }
             ) { expanded = !expanded }
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -115,7 +123,7 @@ fun Compact24hWalletCard(
                 horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
-                    text = "Đã ghi",
+                    text = tr("Đã ghi", "Logged"),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = WalletMuted,
@@ -147,7 +155,12 @@ fun Compact24hWalletCard(
                     .height(7.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(WalletUntrackedBar)
-                    .describe("Ví 24h hôm nay ($todayDateLocal): đã ghi $recordedFormatted"),
+                    .describe(
+                        tr(
+                            "Ví 24h hôm nay ($todayDateLocal): đã ghi $recordedFormatted",
+                            "24h Wallet today ($todayDateLocal): logged $recordedFormatted"
+                        )
+                    ),
                 horizontalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 if (todayStats.timedSeconds > 0L) {
@@ -177,7 +190,7 @@ fun Compact24hWalletCard(
             }
             if (inboxTaskCount > 0) {
                 WalletPill(
-                    onClickLabel = "Mở hộp việc Inbox",
+                    onClickLabel = tr("Mở hộp việc Inbox", "Open Inbox tasks"),
                     containerColor = WalletMintSoft,
                     borderColor = WalletStroke,
                     contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
@@ -208,7 +221,10 @@ fun Compact24hWalletCard(
             ) {
                 if (overnightCarryoverSeconds > 0L) {
                     Text(
-                        text = "Trong ngày ${fmtCompact(inDayRecordedSeconds)} · +${fmtCompact(overnightCarryoverSeconds)} qua đêm",
+                        text = tr(
+                            "Trong ngày ${fmtCompact(inDayRecordedSeconds)} · +${fmtCompact(overnightCarryoverSeconds)} qua đêm",
+                            "In-day ${fmtCompact(inDayRecordedSeconds)} · +${fmtCompact(overnightCarryoverSeconds)} overnight"
+                        ),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = WalletInk,
@@ -218,7 +234,7 @@ fun Compact24hWalletCard(
                 }
                 if (plannedTodaySeconds > 0L) {
                     Text(
-                        text = "Dự kiến ${fmtCompact(plannedTodaySeconds)}",
+                        text = tr("Dự kiến ${fmtCompact(plannedTodaySeconds)}", "Planned ${fmtCompact(plannedTodaySeconds)}"),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = WalletMintAccent,
@@ -228,7 +244,7 @@ fun Compact24hWalletCard(
                 }
                 if (summary.untimedSeconds > 0L) {
                     Text(
-                        text = "Chưa gắn giờ ${fmtCompact(summary.untimedSeconds)}",
+                        text = tr("Chưa gắn giờ ${fmtCompact(summary.untimedSeconds)}", "Untimed ${fmtCompact(summary.untimedSeconds)}"),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = WalletMuted,
@@ -245,11 +261,11 @@ fun Compact24hWalletCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("Đã ghi có giờ ${fmt(todayStats.timedSeconds)}", fontSize = 12.sp, color = WalletInk, maxLines = 1, softWrap = false)
-                    Text("Chưa ghi ${fmt(todayStats.untrackedPastSeconds)}", fontSize = 12.sp, color = WalletMuted, maxLines = 1, softWrap = false)
-                    Text("Còn lại ${fmt(todayStats.remainingDaySeconds)}", fontSize = 12.sp, color = WalletMintAccent, maxLines = 1, softWrap = false)
+                    Text(tr("Đã ghi có giờ ${fmt(todayStats.timedSeconds)}", "Logged timed ${fmt(todayStats.timedSeconds)}"), fontSize = 12.sp, color = WalletInk, maxLines = 1, softWrap = false)
+                    Text(tr("Chưa ghi ${fmt(todayStats.untrackedPastSeconds)}", "Untracked ${fmt(todayStats.untrackedPastSeconds)}"), fontSize = 12.sp, color = WalletMuted, maxLines = 1, softWrap = false)
+                    Text(tr("Còn lại ${fmt(todayStats.remainingDaySeconds)}", "Remaining ${fmt(todayStats.remainingDaySeconds)}"), fontSize = 12.sp, color = WalletMintAccent, maxLines = 1, softWrap = false)
                     if (plannedTodaySeconds > 0L) {
-                        Text("Dự kiến riêng ${fmt(plannedTodaySeconds)}", fontSize = 12.sp, color = WalletMintAccent, maxLines = 1, softWrap = false)
+                        Text(tr("Dự kiến riêng ${fmt(plannedTodaySeconds)}", "Planned ${fmt(plannedTodaySeconds)}"), fontSize = 12.sp, color = WalletMintAccent, maxLines = 1, softWrap = false)
                     }
                 }
                 Row(
@@ -257,13 +273,13 @@ fun Compact24hWalletCard(
                     horizontalArrangement = Arrangement.End
                 ) {
                     WalletPill(
-                        onClickLabel = "Mở phản tư cuối ngày",
+                        onClickLabel = tr("Mở phản tư cuối ngày", "Open Daily Review"),
                         containerColor = WalletMintDark,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         onClick = onOpenDailyReview
                     ) {
                         Text(
-                            text = "Phản tư cuối ngày",
+                            text = tr("Phản tư cuối ngày", "Daily Review"),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -274,7 +290,10 @@ fun Compact24hWalletCard(
                 }
                 if (summary.recordedExceedsDay) {
                     Text(
-                        text = "Tổng đã ghi nhận vượt quá độ dài của ngày; các hoạt động có giờ và chưa gắn giờ có thể trùng nhau.",
+                        text = tr(
+                            "Tổng đã ghi nhận vượt quá độ dài của ngày; các hoạt động có giờ và chưa gắn giờ có thể trùng nhau.",
+                            "Total logged time exceeds 24 hours; timed and untimed entries may overlap."
+                        ),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = WalletWarningText
@@ -303,18 +322,18 @@ fun OverviewScreen(
     onOpenProfileSettings: () -> Unit = {},
     onNavigateToTab: (AppTab) -> Unit
 ) {
-    val dateHeader = remember(todayDateLocal) {
+    val appLocale = LocalAppLocale.current
+    val dateHeader = remember(todayDateLocal, appLocale) {
         try {
-            LocalDate.parse(todayDateLocal)
-                .format(DateTimeFormatter.ofPattern("EEEE, dd/MM", Locale("vi", "VN")))
+            AppTimeFormat.shortDate(LocalDate.parse(todayDateLocal), appLocale)
                 .replaceFirstChar { it.uppercase() }
         } catch (_: Exception) {
-            "Hôm nay"
+            appLocale.tr("Hôm nay", "Today")
         }
     }
     val summary = remember(todayStats) { DashboardSummary.from(todayStats) }
     val greetingHour = remember(todayDateLocal) { LocalTime.now().hour }
-    val fmt = LedgerAnalyticsCalculator::formatHoursMinutesFromSeconds
+    val fmt: (Long) -> String = { secs -> AppTimeFormat.compactDuration(secs, appLocale) }
     val recordedFormatted = fmt(summary.recordedSeconds)
     val totalDayHoursLabel = "${todayStats.calendarDaySeconds / 3600L}h"
 
@@ -330,14 +349,15 @@ fun OverviewScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val openSettingsCd = tr("Mở hồ sơ và giới thiệu app", "Open Profile & Settings")
             WallyMascotAvatar(
                 size = 40.dp,
-                contentDescription = "Mở hồ sơ và giới thiệu app",
-                modifier = Modifier.walletClickable(onClickLabel = "Mở hồ sơ và giới thiệu app", onClick = onOpenProfileSettings)
+                contentDescription = openSettingsCd,
+                modifier = Modifier.walletClickable(onClickLabel = openSettingsCd, onClick = onOpenProfileSettings)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = WallyGreeting.dashboardLine(greetingHour),
+                    text = WallyGreeting.dashboardLine(greetingHour, appLocale),
                     fontSize = 16.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletInk,
@@ -348,14 +368,14 @@ fun OverviewScreen(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(100.dp))
-                    .background(Color.White)
-                    .border(1.dp, com.timewallet.mvp.ui.theme.WalletStroke, RoundedCornerShape(100.dp))
-                    .walletClickable(onClickLabel = "Thêm giờ thủ công", onClick = onAddManual)
+                    .background(WalletCardBg)
+                    .border(1.dp, WalletStroke, RoundedCornerShape(100.dp))
+                    .walletClickable(onClickLabel = tr("Thêm giờ thủ công", "Log time manually"), onClick = onAddManual)
                     .padding(horizontal = 11.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "+ Ghi giờ",
+                    text = tr("+ Ghi giờ", "+ Log"),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletMintDark,
@@ -380,14 +400,14 @@ fun OverviewScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "VÍ THỜI GIAN HÔM NAY",
+                        text = tr("VÍ THỜI GIAN HÔM NAY", "TODAY'S TIME WALLET"),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 1.2.sp,
                         color = Color(0xFFCDEBDD)
                     )
                     Text(
-                        text = "Quỹ $totalDayHoursLabel",
+                        text = tr("Quỹ $totalDayHoursLabel", "$totalDayHoursLabel budget"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFCDEBDD)
@@ -406,7 +426,7 @@ fun OverviewScreen(
                         softWrap = false
                     )
                     Text(
-                        text = "đã ghi nhận",
+                        text = tr("đã ghi nhận", "logged"),
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color.White.copy(alpha = 0.86f),
@@ -420,7 +440,12 @@ fun OverviewScreen(
                         .height(10.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color.White.copy(alpha = 0.18f))
-                        .describe("Đã ghi nhận $recordedFormatted trên $totalDayHoursLabel của ngày"),
+                        .describe(
+                            tr(
+                                "Đã ghi nhận $recordedFormatted trên $totalDayHoursLabel của ngày",
+                                "Logged $recordedFormatted of today's $totalDayHoursLabel"
+                            )
+                        ),
                     horizontalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     val totalDaySecs = todayStats.calendarDaySeconds.coerceAtLeast(1L).toFloat()
@@ -453,20 +478,23 @@ fun OverviewScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Có giờ ${fmt(todayStats.timedSeconds)}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.92f))
-                    Text("Chưa ghi ${fmt(todayStats.untrackedPastSeconds)}", fontSize = 11.sp, color = Color(0xFFCDEBDD))
-                    Text("Còn lại ${fmt(todayStats.remainingDaySeconds)}", fontSize = 11.sp, color = Color(0xFFCDEBDD))
+                    Text(tr("Có giờ ${fmt(todayStats.timedSeconds)}", "Timed ${fmt(todayStats.timedSeconds)}"), fontSize = 11.sp, color = Color.White.copy(alpha = 0.92f))
+                    Text(tr("Chưa ghi ${fmt(todayStats.untrackedPastSeconds)}", "Untracked ${fmt(todayStats.untrackedPastSeconds)}"), fontSize = 11.sp, color = Color(0xFFCDEBDD))
+                    Text(tr("Còn lại ${fmt(todayStats.remainingDaySeconds)}", "Remaining ${fmt(todayStats.remainingDaySeconds)}"), fontSize = 11.sp, color = Color(0xFFCDEBDD))
                 }
                 if (summary.untimedSeconds > 0L || summary.plannedSeconds > 0L) {
                     val extras = buildList {
-                        if (summary.untimedSeconds > 0L) add("Chưa gắn giờ ${fmt(summary.untimedSeconds)}")
-                        if (summary.plannedSeconds > 0L) add("Dự kiến ${fmt(summary.plannedSeconds)}")
+                        if (summary.untimedSeconds > 0L) add(tr("Chưa gắn giờ ${fmt(summary.untimedSeconds)}", "Untimed ${fmt(summary.untimedSeconds)}"))
+                        if (summary.plannedSeconds > 0L) add(tr("Dự kiến ${fmt(summary.plannedSeconds)}", "Planned ${fmt(summary.plannedSeconds)}"))
                     }.joinToString(" · ")
                     Text(text = extras, fontSize = 11.sp, color = Color(0xFFD9F3E6))
                 }
                 if (summary.recordedExceedsDay) {
                     Text(
-                        text = "Tổng đã ghi nhận vượt quá độ dài của ngày; các hoạt động có giờ và chưa gắn giờ có thể trùng nhau.",
+                        text = tr(
+                            "Tổng đã ghi nhận vượt quá độ dài của ngày; các hoạt động có giờ và chưa gắn giờ có thể trùng nhau.",
+                            "Total logged time exceeds 24 hours; timed and untimed entries may overlap."
+                        ),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFFFE9B8)
@@ -488,17 +516,19 @@ fun OverviewScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Cần xác nhận (${pendingActionRecords.size})",
+                        text = tr("Cần xác nhận (${pendingActionRecords.size})", "Needs confirmation (${pendingActionRecords.size})"),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletInk
                     )
                     Text(
-                        text = "Xem ›",
+                        text = tr("Xem ›", "See all ›"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletMintAccent,
-                        modifier = Modifier.walletClickable(onClickLabel = "Xem Lịch trình") { onNavigateToTab(AppTab.SCHEDULE) }
+                        modifier = Modifier.walletClickable(onClickLabel = tr("Xem Lịch trình", "Open Schedule")) {
+                            onNavigateToTab(AppTab.SCHEDULE)
+                        }
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -519,18 +549,22 @@ fun OverviewScreen(
 
         if (pendingManualDraft != null) {
             var confirmCleanOverviewDraft by remember { mutableStateOf(false) }
-            val catLabel = pendingManualDraft.categoryKey?.let { TimeCategory.fromKeyOrNull(it)?.displayName } ?: "Chưa chọn nhóm"
+            val catLabel = pendingManualDraft.categoryKey?.let { TimeCategory.fromKeyOrNull(it)?.localizedName(appLocale) }
+                ?: tr("Chưa chọn nhóm", "Uncategorized")
             val summaryTitle = pendingManualDraft.note.ifBlank { catLabel }
             SoftCard(padding = 12.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Bản nháp đang nhập dở: $summaryTitle · ${pendingManualDraft.dateLocal}",
+                        text = tr(
+                            "Bản nháp đang nhập dở: $summaryTitle · ${pendingManualDraft.dateLocal}",
+                            "Unfinished draft: $summaryTitle · ${pendingManualDraft.dateLocal}"
+                        ),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletInk
                     )
                     Text(
-                        text = "Chưa ghi vào sổ cái và chưa tính vào thống kê.",
+                        text = tr("Chưa ghi vào sổ cái và chưa tính vào thống kê.", "Not yet saved or counted in statistics."),
                         fontSize = 11.5.sp,
                         color = WalletMuted
                     )
@@ -539,14 +573,14 @@ fun OverviewScreen(
                             onClick = { confirmCleanOverviewDraft = true },
                             modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                         ) {
-                            Text("Clean · Xóa nháp", color = WalletDangerText, fontSize = 12.sp)
+                            Text(tr("Clean · Xóa nháp", "Discard draft"), color = WalletDangerText, fontSize = 12.sp)
                         }
                         Button(
                             onClick = onResumeManualDraft,
                             colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                             modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                         ) {
-                            Text("Tiếp tục nhập", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(tr("Tiếp tục nhập", "Resume"), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
                 }
@@ -555,10 +589,13 @@ fun OverviewScreen(
                 AlertDialog(
                     onDismissRequest = { confirmCleanOverviewDraft = false },
                     containerColor = WalletCardBg,
-                    title = { Text("Xóa bản nháp đang nhập dở?", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+                    title = { Text(tr("Xóa bản nháp đang nhập dở?", "Discard draft?"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
                     text = {
                         Text(
-                            "Nội dung nháp \"$summaryTitle\" sẽ bị xóa sạch để bắt đầu ghi nhận mới.",
+                            tr(
+                                "Nội dung nháp \"$summaryTitle\" sẽ bị xóa sạch để bắt đầu ghi nhận mới.",
+                                "Draft \"$summaryTitle\" will be cleared so you can start fresh."
+                            ),
                             fontSize = 12.5.sp,
                             color = WalletMuted
                         )
@@ -570,11 +607,11 @@ fun OverviewScreen(
                                 onCleanManualDraft()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = WalletDangerSolid, contentColor = Color.White)
-                        ) { Text("Xóa nháp", fontWeight = FontWeight.Bold) }
+                        ) { Text(tr("Xóa nháp", "Discard"), fontWeight = FontWeight.Bold) }
                     },
                     dismissButton = {
                         TextButton(onClick = { confirmCleanOverviewDraft = false }) {
-                            Text("Giữ lại", color = WalletMuted)
+                            Text(tr("Giữ lại", "Keep"), color = WalletMuted)
                         }
                     }
                 )
@@ -584,8 +621,8 @@ fun OverviewScreen(
         // Donut phân bổ theo danh mục (chặt chẽ, không khoảng trống thừa).
         SoftCard(padding = 14.dp) {
             SectionTitle(
-                text = "Phân bổ theo danh mục",
-                actionText = "Thống kê ›",
+                text = tr("Phân bổ theo danh mục", "Category breakdown"),
+                actionText = tr("Thống kê ›", "Insights ›"),
                 onAction = { onNavigateToTab(AppTab.MORE) }
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -602,30 +639,34 @@ fun OverviewScreen(
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = "Chưa có giờ nào được ghi hôm nay.",
+                            text = tr("Chưa có giờ nào được ghi hôm nay.", "No hours logged today."),
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = WalletInk
                         )
-                        Text(text = "Bấm '+ Ghi giờ', bật Đồng hồ hoặc hỏi Wally.", fontSize = 12.sp, color = WalletMuted)
+                        Text(
+                            text = tr("Bấm '+ Ghi giờ', bật Đồng hồ hoặc hỏi Wally.", "Tap '+ Log', start a Timer, or ask Wally."),
+                            fontSize = 12.sp,
+                            color = WalletMuted
+                        )
                     }
                 }
             } else {
                 val displaySlices = remember(summary.slices) { capDonutSlices(summary.slices, maxSlices = 6) }
                 var selectedSliceIndex by remember(displaySlices) { mutableStateOf<Int?>(null) }
                 val selectedSlice = selectedSliceIndex?.let { displaySlices.getOrNull(it) }
-                val donutDescription = displaySlices.joinToString(", ") { "${it.category.displayName} ${it.percent}%" }
+                val donutDescription = displaySlices.joinToString(", ") { "${it.category.localizedName(appLocale)} ${it.percent}%" }
                 DonutWithLegend(
                     slices = displaySlices,
                     centerTop = selectedSlice?.let { fmt(it.seconds) } ?: recordedFormatted,
-                    centerBottom = selectedSlice?.let { "${it.category.displayName} · ${it.percent}%" } ?: "đã ghi nhận",
-                    description = "Biểu đồ phân bổ theo danh mục: $donutDescription",
+                    centerBottom = selectedSlice?.let { "${it.category.localizedName(appLocale)} · ${it.percent}%" } ?: tr("đã ghi nhận", "logged"),
+                    description = tr("Biểu đồ phân bổ theo danh mục: $donutDescription", "Category breakdown chart: $donutDescription"),
                     selectedIndex = selectedSliceIndex,
                     onSelectSlice = { selectedSliceIndex = it }
                 ) {
                     displaySlices.forEachIndexed { idx, slice ->
                         LegendRow(
-                            label = slice.category.displayName,
+                            label = slice.category.localizedName(appLocale),
                             value = fmt(slice.seconds),
                             dot = Color(slice.category.colorHex),
                             category = slice.category,
@@ -643,16 +684,16 @@ fun OverviewScreen(
         // Hoạt động gần đây (gọn 3 mục + mở Lịch trình).
         SoftCard(padding = 12.dp) {
             SectionTitle(
-                text = "Hoạt động gần đây",
-                actionText = "Xem Lịch trình →",
+                text = tr("Hoạt động gần đây", "Recent activities"),
+                actionText = tr("Xem Lịch trình →", "Open Schedule →"),
                 onAction = { onNavigateToTab(AppTab.SCHEDULE) }
             )
             Spacer(modifier = Modifier.height(6.dp))
             if (recentRecords.isEmpty()) {
                 EmptyState(
                     glyph = WalletGlyph.LIST,
-                    title = "Chưa có hoạt động nào",
-                    hint = "Hoạt động bạn ghi sẽ hiện ở đây."
+                    title = tr("Chưa có hoạt động nào", "No activities yet"),
+                    hint = tr("Hoạt động bạn ghi sẽ hiện ở đây.", "Entries you record will show up here.")
                 )
             } else {
                 val nowMs = System.currentTimeMillis()
@@ -664,7 +705,7 @@ fun OverviewScreen(
                         todayDateLocal = todayDateLocal,
                         showEditAndDelete = false
                     )
-                    if (idx < shown.lastIndex) HorizontalDivider(color = Color(0xFFEFF2EE))
+                    if (idx < shown.lastIndex) HorizontalDivider(color = WalletDivider)
                 }
             }
         }

@@ -54,12 +54,15 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.Tag
 import com.timewallet.mvp.domain.model.TimeCategory
 import com.timewallet.mvp.domain.usecase.ManualEntry
 import com.timewallet.mvp.domain.usecase.TimeRange
 import com.timewallet.mvp.ui.ManualEntryState
 import com.timewallet.mvp.ui.ManualMode
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletDangerSolid
 import com.timewallet.mvp.ui.theme.WalletDangerText
@@ -97,6 +100,7 @@ fun ManualEntrySheet(
     onDismiss: () -> Unit,
     onClean: () -> Unit = {}
 ) {
+    val appLocale = LocalAppLocale.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showDatePicker by remember(state.sessionId) { mutableStateOf(false) }
     var showCategories by remember(state.sessionId) { mutableStateOf(false) }
@@ -115,7 +119,8 @@ fun ManualEntrySheet(
             if (state.endIsNow) TimeRange.End.Now else TimeRange.End.At(state.endText),
             nowHm,
             isToday,
-            allowEndNowFromYesterday = isYesterday
+            allowEndNowFromYesterday = isYesterday,
+            locale = appLocale
         )
     } else null
 
@@ -150,17 +155,17 @@ fun ManualEntrySheet(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "+ Ghi mới",
+                            text = tr("+ Ghi mới", "+ Log"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = WalletMintAccent
                         )
                     }
-                    Text("Bạn đã làm gì?", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
+                    Text(tr("Bạn đã làm gì?", "What did you do?"), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
                 }
                 if (hasDraftData) {
                     Text(
-                        "Tự động lưu nháp",
+                        tr("Tự động lưu nháp", "Draft auto-saved"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = WalletMintAccent
@@ -177,7 +182,7 @@ fun ManualEntrySheet(
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "Thuộc công việc: $linkedTaskTitle",
+                        text = tr("Thuộc công việc: $linkedTaskTitle", "Linked task: $linkedTaskTitle"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletMintAccent
@@ -189,8 +194,8 @@ fun ManualEntrySheet(
             OutlinedTextField(
                 value = state.note,
                 onValueChange = { v -> onChange { it.copy(note = v.take(ManualEntry.MAX_NOTE_LENGTH)) } },
-                label = { Text("Tiêu đề / ghi nhanh (vd: Đọc sách 30 phút)") },
-                placeholder = { Text("Đọc sách, Code UI, Nghỉ trưa…", fontSize = 13.sp) },
+                label = { Text(tr("Tiêu đề / ghi nhanh (vd: Đọc sách 30 phút)", "Title / quick note (e.g. Read book 30m)")) },
+                placeholder = { Text(tr("Đọc sách, Code UI, Nghỉ trưa…", "Reading, Coding UI, Lunch break…"), fontSize = 13.sp) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -210,7 +215,7 @@ fun ManualEntrySheet(
                         border = BorderStroke(1.dp, WalletStroke),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .walletClickable(onClickLabel = "Áp nhanh ${quickSuggestion.cleanTitle}") {
+                            .walletClickable(onClickLabel = tr("Áp nhanh ${quickSuggestion.cleanTitle}", "Quick apply ${quickSuggestion.cleanTitle}")) {
                                 val (h, m) = ManualEntry.split(mins)
                                 val hasClockBounds = quickSuggestion.startHm != null && quickSuggestion.endHm != null
                                 onChange { cur ->
@@ -243,19 +248,20 @@ fun ManualEntrySheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             qCat?.let { CategoryIcon(it, size = 16.dp, tint = WalletMintAccent) }
+                            val durStr = AppTimeFormat.compactMinutes(mins, appLocale)
                             val rangeDesc = if (quickSuggestion.startHm != null && quickSuggestion.endHm != null) {
-                                "${quickSuggestion.startHm}–${quickSuggestion.endHm} (${TimeRange.formatDuration(mins)})"
+                                "${quickSuggestion.startHm}–${quickSuggestion.endHm} ($durStr)"
                             } else {
-                                "${TimeRange.formatDuration(mins)} (chỉ thời lượng)"
+                                tr("$durStr (chỉ thời lượng)", "$durStr (duration only)")
                             }
                             Text(
-                                text = "Áp nhanh: ${quickSuggestion.cleanTitle} · $rangeDesc",
+                                text = tr("Áp nhanh: ${quickSuggestion.cleanTitle} · $rangeDesc", "Quick fill: ${quickSuggestion.cleanTitle} · $rangeDesc"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = WalletMintAccent,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text("Áp", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = WalletMintAccent)
+                            Text(tr("Áp", "Apply"), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = WalletMintAccent)
                         }
                     }
                 }
@@ -275,7 +281,7 @@ fun ManualEntrySheet(
                     OutlinedTextField(
                         value = state.newTagName,
                         onValueChange = { v -> onChange { it.copy(newTagName = v.take(40)) } },
-                        label = { Text("Tên Tag mới") },
+                        label = { Text(tr("Tên Tag mới", "New tag name")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -284,26 +290,29 @@ fun ManualEntrySheet(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                         modifier = Modifier.heightIn(min = 56.dp)
-                    ) { Text("Tạo") }
+                    ) { Text(tr("Tạo", "Create")) }
                 }
-                Text("Tag mới thuộc nhóm đang chọn bên dưới.", fontSize = 11.5.sp, color = WalletMuted)
+                Text(tr("Tag mới thuộc nhóm đang chọn bên dưới.", "The new tag belongs to the category selected below."), fontSize = 11.5.sp, color = WalletMuted)
             }
 
             // Nhóm: đi theo Tag; hiện gọn một dòng, bấm để đổi (hoặc chọn nhóm khi không dùng Tag).
             val cat = TimeCategory.fromKeyOrNull(state.categoryKey)
             if (state.tagId == null || showCategories || cat == null || state.creatingTag) {
-                SmallLabel(if (state.tagId == null) "Danh mục" else "Đổi nhóm")
+                SmallLabel(if (state.tagId == null) tr("Danh mục", "Category") else tr("Đổi nhóm", "Change category"))
                 CategoryChoiceRow(state.categoryKey) { k -> onChange { it.copy(categoryKey = k) } }
             } else {
                 TextButton(onClick = { showCategories = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         CategoryIcon(category = cat, size = 15.dp, tint = WalletMintAccent)
-                        Text("Nhóm: ${cat.displayName} · đổi", fontSize = 12.5.sp)
+                        Text(tr("Nhóm: ${cat.localizedName(appLocale)} · đổi", "Category: ${cat.localizedName(appLocale)} · change"), fontSize = 12.5.sp)
                     }
                 }
             }
 
-            SmallLabel(if (isBatchMultiSlot) "Khung giờ đã chọn (${state.batchSlots.size} khoảng độc lập)" else "Bạn nhớ theo cách nào?")
+            SmallLabel(
+                if (isBatchMultiSlot) tr("Khung giờ đã chọn (${state.batchSlots.size} khoảng độc lập)", "Selected slots (${state.batchSlots.size} independent blocks)")
+                else tr("Bạn nhớ theo cách nào?", "How do you recall it?")
+            )
             if (isBatchMultiSlot) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -333,8 +342,12 @@ fun ManualEntrySheet(
                             }
                         }
                         val batchMins = state.batchSlots.sumOf { it.durationMinutes }
+                        val batchDurStr = AppTimeFormat.compactMinutes(batchMins, appLocale)
                         Text(
-                            text = "Tạo ${state.batchSlots.size} bản ghi riêng cùng tiêu đề/danh mục · Tổng ${TimeRange.formatDuration(batchMins)}",
+                            text = tr(
+                                "Tạo ${state.batchSlots.size} bản ghi riêng cùng tiêu đề/danh mục · Tổng $batchDurStr",
+                                "Creates ${state.batchSlots.size} separate entries with the same title/category · Total $batchDurStr"
+                            ),
                             fontSize = 11.5.sp,
                             color = WalletMuted
                         )
@@ -342,8 +355,16 @@ fun ManualEntrySheet(
                 }
             } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ChoiceChip("Khoảng giờ", state.mode == ManualMode.RANGE, "Nhập giờ bắt đầu và kết thúc") { onChange { it.copy(mode = ManualMode.RANGE) } }
-                ChoiceChip("Thời lượng", state.mode == ManualMode.DURATION, "Chỉ nhập số phút đã dùng") { onChange { it.copy(mode = ManualMode.DURATION) } }
+                ChoiceChip(
+                    tr("Khoảng giờ", "Time range"),
+                    state.mode == ManualMode.RANGE,
+                    tr("Nhập giờ bắt đầu và kết thúc", "Enter start and end time")
+                ) { onChange { it.copy(mode = ManualMode.RANGE) } }
+                ChoiceChip(
+                    tr("Thời lượng", "Duration only"),
+                    state.mode == ManualMode.DURATION,
+                    tr("Chỉ nhập số phút đã dùng", "Enter elapsed duration only")
+                ) { onChange { it.copy(mode = ManualMode.DURATION) } }
             }
 
             if (state.mode == ManualMode.RANGE) {
@@ -351,7 +372,7 @@ fun ManualEntrySheet(
                     OutlinedTextField(
                         value = state.startText,
                         onValueChange = { v -> onChange { it.copy(startText = v.filter(Char::isDigit).take(4)) } },
-                        label = { Text("Bắt đầu") },
+                        label = { Text(tr("Bắt đầu", "Start")) },
                         placeholder = { Text("14:00") },
                         singleLine = true,
                         visualTransformation = TimeDigitsTransformation,
@@ -359,9 +380,9 @@ fun ManualEntrySheet(
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
-                        value = if (state.endIsNow) "Bây giờ ($nowHm)" else state.endText,
+                        value = if (state.endIsNow) tr("Bây giờ ($nowHm)", "Now ($nowHm)") else state.endText,
                         onValueChange = { v -> onChange { it.copy(endText = v.filter(Char::isDigit).take(4), endIsNow = false) } },
-                        label = { Text("Kết thúc") },
+                        label = { Text(tr("Kết thúc", "End")) },
                         placeholder = { Text("15:12") },
                         singleLine = true,
                         readOnly = state.endIsNow,
@@ -372,7 +393,11 @@ fun ManualEntrySheet(
                 }
                 if (isToday || isYesterday) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ChoiceChip("Kết thúc: Bây giờ", state.endIsNow, "Giờ kết thúc là bây giờ") { onChange { it.copy(endIsNow = !it.endIsNow, endText = "") } }
+                        ChoiceChip(
+                            tr("Kết thúc: Bây giờ", "End: Now"),
+                            state.endIsNow,
+                            tr("Giờ kết thúc là bây giờ", "Set end time to now")
+                        ) { onChange { it.copy(endIsNow = !it.endIsNow, endText = "") } }
                     }
                 }
                 when (rangePreview) {
@@ -385,10 +410,11 @@ fun ManualEntrySheet(
                             (epochPair != null && epochPair.first > nowMs)
                         val isOngoingRange = !isFutureRange && epochPair != null &&
                             epochPair.first <= nowMs && epochPair.second > nowMs
+                        val durLabel = AppTimeFormat.compactMinutes(rangePreview.minutes, appLocale)
                         Text(
-                            "= ${TimeRange.formatDuration(rangePreview.minutes)} (${rangePreview.startHm}–${rangePreview.endHm}${if (rangePreview.crossesMidnight) ", qua nửa đêm" else ""})",
+                            "= $durLabel (${rangePreview.startHm}–${rangePreview.endHm}${if (rangePreview.crossesMidnight) tr(", qua nửa đêm", ", crosses midnight") else ""})",
                             fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = WalletMint,
-                            modifier = Modifier.semantics { contentDescription = "Thời lượng tự tính ${TimeRange.formatDuration(rangePreview.minutes)}" }
+                            modifier = Modifier.semantics { contentDescription = appLocale.tr("Thời lượng tự tính $durLabel", "Calculated duration $durLabel") }
                         )
                         if (isFutureRange) {
                             Row(
@@ -397,31 +423,42 @@ fun ManualEntrySheet(
                             ) {
                                 GlyphIcon(WalletGlyph.NOTIFY, color = Color(0xFFA24C18), size = 14.dp)
                                 Text(
-                                    "Dự kiến · chưa tính vào thời gian thực tế; sẽ nhắc xác nhận lúc ${rangePreview.endHm}.",
+                                    tr(
+                                        "Dự kiến · chưa tính vào thời gian thực tế; sẽ nhắc xác nhận lúc ${rangePreview.endHm}.",
+                                        "Planned · excluded from actual totals; confirmation reminder at ${rangePreview.endHm}."
+                                    ),
                                     fontSize = 11.5.sp, color = Color(0xFFA24C18)
                                 )
                             }
                         } else if (isOngoingRange) {
                             val elapsedMins = ((nowMs - epochPair!!.first).coerceAtLeast(0L) / 60_000L).toInt()
+                            val elapsedStr = AppTimeFormat.compactMinutes(elapsedMins, appLocale)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 GlyphIcon(WalletGlyph.NOTIFY, color = Color(0xFF185FA5), size = 14.dp)
                                 Text(
-                                    "Đang diễn ra · hiện đã qua ${TimeRange.formatDuration(elapsedMins)}; sẽ nhắc xác nhận lúc ${rangePreview.endHm}.",
+                                    tr(
+                                        "Đang diễn ra · hiện đã qua $elapsedStr; sẽ nhắc xác nhận lúc ${rangePreview.endHm}.",
+                                        "In progress · $elapsedStr elapsed; confirmation reminder at ${rangePreview.endHm}."
+                                    ),
                                     fontSize = 11.5.sp, color = Color(0xFF185FA5)
                                 )
                             }
                         }
                     }
                     is TimeRange.Result.Invalid -> Text(rangePreview.message, fontSize = 12.sp, color = Color(0xFFB3261E))
-                    null -> Text("Nhập hai mốc giờ, Wally tự tính số phút.", fontSize = 12.sp, color = WalletMuted)
+                    null -> Text(
+                        tr("Nhập hai mốc giờ, Wally tự tính số phút.", "Enter start and end times; Wally calculates the duration."),
+                        fontSize = 12.sp, color = WalletMuted
+                    )
                 }
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     ManualEntry.PRESET_MINUTES.forEach { m ->
-                        ChoiceChip(ManualEntry.presetLabel(m), totalMinutes == m, "Thời lượng ${ManualEntry.presetLabel(m)}") {
+                        val pLabel = ManualEntry.presetLabel(m, appLocale)
+                        ChoiceChip(pLabel, totalMinutes == m, tr("Thời lượng $pLabel", "Duration $pLabel")) {
                             val (h, min) = ManualEntry.split(m)
                             onChange { it.copy(hoursText = h.toString(), minutesText = min.toString()) }
                         }
@@ -431,13 +468,13 @@ fun ManualEntrySheet(
                     OutlinedTextField(
                         value = state.hoursText,
                         onValueChange = { v -> onChange { it.copy(hoursText = v.filter(Char::isDigit).take(2)) } },
-                        label = { Text("Giờ") }, singleLine = true,
+                        label = { Text(tr("Giờ", "Hours")) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = state.minutesText,
                         onValueChange = { v -> onChange { it.copy(minutesText = v.filter(Char::isDigit).take(2)) } },
-                        label = { Text("Phút") }, singleLine = true,
+                        label = { Text(tr("Phút", "Minutes")) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f)
                     )
                 }
@@ -446,24 +483,32 @@ fun ManualEntrySheet(
 
             if (!isBatchMultiSlot) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ChoiceChip("Hôm nay", selectedDate == today, "Ngày hôm nay") { onChange { it.copy(dateLocal = today.toString(), endIsNow = it.endIsNow) } }
-                    ChoiceChip("Hôm qua", selectedDate == today.minusDays(1), "Ngày hôm qua") { onChange { it.copy(dateLocal = today.minusDays(1).toString(), endIsNow = it.endIsNow) } }
-                    ChoiceChip("Ngày mai", selectedDate == today.plusDays(1), "Ngày mai (Dự kiến)") { onChange { it.copy(dateLocal = today.plusDays(1).toString(), endIsNow = false) } }
+                    ChoiceChip(tr("Hôm nay", "Today"), selectedDate == today, tr("Ngày hôm nay", "Today")) { onChange { it.copy(dateLocal = today.toString(), endIsNow = it.endIsNow) } }
+                    ChoiceChip(tr("Hôm qua", "Yesterday"), selectedDate == today.minusDays(1), tr("Ngày hôm qua", "Yesterday")) { onChange { it.copy(dateLocal = today.minusDays(1).toString(), endIsNow = it.endIsNow) } }
+                    ChoiceChip(tr("Ngày mai", "Tomorrow"), selectedDate == today.plusDays(1), tr("Ngày mai (Dự kiến)", "Tomorrow (Planned)")) { onChange { it.copy(dateLocal = today.plusDays(1).toString(), endIsNow = false) } }
                     ChoiceChip(
-                        text = "Ngày khác: " + selectedDate.format(DateTimeFormatter.ofPattern("dd/MM")),
+                        text = tr("Ngày khác: ", "Other: ") + AppTimeFormat.shortMonthDay(selectedDate, appLocale),
                         selected = selectedDate != today && selectedDate != today.minusDays(1) && selectedDate != today.plusDays(1),
-                        description = "Chọn ngày khác",
+                        description = tr("Chọn ngày khác", "Pick another date"),
                         onClick = { showDatePicker = true }
                     )
                 }
             }
             if (isBatchMultiSlot || !selectedDate.isAfter(today)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChoiceChip("Lưu làm Dự kiến", state.saveAsPlanned, "Lưu ở trạng thái Dự kiến, chưa tính vào thực tế") {
+                    ChoiceChip(
+                        tr("Lưu làm Dự kiến", "Save as Planned"),
+                        state.saveAsPlanned,
+                        tr("Lưu ở trạng thái Dự kiến, chưa tính vào thực tế", "Save as Planned; excluded from actuals")
+                    ) {
                         onChange { it.copy(saveAsPlanned = !it.saveAsPlanned) }
                     }
                     if (!state.saveAsPlanned && !selectedDate.isAfter(today)) {
-                        ChoiceChip("Đánh dấu lãng phí", state.isMarkedWaste, "Đưa vào tầng Lãng phí trên biểu đồ 24h") {
+                        ChoiceChip(
+                            tr("Đánh dấu lãng phí", "Mark as Waste"),
+                            state.isMarkedWaste,
+                            tr("Đưa vào tầng Lãng phí trên biểu đồ 24h", "Include in Waste tier on the 24h breakdown")
+                        ) {
                             onChange { it.copy(isMarkedWaste = !it.isMarkedWaste) }
                         }
                     }
@@ -476,7 +521,7 @@ fun ManualEntrySheet(
             if (state.error != null) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
-                    modifier = Modifier.semantics { contentDescription = "Lỗi: ${state.error}" },
+                    modifier = Modifier.semantics { contentDescription = appLocale.tr("Lỗi: ${state.error}", "Error: ${state.error}") },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -496,7 +541,11 @@ fun ManualEntrySheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (hasDraftData) "Thoát sẽ giữ nháp · Clean để làm mới" else "Nháp tự lưu khi bạn nhập",
+                    text = if (hasDraftData) {
+                        tr("Thoát sẽ giữ nháp · Clean để làm mới", "Close keeps draft · Clear to reset")
+                    } else {
+                        tr("Nháp tự lưu khi bạn nhập", "Draft auto-saves as you type")
+                    },
                     fontSize = 11.5.sp,
                     color = WalletMuted,
                     modifier = Modifier.weight(1f)
@@ -506,11 +555,11 @@ fun ManualEntrySheet(
                     enabled = !state.saving,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Clean · Xóa nhập liệu" }
+                        .semantics { contentDescription = appLocale.tr("Clean · Xóa nhập liệu", "Clear draft") }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         GlyphIcon(WalletGlyph.ERASER, color = WalletDangerText, size = 15.dp)
-                        Text("Clean · Xóa nhập liệu", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WalletDangerText)
+                        Text(tr("Clean · Xóa nhập liệu", "Clear draft"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WalletDangerText)
                     }
                 }
             }
@@ -523,15 +572,15 @@ fun ManualEntrySheet(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 52.dp)
-                        .semantics { contentDescription = "Thoát và giữ bản nháp" }
-                ) { Text("Thoát") }
+                        .semantics { contentDescription = appLocale.tr("Thoát và giữ bản nháp", "Close and keep draft") }
+                ) { Text(tr("Thoát", "Close")) }
                 Button(
                     onClick = onSave,
                     enabled = !state.saving,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                     modifier = Modifier.weight(1f).heightIn(min = 52.dp)
-                ) { Text(if (state.saving) "Đang lưu…" else "Lưu", fontWeight = FontWeight.Bold) }
+                ) { Text(if (state.saving) tr("Đang lưu…", "Saving…") else tr("Lưu", "Save"), fontWeight = FontWeight.Bold) }
             }
             Spacer(modifier = Modifier.height(10.dp))
         }
@@ -541,10 +590,13 @@ fun ManualEntrySheet(
         AlertDialog(
             onDismissRequest = { showCleanConfirm = false },
             containerColor = WalletCardBg,
-            title = { Text("Xóa nhập liệu đang có?", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+            title = { Text(tr("Xóa nhập liệu đang có?", "Clear current draft?"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
             text = {
                 Text(
-                    "Toàn bộ nội dung nháp đang nhập (tag, nhóm, ngày, giờ, ghi chú và tùy chọn) sẽ bị xóa sạch để bắt đầu mới. Hoạt động đã lưu không bị ảnh hưởng.",
+                    tr(
+                        "Toàn bộ nội dung nháp đang nhập (tag, nhóm, ngày, giờ, ghi chú và tùy chọn) sẽ bị xóa sạch để bắt đầu mới. Hoạt động đã lưu không bị ảnh hưởng.",
+                        "All unsaved draft fields (tag, category, date, time, notes, and options) will be cleared. Saved activities are not affected."
+                    ),
                     fontSize = 12.5.sp,
                     color = WalletMuted
                 )
@@ -557,12 +609,12 @@ fun ManualEntrySheet(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = WalletDangerSolid, contentColor = Color.White)
                 ) {
-                    Text("Xóa nhập liệu", fontWeight = FontWeight.Bold)
+                    Text(tr("Xóa nhập liệu", "Clear draft"), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCleanConfirm = false }) {
-                    Text("Giữ lại", color = WalletMuted)
+                    Text(tr("Giữ lại", "Keep draft"), color = WalletMuted)
                 }
             }
         )
@@ -582,9 +634,9 @@ fun ManualEntrySheet(
                         onChange { it.copy(dateLocal = d.toString(), endIsNow = if (allowNow) it.endIsNow else false) }
                     }
                     showDatePicker = false
-                }) { Text("Chọn") }
+                }) { Text(tr("Chọn", "Select")) }
             },
-            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Hủy") } }
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text(tr("Hủy", "Cancel")) } }
         ) { DatePicker(state = pickerState) }
     }
 }

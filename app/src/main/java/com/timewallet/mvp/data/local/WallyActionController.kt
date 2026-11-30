@@ -68,6 +68,7 @@ object WallyActionController {
         val appContext = context.applicationContext
         val db = TimeWalletDatabase.getInstance(appContext)
         val store = TimerAndSettingsStore(appContext)
+        val loc = TimerAndSettingsStore.resolveAppLocale(appContext)
 
         val records = db.ledgerDao().getAllRecordsSnapshot().map { it.toDomain() }
         val taskEntities = db.taskDao().getAllTasksSnapshot()
@@ -92,7 +93,8 @@ object WallyActionController {
             zoneId = ZoneId.systemDefault(),
             aiReadPermissions = perms,
             cachedAiReport = cachedReport,
-            aiEnabled = aiPrefs.optInEnabled && aiPrefs.apiKey.isNotBlank()
+            aiEnabled = aiPrefs.optInEnabled && aiPrefs.apiKey.isNotBlank(),
+            locale = loc
         )
     }
 
@@ -105,7 +107,9 @@ object WallyActionController {
         withContext(Dispatchers.IO) {
             val appContext = context.applicationContext
             val store = TimerAndSettingsStore(appContext)
-            val active = store.loadActiveTimer() ?: return@withContext ActionOutcome.Blocked("Không có phiên đang chạy.")
+            val loc = TimerAndSettingsStore.resolveAppLocale(appContext)
+            val active = store.loadActiveTimer()
+                ?: return@withContext ActionOutcome.Blocked(loc.tr("Không có phiên đang chạy.", "No active timer running."))
             val nowMs = System.currentTimeMillis()
             val nowElapsed = SystemClock.elapsedRealtime()
             val bootCount = TimerAndSettingsStore.readDeviceBootCount(appContext)
@@ -123,10 +127,16 @@ object WallyActionController {
                     zone = zone,
                     tagId = active.tagId,
                     taskId = active.taskId,
-                    habitId = active.habitId
+                    habitId = active.habitId,
+                    locale = loc
                 )
                 if (res is TimerCommitResult.Overlap) {
-                    return@withContext ActionOutcome.Blocked("Phiên vừa chạy trùng lịch trên Sổ cái — mở app để đối soát trước khi tạm dừng.")
+                    return@withContext ActionOutcome.Blocked(
+                        loc.tr(
+                            "Phiên vừa chạy trùng lịch trên Sổ cái — mở app để đối soát trước khi tạm dừng.",
+                            "Session overlaps with an existing entry — open the app to review before pausing."
+                        )
+                    )
                 }
                 if (res is TimerCommitResult.Invalid) {
                     return@withContext ActionOutcome.Blocked(res.message)
@@ -150,7 +160,12 @@ object WallyActionController {
             )
             syncFocusPinFromStore(appContext)
             notifyAllWidgets(appContext)
-            ActionOutcome.Ok("Đã tạm dừng \"${active.title}\" và lưu đoạn đã đo.")
+            ActionOutcome.Ok(
+                loc.tr(
+                    "Đã tạm dừng \"${active.title}\" và lưu đoạn đã đo.",
+                    "Paused \"${active.title}\" and saved the measured segment."
+                )
+            )
         }
     }
 
@@ -158,10 +173,12 @@ object WallyActionController {
         withContext(Dispatchers.IO) {
             val appContext = context.applicationContext
             val store = TimerAndSettingsStore(appContext)
+            val loc = TimerAndSettingsStore.resolveAppLocale(appContext)
             if (store.loadActiveTimer() != null) {
-                return@withContext ActionOutcome.Blocked("Đồng hồ đang chạy.")
+                return@withContext ActionOutcome.Blocked(loc.tr("Đồng hồ đang chạy.", "Timer is already running."))
             }
-            val paused = store.loadPausedTimer() ?: return@withContext ActionOutcome.Blocked("Không có phiên đang tạm dừng.")
+            val paused = store.loadPausedTimer()
+                ?: return@withContext ActionOutcome.Blocked(loc.tr("Không có phiên đang tạm dừng.", "No paused session."))
             val session = ActiveTimerSession(
                 title = paused.title,
                 categoryKey = paused.categoryKey,
@@ -178,7 +195,7 @@ object WallyActionController {
             store.saveActiveTimer(session)
             syncFocusPinFromStore(appContext)
             notifyAllWidgets(appContext)
-            ActionOutcome.Ok("Tiếp tục đo \"${paused.title}\".")
+            ActionOutcome.Ok(loc.tr("Tiếp tục đo \"${paused.title}\".", "Resumed \"${paused.title}\"."))
         }
     }
 
@@ -186,19 +203,22 @@ object WallyActionController {
         withContext(Dispatchers.IO) {
             val appContext = context.applicationContext
             val store = TimerAndSettingsStore(appContext)
+            val loc = TimerAndSettingsStore.resolveAppLocale(appContext)
             val active = store.loadActiveTimer() ?: run {
                 val paused = store.loadPausedTimer()
                 if (paused != null) {
                     store.savePausedTimer(null, immediate = true)
                     notifyAllWidgets(appContext)
-                    return@withContext ActionOutcome.Ok("Đã hoàn tất phiên \"${paused.title}\".")
+                    return@withContext ActionOutcome.Ok(
+                        loc.tr("Đã hoàn tất phiên \"${paused.title}\".", "Finished \"${paused.title}\".")
+                    )
                 }
-                return@withContext ActionOutcome.Blocked("Không có phiên đang chạy.")
+                return@withContext ActionOutcome.Blocked(loc.tr("Không có phiên đang chạy.", "No active timer running."))
             }
             val nowMs = System.currentTimeMillis()
             val snap = active.computeElapsedSeconds(nowMs, SystemClock.elapsedRealtime(), TimerAndSettingsStore.readDeviceBootCount(appContext))
             if (snap.elapsedSeconds < 1L) {
-                return@withContext ActionOutcome.Blocked("Đồng hồ cần chạy ít nhất 1 giây.")
+                return@withContext ActionOutcome.Blocked(loc.tr("Đồng hồ cần chạy ít nhất 1 giây.", "Timer needs at least 1 second."))
             }
             val zone = runCatching { ZoneId.of(active.timezone) }.getOrDefault(ZoneId.systemDefault())
             val res = TimerCommit.run(
@@ -210,7 +230,8 @@ object WallyActionController {
                 zone = zone,
                 tagId = active.tagId,
                 taskId = active.taskId,
-                habitId = active.habitId
+                habitId = active.habitId,
+                locale = loc
             )
             when (res) {
                 is TimerCommitResult.Saved, TimerCommitResult.AlreadyCommitted -> {
@@ -218,9 +239,19 @@ object WallyActionController {
                     store.savePausedTimer(null, immediate = true)
                     syncFocusPinFromStore(appContext)
                     notifyAllWidgets(appContext)
-                    ActionOutcome.Ok("Đã lưu \"${active.title}\" vào Sổ cái.")
+                    ActionOutcome.Ok(
+                        loc.tr(
+                            "Đã lưu \"${active.title}\" vào Sổ cái.",
+                            "Saved \"${active.title}\" to ledger."
+                        )
+                    )
                 }
-                is TimerCommitResult.Overlap -> ActionOutcome.Blocked("Bị trùng lịch trên Sổ cái — mở app để đối soát.")
+                is TimerCommitResult.Overlap -> ActionOutcome.Blocked(
+                    loc.tr(
+                        "Bị trùng lịch trên Sổ cái — mở app để đối soát.",
+                        "Time overlap detected — open the app to resolve."
+                    )
+                )
                 is TimerCommitResult.Invalid -> ActionOutcome.Blocked(res.message)
             }
         }
@@ -237,10 +268,16 @@ object WallyActionController {
         withContext(Dispatchers.IO) {
             val appContext = context.applicationContext
             val store = TimerAndSettingsStore(appContext)
+            val loc = TimerAndSettingsStore.resolveAppLocale(appContext)
             if (store.loadActiveTimer() != null) {
-                return@withContext ActionOutcome.Blocked("Đang có phiên chạy — hãy tạm dừng hoặc lưu trước.")
+                return@withContext ActionOutcome.Blocked(
+                    loc.tr(
+                        "Đang có phiên chạy — hãy tạm dừng hoặc lưu trước.",
+                        "A timer is already running — pause or save it first."
+                    )
+                )
             }
-            val cleanTitle = title.trim().ifEmpty { category.displayName }
+            val cleanTitle = title.trim().ifEmpty { category.localizedName(loc) }
             val session = ActiveTimerSession(
                 title = cleanTitle,
                 categoryKey = category.key,
@@ -256,16 +293,17 @@ object WallyActionController {
             store.saveActiveTimer(session)
             syncFocusPinFromStore(appContext)
             notifyAllWidgets(appContext)
-            ActionOutcome.Ok("▶ Đang đo: $cleanTitle")
+            ActionOutcome.Ok(loc.tr("▶ Đang đo: $cleanTitle", "▶ Tracking: $cleanTitle"))
         }
     }
 
     suspend fun toggleTaskDone(context: Context, taskId: String): ActionOutcome = mutex.withLock {
         withContext(Dispatchers.IO) {
             val appContext = context.applicationContext
+            val loc = TimerAndSettingsStore.resolveAppLocale(appContext)
             val dao = TimeWalletDatabase.getInstance(appContext).taskDao()
             val entity = dao.getAllTasksSnapshot().firstOrNull { it.id == taskId }
-                ?: return@withContext ActionOutcome.Blocked("Không tìm thấy công việc.")
+                ?: return@withContext ActionOutcome.Blocked(loc.tr("Không tìm thấy công việc.", "Task not found."))
             val subs = dao.getAllSubtasksSnapshot().filter { it.taskId == taskId }.map { it.toDomain() }
             val domain: TaskItem = entity.toDomain(subs)
             val becomingDone = !domain.isDone
@@ -277,17 +315,26 @@ object WallyActionController {
             )
             dao.upsertTask(TaskEntity.fromDomain(updated))
             notifyAllWidgets(appContext)
-            ActionOutcome.Ok(if (becomingDone) "✓ Đã xong \"${updated.title}\"." else "Đã mở lại \"${updated.title}\".")
+            ActionOutcome.Ok(
+                if (becomingDone) {
+                    loc.tr("✓ Đã xong \"${updated.title}\".", "✓ Completed \"${updated.title}\".")
+                } else {
+                    loc.tr("Đã mở lại \"${updated.title}\".", "Reopened \"${updated.title}\".")
+                }
+            )
         }
     }
 
     suspend fun quickAddNaturalTask(context: Context, rawInput: String): ActionOutcome = mutex.withLock {
         withContext(Dispatchers.IO) {
+            val appContext = context.applicationContext
+            val loc = TimerAndSettingsStore.resolveAppLocale(appContext)
             val trimmed = rawInput.trim()
             if (trimmed.isEmpty()) {
-                return@withContext ActionOutcome.Blocked("Hãy nhập nội dung công việc trước.")
+                return@withContext ActionOutcome.Blocked(
+                    loc.tr("Hãy nhập nội dung công việc trước.", "Enter a task description first.")
+                )
             }
-            val appContext = context.applicationContext
             val db = TimeWalletDatabase.getInstance(appContext)
             val store = TimerAndSettingsStore(appContext)
             val tags = db.tagDao().getAllSnapshot().map { it.toDomain() }
@@ -298,7 +345,9 @@ object WallyActionController {
                 today = today,
                 tags = tags,
                 rules = rules
-            ) ?: return@withContext ActionOutcome.Blocked("Không đọc được tiêu đề công việc.")
+            ) ?: return@withContext ActionOutcome.Blocked(
+                loc.tr("Không đọc được tiêu đề công việc.", "Could not read task title.")
+            )
             val matchedTag = parsed.tagId ?: TagRules.matchTitle(parsed.title, tags)?.id
             val nowMs = Instant.now().toEpochMilli()
             val newTask = TaskItem(
@@ -316,7 +365,7 @@ object WallyActionController {
             )
             db.taskDao().upsertTask(TaskEntity.fromDomain(newTask))
             notifyAllWidgets(appContext)
-            ActionOutcome.Ok("Đã thêm To-do: \"${newTask.title}\".")
+            ActionOutcome.Ok(loc.tr("Đã thêm To-do: \"${newTask.title}\".", "Added task: \"${newTask.title}\"."))
         }
     }
 

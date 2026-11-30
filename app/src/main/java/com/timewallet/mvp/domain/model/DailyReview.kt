@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.model
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.usecase.DayLedgerStats
 
 /**
@@ -61,6 +62,10 @@ data class DailyReviewSnapshot(
     companion object {
         const val FEYNMAN_QUESTION_VI =
             "Bạn sẽ giải thích điều vừa học cho người chưa biết như thế nào?"
+
+        fun localizedFeynmanQuestion(locale: AppLocale = AppLocale.VI): String = if (locale == AppLocale.EN) {
+            "How would you explain what you just learned to someone new to it?"
+        } else FEYNMAN_QUESTION_VI
     }
 }
 

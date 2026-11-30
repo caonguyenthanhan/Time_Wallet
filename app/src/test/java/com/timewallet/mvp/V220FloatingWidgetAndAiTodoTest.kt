@@ -602,7 +602,7 @@ class V220FloatingWidgetAndAiTodoTest {
         assertEquals(walletCompact, TimeRange.formatDuration(snapshot.actualRecordedMinutes))
 
         val floatingSrc = projectFile("app/src/main/java/com/timewallet/mvp/overlay/WallyFloatingService.kt").readText()
-        assertTrue(floatingSrc.contains("Ghi \${TimeRange.formatDuration(snapshot.actualRecordedMinutes)}"))
+        assertTrue(floatingSrc.contains("AppTimeFormat.compactMinutes(snapshot.actualRecordedMinutes, appLocale)"))
         val vmSrc = projectFile("app/src/main/java/com/timewallet/mvp/ui/TimeWalletViewModel.kt").readText()
         assertTrue(vmSrc.contains("val fastDayStats = LedgerAnalyticsCalculator.computeDayStats("))
         val widgetSrc = projectFile("app/src/main/java/com/timewallet/mvp/widget/WallyHomeWidgetProvider.kt").readText()

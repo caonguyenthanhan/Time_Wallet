@@ -8,6 +8,7 @@ import com.timewallet.mvp.data.ai.GeminiProposalClient
 import com.timewallet.mvp.data.ai.GuardHealth
 import com.timewallet.mvp.data.local.ActivityReviewNoteEntity
 import com.timewallet.mvp.data.local.AiPreferences
+import com.timewallet.mvp.data.local.AiProviderPreset
 import com.timewallet.mvp.data.local.WallyModelPreset
 import com.timewallet.mvp.data.local.BackupParseResult
 import com.timewallet.mvp.data.local.BackupRestoreMode
@@ -29,6 +30,8 @@ import com.timewallet.mvp.data.local.TimeWalletDatabase
 import com.timewallet.mvp.data.local.TimerAndSettingsStore
 import com.timewallet.mvp.data.local.TimerInputDraft
 import com.timewallet.mvp.data.local.WallyActionController
+import com.timewallet.mvp.domain.i18n.AppLanguage
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.PausedTimerContinuation
 import com.timewallet.mvp.domain.usecase.AiTodoAnalysisReport
 import com.timewallet.mvp.domain.usecase.AiTodoEngine
@@ -57,6 +60,8 @@ import com.timewallet.mvp.domain.usecase.CoachDigestBuilder
 import com.timewallet.mvp.domain.usecase.CoachGuard
 import com.timewallet.mvp.domain.usecase.CoachStructuredCheck
 import com.timewallet.mvp.domain.usecase.CoachSuggestion
+import com.timewallet.mvp.domain.usecase.DailySchedulePlannerEngine
+import com.timewallet.mvp.domain.usecase.DayPlanProposal
 import com.timewallet.mvp.domain.usecase.ConfirmationActionResult
 import com.timewallet.mvp.domain.usecase.ConfirmationEngine
 import com.timewallet.mvp.domain.usecase.GoalRules
@@ -182,14 +187,28 @@ enum class AppTab(val routeKey: String, val label: String, val iconSymbol: Strin
     SCHEDULE("schedule", "Lịch trình", "▦"),
     TASKS("tasks", "Công việc", "☑"),
     FOCUS("focus", "Tập trung", "◴"),
-    MORE("more", "Mở rộng", "▤")
+    MORE("more", "Mở rộng", "▤");
+
+    fun localizedLabel(locale: AppLocale): String = when (this) {
+        SCHEDULE -> locale.tr("Lịch trình", "Schedule")
+        TASKS -> locale.tr("Công việc", "Tasks")
+        FOCUS -> locale.tr("Tập trung", "Focus")
+        MORE -> locale.tr("Mở rộng", "More")
+    }
 }
 
 enum class HistoryFilter(val label: String) {
     ALL("Tất cả"),
     ACTUAL_TIMED("Thực tế có giờ"),
     UNTIMED("Chưa gắn giờ"),
-    ACTIVE_OR_PLANNED("Đang diễn ra / Dự kiến")
+    ACTIVE_OR_PLANNED("Đang diễn ra / Dự kiến");
+
+    fun localizedLabel(locale: AppLocale): String = when (this) {
+        ALL -> locale.tr("Tất cả", "All")
+        ACTUAL_TIMED -> locale.tr("Thực tế có giờ", "Timed actuals")
+        UNTIMED -> locale.tr("Chưa gắn giờ", "Untimed")
+        ACTIVE_OR_PLANNED -> locale.tr("Đang diễn ra / Dự kiến", "Active / Planned")
+    }
 }
 
 data class EditableProposalDraft(
@@ -503,7 +522,11 @@ data class TimeWalletUiState(
     val todoAiReport: AiTodoAnalysisReport? = null,
     val todoAiAnalyzing: Boolean = false,
     val lastTodoApprovalReceipt: String? = null,
-    val floatingAssistantEnabled: Boolean = false
+    val floatingAssistantEnabled: Boolean = false,
+    val dayPlanProposal: DayPlanProposal? = null,
+    val dayPlanConfirming: Boolean = false,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    val resolvedLocale: AppLocale = AppLocale.VI
 )
 
 class TimeWalletViewModel(application: Application) : AndroidViewModel(application) {
@@ -540,7 +563,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         if (error is CancellationException) return@CoroutineExceptionHandler
         CrashRecorder.record(error)
         _uiState.update { it.copy(lastCrashReport = CrashRecorder.readLast()) }
-        showToast("Có lỗi không mong muốn. Dữ liệu đã lưu không bị ảnh hưởng; xem \"Nhật ký lỗi\" trong mục Thông tin.")
+        showToast(
+            _uiState.value.resolvedLocale.tr(
+                "Có lỗi không mong muốn. Dữ liệu đã lưu không bị ảnh hưởng; xem \"Nhật ký lỗi\" trong mục Thông tin.",
+                "An unexpected error occurred. Saved data is intact; check \"Error Logs\" in About."
+            )
+        )
     }
 
     // v1.0.6 (F-V105-04): lượt phân tích chat theo vé sở hữu; tính số liệu ngoài luồng chính.
@@ -548,7 +576,9 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         scope = viewModelScope,
         state = _uiState,
         computeAnswers = { basis, intents ->
-            val currentTags = _uiState.value.tags
+            val snap = _uiState.value
+            val currentTags = snap.tags
+            val currentLocale = snap.resolvedLocale
             intents.map {
                 LedgerQueryEngine.execute(
                     intent = it,
@@ -558,7 +588,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     activeTimer = basis.timer,
                     budgets = basis.budgets,
                     tags = currentTags,
-                    goals = basis.goals
+                    goals = basis.goals,
+                    locale = currentLocale
                 )
             }
         },
@@ -566,7 +597,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         onUnexpected = { e ->
             CrashRecorder.record(e)
             _uiState.update { it.copy(lastCrashReport = CrashRecorder.readLast()) }
-            showToast("Có lỗi không mong muốn. Dữ liệu đã lưu không bị ảnh hưởng; xem \"Nhật ký lỗi\" trong mục Thông tin.")
+            showToast(
+                _uiState.value.resolvedLocale.tr(
+                    "Có lỗi không mong muốn. Dữ liệu đã lưu không bị ảnh hưởng; xem \"Nhật ký lỗi\" trong mục Thông tin.",
+                    "An unexpected error occurred. Saved data is intact; check \"Error Logs\" in About."
+                )
+            )
         },
         launchContext = safeHandler,
         // v1.0.13 (F4): nút Hủy chỉ có hiệu lực sau CancelArming.DEFAULT_ARM_MS kể từ lúc gửi (bấm đúp Gửi không tự hủy).
@@ -614,28 +650,18 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         val restoredConv = runCatching { settingsStore.loadChatConversationSnapshot() }.getOrNull()
         val restoredPerms = runCatching { settingsStore.loadAiReadPermissions() }.getOrDefault(AiReadPermissions())
         wallyIntelligence.restorePersistedSnapshot(restoredConv, emptyList(), restoredPerms)
-        val restoredClarifyAnswer = restoredConv?.clarificationQuestion?.takeIf {
-            restoredConv.pendingProposal != null && restoredProposals.isEmpty()
-        }?.let { q ->
-            ChatAnswer(
-                question = q,
-                headline = q,
-                lines = listOfNotNull(
-                    restoredConv.pendingProposal?.let { p ->
-                        buildString {
-                            append("Đang chuẩn bị: ").append(p.title).append(" · ").append(p.dateLocal)
-                            if (!p.tagName.isNullOrBlank()) append(" · Tag: ${p.tagName}")
-                        }
-                    }
-                ),
-                isClarification = true,
-                suggestions = restoredConv.clarificationSuggestions,
-                label = "Cần làm rõ lịch"
-            )
-        }
+        val restoredLang = runCatching { settingsStore.loadAppLanguage() }.getOrDefault(AppLanguage.SYSTEM)
+        val initialResolvedLocale = runCatching { TimerAndSettingsStore.resolveAppLocale(application) }.getOrDefault(AppLocale.EN)
+        val restoredClarifyAnswer = buildClarificationChatAnswer(
+            conv = restoredConv,
+            proposalsCount = restoredProposals.size,
+            locale = initialResolvedLocale
+        )
         val restoredTimerDraft = runCatching { settingsStore.loadTimerInputDraft() }.getOrDefault(TimerInputDraft())
         _uiState.update { state ->
             state.copy(
+                appLanguage = restoredLang,
+                resolvedLocale = initialResolvedLocale,
                 lastCrashReport = CrashRecorder.readLast(),
                 activeTimer = restoredTimer,
                 timerInputTitle = restoredTimer?.title ?: restoredTimerDraft.title,
@@ -668,7 +694,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             viewModelScope.launch(safeHandler) {
                 if (TimerCommit.isCommitted(ledgerDao, t.startedAtEpochMs)) {
                     finishTimerAfterCommit()
-                    showToast("Phiên đo trước đã được ghi vào sổ cái từ lần mở trước.")
+                    showToast(_uiState.value.resolvedLocale.tr("Phiên đo trước đã được ghi vào sổ cái từ lần mở trước.", "Previous timer session was already saved on last launch."))
                 }
             }
         }
@@ -775,9 +801,16 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     private var tickerJob: Job? = null
 
+    private fun isRetrySaveLabel(label: String?): Boolean =
+        label == "Thử lại lưu" || label == "Retry save"
+
+    private fun isTagPendingLabel(label: String?): Boolean =
+        label == "Chờ duyệt gắn Tag" || label == "Tag pending review"
+
     private fun buildClarificationChatAnswer(
         conv: PersistedChatConversation?,
-        proposalsCount: Int
+        proposalsCount: Int,
+        locale: AppLocale = _uiState.value.resolvedLocale
     ): ChatAnswer? {
         val q = conv?.clarificationQuestion?.takeIf { conv.pendingProposal != null && proposalsCount == 0 } ?: return null
         return ChatAnswer(
@@ -786,14 +819,14 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             lines = listOfNotNull(
                 conv.pendingProposal?.let { p ->
                     buildString {
-                        append("Đang chuẩn bị: ").append(p.title).append(" · ").append(p.dateLocal)
+                        append(locale.tr("Đang chuẩn bị: ", "Drafting: ")).append(p.title).append(" · ").append(p.dateLocal)
                         if (!p.tagName.isNullOrBlank()) append(" · Tag: ${p.tagName}")
                     }
                 }
             ),
             isClarification = true,
             suggestions = conv.clarificationSuggestions,
-            label = "Cần làm rõ lịch"
+            label = locale.tr("Cần làm rõ lịch", "Clarify schedule")
         )
     }
 
@@ -831,9 +864,9 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             val clarifyAnswer = if (syncChat) {
                 val curAns = cur.chatAnswer
                 when {
-                    curAns?.label == "Thử lại lưu" && nextProposals.isEmpty() -> null
-                    curAns?.label == "Chờ duyệt gắn Tag" && nextAssigns.isEmpty() -> null
-                    curAns == null -> buildClarificationChatAnswer(persistedConv, nextProposals.size)
+                    isRetrySaveLabel(curAns?.label) && nextProposals.isEmpty() -> null
+                    isTagPendingLabel(curAns?.label) && nextAssigns.isEmpty() -> null
+                    curAns == null -> buildClarificationChatAnswer(persistedConv, nextProposals.size, curSnap.resolvedLocale)
                     else -> curAns
                 }
             } else {
@@ -902,7 +935,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     isUser = true,
                     headline = cleanQuestion,
                     timeText = nowHm,
-                    label = "Wally đã xem ✓✓"
+                    label = stateAfter.resolvedLocale.tr("Wally đã xem ✓✓", "Seen by Wally ✓✓")
                 )
             }
             val ans = stateAfter.chatAnswer
@@ -933,7 +966,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         settingsStore.savePendingTagAssignments(emptyList(), immediate = true)
         _uiState.update { it.copy(chatHistory = emptyList(), pendingTagAssignments = emptyList()) }
         WallyActionController.notifyAllWidgets(getApplication())
-        showToast("Đã xóa lịch sử trò chuyện với Wally.")
+        showToast(_uiState.value.resolvedLocale.tr("Đã xóa lịch sử trò chuyện với Wally.", "Cleared chat history with Wally."))
     }
 
     private fun EditableProposalDraft.toSavedDraft(): SavedProposalDraft = SavedProposalDraft(
@@ -1016,6 +1049,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         val activeTimer = _uiState.value.activeTimer
         val preferredCat = TimeCategory.fromKeyOrDefault(current.timerInputCategoryKey)
         val breakRolls = current.consecutiveBreakRolls
+        val appLocale = current.resolvedLocale
         recomputeJob?.cancel()
         recomputeJob = viewModelScope.launch(safeHandler) {
             val d = withContext(Dispatchers.Default) {
@@ -1023,13 +1057,13 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     records = records, budgets = budgets, dailyReviews = dailyReviews, activityNotes = activityNotes,
                     reviewDateOverride = targetReviewDate, selectedReviewDate = targetReviewDate,
                     activeTimer = activeTimer, preferredFocusCategory = preferredCat, consecutiveBreakRolls = breakRolls,
-                    zone = zone, nowMs = nowMs, goals = goals, tags = tags
+                    zone = zone, nowMs = nowMs, goals = goals, tags = tags, locale = appLocale
                 )
             }
             if (seq != recomputeSeq.get()) return@launch
             val pinEnabled = _uiState.value.focusPinEnabled
             val resolvedPin = withContext(Dispatchers.Default) {
-                FocusPinPolicy.resolve(records, activeTimer, nowMs, zone)
+                FocusPinPolicy.resolve(records, activeTimer, nowMs, zone, appLocale)
             }
             val (unifiedGoalsList, extrasPair) = withContext(Dispatchers.Default) {
                 val tagMap = tags.associate { it.id to it.name }
@@ -1041,9 +1075,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     today = todayLocal,
                     nowEpochMs = nowMs,
                     zone = zone,
-                    activeTimer = activeTimer
+                    activeTimer = activeTimer,
+                    locale = appLocale
                 )
-                val extras = Wally20Coordinator.computeAnalyticsExtras(records, todayStr, zone)
+                val extras = Wally20Coordinator.computeAnalyticsExtras(records, todayStr, zone, locale = appLocale)
                 unified to extras
             }
             if (seq != recomputeSeq.get()) return@launch
@@ -1056,7 +1091,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     activeTimer = activeTimer,
                     todayLocal = todayStr,
                     nowEpochMs = nowMs,
-                    zoneId = zone
+                    zoneId = zone,
+                    locale = appLocale
                 )
                 val existingReport = _uiState.value.todoAiReport
                 val updatedReport = existingReport?.let { rep ->
@@ -1068,7 +1104,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                             activeTimer = activeTimer,
                             todayLocal = todayStr,
                             nowEpochMs = nowMs,
-                            zoneId = zone
+                            zoneId = zone,
+                            locale = appLocale
                         ),
                         risks = risks
                     )
@@ -1137,6 +1174,11 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
      */
     fun onAppResumed() {
         syncExternalHubState()
+        val lang = runCatching { settingsStore.loadAppLanguage() }.getOrDefault(_uiState.value.appLanguage)
+        val resolved = runCatching { TimerAndSettingsStore.resolveAppLocale(getApplication()) }.getOrDefault(_uiState.value.resolvedLocale)
+        if (lang != _uiState.value.appLanguage || resolved != _uiState.value.resolvedLocale) {
+            _uiState.update { it.copy(appLanguage = lang, resolvedLocale = resolved) }
+        }
         val persistedTimer = settingsStore.loadActiveTimer()
         val persistedFocusPin = runCatching { settingsStore.isFocusPinEnabled() }.getOrDefault(false)
         val nowMs = System.currentTimeMillis()
@@ -1147,20 +1189,21 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleFocusPin(enabled: Boolean) {
+        val loc = _uiState.value.resolvedLocale
         val nowMs = System.currentTimeMillis()
         settingsStore.setFocusPinEnabled(enabled, immediate = true)
-        val preview = FocusPinPolicy.resolve(_uiState.value.records, _uiState.value.activeTimer, nowMs, ZoneId.systemDefault())
+        val preview = FocusPinPolicy.resolve(_uiState.value.records, _uiState.value.activeTimer, nowMs, ZoneId.systemDefault(), loc)
         _uiState.update { it.copy(focusPinEnabled = enabled, focusPinPreview = preview) }
         reminderScheduler.syncFocusPin(enabled, _uiState.value.records, _uiState.value.activeTimer, nowMs)
         if (enabled) {
             if (!CompletionNotificationHelper.hasNotificationPermission(getApplication())) {
                 _uiState.update { it.copy(requestNotificationPermissionNonce = it.requestNotificationPermissionNonce + 1) }
-                showToast("Hãy bật quyền Thông báo để ghim hoạt động tập trung.")
+                showToast(loc.tr("Hãy bật quyền Thông báo để ghim hoạt động tập trung.", "Enable notification permission to pin your focus session."))
             } else {
-                showToast("Đã ghim thông báo: ${preview.headline}")
+                showToast(loc.tr("Đã ghim thông báo: ${preview.headline}", "Pinned notification: ${preview.headline}"))
             }
         } else {
-            showToast("Đã tắt ghim thông báo tập trung.")
+            showToast(loc.tr("Đã tắt ghim thông báo tập trung.", "Unpinned focus notification."))
         }
     }
 
@@ -1286,7 +1329,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 consecutiveBreakRolls = state.consecutiveBreakRolls,
                 preferredFocusCategory = preferredCat
             )
-            val (cogState, probItems) = DopamineTimeDiceEngine.computeProbabilities(diceCtx)
+            val (cogState, probItems) = DopamineTimeDiceEngine.computeProbabilities(diceCtx, state.resolvedLocale)
             state.copy(
                 timerInputCategoryKey = categoryKey,
                 diceCognitiveState = cogState,
@@ -1332,7 +1375,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 preferredFocusCategory = preferredCat
             )
 
-            val result = DopamineTimeDiceEngine.roll(diceCtx)
+            val rollLoc = stateSnap.resolvedLocale
+            val result = DopamineTimeDiceEngine.roll(diceCtx, locale = rollLoc)
             val newConsecutiveBreaks = if (result.selectedFace.actionKind == DiceActionKind.WORK_FOCUS) {
                 0
             } else {
@@ -1340,7 +1384,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             }
 
             val nextCtx = diceCtx.copy(consecutiveBreakRolls = newConsecutiveBreaks)
-            val (nextCogState, nextProbs) = DopamineTimeDiceEngine.computeProbabilities(nextCtx)
+            val (nextCogState, nextProbs) = DopamineTimeDiceEngine.computeProbabilities(nextCtx, rollLoc)
 
             _uiState.update { state ->
                 state.copy(
@@ -1361,8 +1405,9 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     fun applyDiceRollAndStartTimer() {
         val current = _uiState.value
+        val loc = current.resolvedLocale
         if (current.activeTimer != null) {
-            showToast("Đang có bộ đếm chạy. Hãy kết thúc phiên hiện tại trước.")
+            showToast(loc.tr("Đang có bộ đếm chạy. Hãy kết thúc phiên hiện tại trước.", "A timer is already running. Finish the current session first."))
             return
         }
         val roll = current.lastDiceRoll
@@ -1401,15 +1446,16 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         startTicker()
         recomputeStats(_uiState.value.records)
         WallyActionController.notifyAllWidgets(getApplication())
-        showToast("▶ Đã bắt đầu: ${face.activityTitle} (${face.durationMinutes}p).")
+        showToast(loc.tr("▶ Đã bắt đầu: ${face.activityTitle} (${face.durationMinutes}p).", "▶ Started: ${face.activityTitle} (${face.durationMinutes}m)."))
     }
 
     fun startTimer() {
         val current = _uiState.value
         if (current.activeTimer != null) return
+        val loc = current.resolvedLocale
         val title = current.timerInputTitle.trim()
         if (title.isEmpty()) {
-            showToast("Hãy nhập tên hoạt động trước khi bấm Bắt đầu.")
+            showToast(loc.tr("Hãy nhập tên hoạt động trước khi bấm Bắt đầu.", "Enter an activity title before starting."))
             return
         }
         val nowEpoch = System.currentTimeMillis()
@@ -1440,7 +1486,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         startTicker()
         recomputeStats(_uiState.value.records)
         WallyActionController.notifyAllWidgets(getApplication())
-        showToast("Đồng hồ đã bắt đầu đo.")
+        showToast(loc.tr("Đồng hồ đã bắt đầu đo.", "Timer started."))
     }
 
     fun pauseRunningTimer() {
@@ -1490,7 +1536,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         settingsStore.savePausedTimer(null, immediate = true)
         _uiState.update { it.copy(pausedTimer = null) }
         WallyActionController.notifyAllWidgets(getApplication())
-        showToast("Đã đóng bộ đếm đang tạm dừng (phần đã đo trước đó vẫn giữ trong Sổ cái).")
+        showToast(_uiState.value.resolvedLocale.tr("Đã đóng bộ đếm đang tạm dừng (phần đã đo trước đó vẫn giữ trong Sổ cái).", "Dismissed paused timer (previously logged time remains in your Ledger)."))
     }
 
     fun stopAndSaveTimer() {
@@ -1502,7 +1548,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             currentBootCount = currentBootCount
         )
         if (snapshot.elapsedSeconds < 1L) {
-            showToast("Đồng hồ cần chạy ít nhất 1 giây.")
+            showToast(_uiState.value.resolvedLocale.tr("Đồng hồ cần chạy ít nhất 1 giây.", "Timer needs to run for at least 1 second."))
             return
         }
 
@@ -1519,6 +1565,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private suspend fun handleTimerCommit(session: ActiveTimerSession, endEpochMs: Long, zone: ZoneId) {
+        val loc = _uiState.value.resolvedLocale
         run {
             when (val result = TimerCommit.run(
                 dao = ledgerDao,
@@ -1529,7 +1576,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 zone = zone,
                 tagId = session.tagId,
                 taskId = session.taskId,
-                habitId = session.habitId
+                habitId = session.habitId,
+                locale = loc
             )) {
                 is TimerCommitResult.Overlap -> {
                     val durationMs = endEpochMs - session.startedAtEpochMs
@@ -1541,7 +1589,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                             endMs = endEpochMs,
                             existingRecords = currentRecords,
                             activeTimer = null,
-                            nowEpochMs = endEpochMs
+                            nowEpochMs = endEpochMs,
+                            locale = loc
                         )
                         val built = LedgerValidator.validateAndBuildRecord(
                             source = "timer",
@@ -1558,7 +1607,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                             idempotencyKey = TimerSegments.idempotencyKey(session.startedAtEpochMs, 0),
                             tagId = session.tagId,
                             taskId = session.taskId,
-                            habitId = session.habitId
+                            habitId = session.habitId,
+                            locale = loc
                         )
                         if (conflicts.isNotEmpty() && built is ValidationResult.Valid) {
                             _uiState.update {
@@ -1574,20 +1624,29 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                         }
                     }
                     showToast(
-                        result.message + " Phiên đo vẫn được giữ: hãy sửa hoặc xóa bản ghi trùng rồi bấm Dừng & Lưu lại."
+                        result.message + loc.tr(
+                            " Phiên đo vẫn được giữ: hãy sửa hoặc xóa bản ghi trùng rồi bấm Dừng & Lưu lại.",
+                            " Timer session preserved: edit or delete the overlapping entry, then tap Stop & Save again."
+                        )
                     )
                 }
                 is TimerCommitResult.Invalid -> showToast(result.message)
                 is TimerCommitResult.Saved -> {
                     finishTimerAfterCommit()
                     showToast(
-                        if (result.segments > 1) "Đã ghi phiên đo dài vào sổ cái thành ${result.segments} đoạn liên tiếp (mỗi đoạn tối đa 24 giờ)."
-                        else "Đã ghi phiên đo vào sổ cái thời gian."
+                        if (result.segments > 1) {
+                            loc.tr(
+                                "Đã ghi phiên đo dài vào sổ cái thành ${result.segments} đoạn liên tiếp (mỗi đoạn tối đa 24 giờ).",
+                                "Saved long timer session across ${result.segments} consecutive segments (up to 24h each)."
+                            )
+                        } else {
+                            loc.tr("Đã ghi phiên đo vào sổ cái thời gian.", "Saved timer session to your ledger.")
+                        }
                     )
                 }
                 TimerCommitResult.AlreadyCommitted -> {
                     finishTimerAfterCommit()
-                    showToast("Phiên đo này đã được ghi từ trước nên không ghi lại.")
+                    showToast(loc.tr("Phiên đo này đã được ghi từ trước nên không ghi lại.", "This timer session was already saved; duplicate skipped."))
                 }
             }
         }
@@ -1618,7 +1677,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         recomputeStats(_uiState.value.records)
-        showToast("Đã hủy phiên đo hiện tại.")
+        showToast(_uiState.value.resolvedLocale.tr("Đã hủy phiên đo hiện tại.", "Cancelled current timer session."))
     }
 
     // ------------------- LUỒNG B: AI CHAT — COMPACT BATCH CARD -------------------
@@ -1641,7 +1700,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     fun analyzeChatInput() {
         val text = _uiState.value.chatInputText.trim()
         if (text.isEmpty()) {
-            showToast("Hãy nhập hoạt động và thời lượng.")
+            showToast(_uiState.value.resolvedLocale.tr("Hãy nhập hoạt động và thời lượng.", "Enter an activity and duration."))
             return
         }
         val zone = ZoneId.systemDefault()
@@ -1676,7 +1735,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     toRef = toDraftRef,
                     command = cancelCommand,
                     analysisInFlight = state.isAnalyzingChat,
-                    epoch = chatRunner.epoch
+                    epoch = chatRunner.epoch,
+                    locale = state.resolvedLocale
                 )
                 outcome = o
                 state.copy(
@@ -1755,7 +1815,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 lastQuery = plan.effectiveLastQuery,
                 adaptiveContext = plan.adaptiveContext,
                 activeTags = visibleCloudTags,
-                pendingDraft = pendingDraft
+                pendingDraft = pendingDraft,
+                locale = snap.resolvedLocale
             )
             wallyIntelligence.finalizeChatTurn(
                 userText = text,
@@ -1789,7 +1850,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     /** Nút "Hủy": ngắt yêu cầu đang chạy, bỏ kết quả muộn, giữ nguyên nội dung đã nhập. */
     fun cancelAnalysis() {
         if (!chatRunner.cancel()) return
-        showToast("Đã hủy phân tích. Nội dung bạn nhập được giữ lại.")
+        showToast(_uiState.value.resolvedLocale.tr("Đã hủy phân tích. Nội dung bạn nhập được giữ lại.", "Cancelled analysis. Your input is preserved."))
     }
 
     fun dismissChatAnswer() {
@@ -1832,7 +1893,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             state.copy(
                 proposals = state.proposals.filterNot { it.id == proposalId },
                 expandedProposalId = if (state.expandedProposalId == proposalId) null else state.expandedProposalId,
-                chatAnswer = state.chatAnswer?.takeUnless { it.isTransactionStatus || it.label == "Thử lại lưu" }
+                chatAnswer = state.chatAnswer?.takeUnless { it.isTransactionStatus || isRetrySaveLabel(it.label) }
             )
         }
         val cur = _uiState.value
@@ -1847,7 +1908,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             it.copy(
                 proposals = emptyList(),
                 expandedProposalId = null,
-                chatAnswer = it.chatAnswer?.takeUnless { a -> a.isTransactionStatus || a.label == "Thử lại lưu" }
+                chatAnswer = it.chatAnswer?.takeUnless { a -> a.isTransactionStatus || isRetrySaveLabel(a.label) }
             )
         }
         val cur = _uiState.value
@@ -1873,16 +1934,20 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun handleProposalSaveFailure(message: String) {
         _uiState.update { state ->
+            val loc = state.resolvedLocale
             state.copy(
                 chatAnswer = ChatAnswer(
-                    question = "Lưu đề xuất",
-                    headline = "Lưu chưa thành công",
+                    question = loc.tr("Lưu đề xuất", "Save proposals"),
+                    headline = loc.tr("Lưu chưa thành công", "Save failed"),
                     lines = listOf(
                         message,
-                        "Đề xuất của bạn vẫn được giữ nguyên (tên, ngày, giờ, Tag). Hãy kiểm tra rồi bấm ✓ Xác nhận để thử lại."
+                        loc.tr(
+                            "Đề xuất của bạn vẫn được giữ nguyên (tên, ngày, giờ, Tag). Hãy kiểm tra rồi bấm ✓ Xác nhận để thử lại.",
+                            "Your proposals are intact (title, date, time, tag). Review them and tap ✓ Confirm to retry."
+                        )
                     ),
                     isClarification = true,
-                    label = "Thử lại lưu"
+                    label = loc.tr("Thử lại lưu", "Retry save")
                 )
             )
         }
@@ -1895,10 +1960,11 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         priorSkippedDuplicates: Int = 0
     ) {
         val zone = ZoneId.systemDefault()
+        val loc = _uiState.value.resolvedLocale
 
         // WALLY A08: một lượt xác nhận tại một thời điểm; bấm lặp không tạo lượt ghi thứ hai.
         if (!confirmGuard.tryAcquire()) {
-            showToast("Đang lưu, vui lòng chờ giây lát.")
+            showToast(loc.tr("Đang lưu, vui lòng chờ giây lát.", "Saving, please wait a moment."))
             return
         }
         val job = viewModelScope.launch(safeHandler) {
@@ -1910,11 +1976,16 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     existingRecords = existing,
                     activeTimer = _uiState.value.activeTimer,
                     nowEpochMs = nowMs,
-                    zone = zone
+                    zone = zone,
+                    locale = loc
                 )
             ) {
                 is BatchOverlapStep.Invalid -> {
-                    val prefix = if (priorSavedCount > 0) "Đã lưu $priorSavedCount bản ghi trước đó; mục kế tiếp không hợp lệ: " else "Đã hủy lưu lô để bảo toàn dữ liệu: "
+                    val prefix = if (priorSavedCount > 0) {
+                        loc.tr("Đã lưu $priorSavedCount bản ghi trước đó; mục kế tiếp không hợp lệ: ", "Saved $priorSavedCount prior entries; next item is invalid: ")
+                    } else {
+                        loc.tr("Đã hủy lưu lô để bảo toàn dữ liệu: ", "Batch save cancelled to protect data: ")
+                    }
                     handleProposalSaveFailure(prefix + step.message)
                 }
 
@@ -1929,24 +2000,26 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                                 activeTimer = _uiState.value.activeTimer,
                                 readActiveTimer = { settingsStore.loadActiveTimer() },
                                 nowEpochMs = nowMs,
-                                zone = zone
+                                zone = zone,
+                                locale = loc
                             )
                         } catch (e: CancellationException) {
                             throw e
                         } catch (t: Throwable) {
                             CrashRecorder.record(t)
-                            ConfirmResult.Aborted("Lỗi lưu cục bộ — vui lòng thử lại.")
+                            ConfirmResult.Aborted(loc.tr("Lỗi lưu cục bộ — vui lòng thử lại.", "Local save error — please try again."))
                         }
                     }
                     when (result) {
-                        is ConfirmResult.Invalid -> handleProposalSaveFailure("Đã hủy lưu lô để bảo toàn dữ liệu: ${result.message}")
-                        is ConfirmResult.Aborted -> handleProposalSaveFailure("Đã hủy lưu lô: ${result.message}")
+                        is ConfirmResult.Invalid -> handleProposalSaveFailure(loc.tr("Đã hủy lưu lô để bảo toàn dữ liệu: ${result.message}", "Batch save cancelled to protect data: ${result.message}"))
+                        is ConfirmResult.Aborted -> handleProposalSaveFailure(loc.tr("Đã hủy lưu lô: ${result.message}", "Batch save aborted: ${result.message}"))
                         is ConfirmResult.Committed -> {
                             val totalSaved = priorSavedCount + result.savedCount
                             val totalSkipped = priorSkippedDuplicates + result.skippedDuplicates +
                                 (if (step.inputs.isEmpty()) 0 else step.skippedDuplicates)
+                            val curLoc = _uiState.value.resolvedLocale
                             clearConfirmedDraftsAndNotify(drafts, result.savedCount > 0, zone, nowMs)
-                            showToast(ConfirmFeedback.message(totalSaved, totalSkipped))
+                            showToast(ConfirmFeedback.message(totalSaved, totalSkipped, curLoc))
                         }
                     }
                 }
@@ -1962,21 +2035,22 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                                 activeTimer = _uiState.value.activeTimer,
                                 readActiveTimer = { settingsStore.loadActiveTimer() },
                                 nowEpochMs = nowMs,
-                                zone = zone
+                                zone = zone,
+                                locale = loc
                             )
                         } catch (e: CancellationException) {
                             throw e
                         } catch (t: Throwable) {
                             CrashRecorder.record(t)
-                            ConfirmResult.Aborted("Lỗi lưu cục bộ — vui lòng thử lại.")
+                            ConfirmResult.Aborted(loc.tr("Lỗi lưu cục bộ — vui lòng thử lại.", "Local save error — please try again."))
                         }
                         when (prefixRes) {
                             is ConfirmResult.Invalid -> {
-                                handleProposalSaveFailure("Đã hủy lưu lô để bảo toàn dữ liệu: ${prefixRes.message}")
+                                handleProposalSaveFailure(loc.tr("Đã hủy lưu lô để bảo toàn dữ liệu: ${prefixRes.message}", "Batch save cancelled to protect data: ${prefixRes.message}"))
                                 return@launch
                             }
                             is ConfirmResult.Aborted -> {
-                                handleProposalSaveFailure("Đã hủy lưu lô: ${prefixRes.message}")
+                                handleProposalSaveFailure(loc.tr("Đã hủy lưu lô: ${prefixRes.message}", "Batch save aborted: ${prefixRes.message}"))
                                 return@launch
                             }
                             is ConfirmResult.Committed -> {
@@ -1996,7 +2070,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                             endMs = candidate.endedAt,
                             existingRecords = latestRecords,
                             activeTimer = _uiState.value.activeTimer,
-                            nowEpochMs = nowMs
+                            nowEpochMs = nowMs,
+                            locale = loc
                         )
                     } else emptyList()
                     _uiState.update { state ->
@@ -2036,23 +2111,27 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         val confirmHm = LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
         _uiState.update { state ->
             val remaining = state.proposals.filterNot { confirmedIds.contains(it.id) }
+            val loc = state.resolvedLocale
             val nextHistory = if (didSaveNewRows) {
                 val lines = confirmedDrafts.take(6).map { d ->
                     val durText = if (d.startLocal.isNotBlank() && d.endLocal.isNotBlank()) {
                         "${d.startLocal}–${d.endLocal}"
                     } else {
-                        LedgerAnalyticsCalculator.formatCompactDurationSeconds(d.durationMinutes * 60L)
+                        LedgerAnalyticsCalculator.formatCompactDurationSeconds(d.durationMinutes * 60L, loc)
                     }
                     "• ${d.title} ($durText)"
                 } + if (confirmedDrafts.size > 6) {
-                    listOf("… và ${confirmedDrafts.size - 6} hoạt động khác")
+                    listOf(loc.tr("… và ${confirmedDrafts.size - 6} hoạt động khác", "… and ${confirmedDrafts.size - 6} more"))
                 } else {
                     emptyList()
                 }
                 val entry = ChatHistoryEntry(
                     id = UUID.randomUUID().toString(),
                     isUser = false,
-                    headline = "✓ Đã lưu ${confirmedDrafts.size} hoạt động vào sổ cái",
+                    headline = loc.tr(
+                        "✓ Đã lưu ${confirmedDrafts.size} hoạt động vào sổ cái",
+                        "✓ Saved ${confirmedDrafts.size} activities to ledger"
+                    ),
                     lines = lines,
                     timeText = confirmHm
                 )
@@ -2065,7 +2144,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 chatHistory = nextHistory,
                 expandedProposalId = state.expandedProposalId?.takeIf { id -> remaining.any { it.id == id } },
                 // Thẻ trạng thái ("còn N đề xuất đang chờ") sẽ cũ ngay sau khi commit: xóa; chỉ toast do ứng dụng báo "Đã lưu" sau commit.
-                chatAnswer = state.chatAnswer?.takeUnless { it.isTransactionStatus }?.takeUnless { it.label == "Thử lại lưu" },
+                chatAnswer = state.chatAnswer?.takeUnless { it.isTransactionStatus }?.takeUnless { isRetrySaveLabel(it.label) },
                 requestNotificationPermissionNonce = if (needsReminderPermission) {
                     state.requestNotificationPermissionNonce + 1
                 } else {
@@ -2090,7 +2169,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             val remaining = state.pendingTagAssignments.filterNot { it.id == assignmentId }
             state.copy(
                 pendingTagAssignments = remaining,
-                chatAnswer = if (remaining.isEmpty()) state.chatAnswer?.takeUnless { it.label == "Chờ duyệt gắn Tag" } else state.chatAnswer
+                chatAnswer = if (remaining.isEmpty()) state.chatAnswer?.takeUnless { isTagPendingLabel(it.label) } else state.chatAnswer
             )
         }
         settingsStore.savePendingTagAssignments(_uiState.value.pendingTagAssignments, immediate = true)
@@ -2108,7 +2187,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             )
             if (outcome != DbCommitOutcome.Saved) {
                 val msg = (outcome as? DbCommitOutcome.InvalidEntityRejected)?.reason
-                    ?: "Không thể cập nhật Tag cho phiên này."
+                    ?: _uiState.value.resolvedLocale.tr("Không thể cập nhật Tag cho phiên này.", "Unable to update Tag for this session.")
                 showToast(msg)
                 return@launch
             }
@@ -2138,7 +2217,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 activeTimer = snap.activeTimer,
                 zone = zone,
                 nowEpochMs = nowMs,
-                wasUndone = false
+                wasUndone = false,
+                locale = snap.resolvedLocale
             )
             val confirmHm = LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
             var updatedHistory: List<ChatHistoryEntry> = emptyList()
@@ -2178,7 +2258,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             )
             if (outcome != DbCommitOutcome.Saved) {
                 val msg = (outcome as? DbCommitOutcome.InvalidEntityRejected)?.reason
-                    ?: "Không thể hoàn tác cập nhật Tag."
+                    ?: _uiState.value.resolvedLocale.tr(
+                        "Không thể hoàn tác cập nhật Tag.",
+                        "Unable to undo tag update."
+                    )
                 showToast(msg)
                 return@launch
             }
@@ -2194,7 +2277,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 activeTimer = snap.activeTimer,
                 zone = zone,
                 nowEpochMs = nowMs,
-                wasUndone = true
+                wasUndone = true,
+                locale = snap.resolvedLocale
             )
             val undoHm = LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
             var updatedHistory: List<ChatHistoryEntry> = emptyList()
@@ -2258,12 +2342,13 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch(safeHandler) {
             val target = _uiState.value.records.firstOrNull { it.id == recordId }
                 ?: ledgerDao.getAllRecordsSnapshot().firstOrNull { it.id == recordId }?.toDomain()
+            val loc = _uiState.value.resolvedLocale
             if (target == null) {
-                showToast("Hoạt động này không còn tồn tại trong sổ cái.")
+                showToast(loc.tr("Hoạt động này không còn tồn tại trong sổ cái.", "This activity is no longer in the ledger."))
                 return@launch
             }
             if (target.isCancelled) {
-                showToast("Hoạt động \"${target.title}\" đã được đánh dấu hủy trước đó.")
+                showToast(loc.tr("Hoạt động \"${target.title}\" đã được đánh dấu hủy trước đó.", "\"${target.title}\" was already marked cancelled."))
                 return@launch
             }
             _uiState.update { it.copy(isShowingDailyReview = false) }
@@ -2288,7 +2373,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     existingRecords = currentRecords,
                     activeTimer = _uiState.value.activeTimer,
                     nowEpochMs = nowMs,
-                    excludeRecordIds = setOf(record.id)
+                    excludeRecordIds = setOf(record.id),
+                    locale = _uiState.value.resolvedLocale
                 )
             } else emptyList()
             if (conflicts.isNotEmpty()) {
@@ -2322,9 +2408,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             }
             is ConfirmationActionResult.Applied -> {
                 val entities = result.updatedRecords.map { LedgerRecordEntity.fromDomain(it) }
+                val loc = _uiState.value.resolvedLocale
                 when (val commit = ledgerDao.applyOverlapResolutionTransactionally(entities)) {
                     is DbCommitOutcome.OverlapRejected ->
-                        showToast("Bị trùng mốc giờ thực tế với \"${commit.conflictingTitle}\".")
+                        showToast(loc.tr("Bị trùng mốc giờ thực tế với \"${commit.conflictingTitle}\".", "Overlaps timed entry \"${commit.conflictingTitle}\"."))
                     is DbCommitOutcome.InvalidEntityRejected ->
                         showToast(commit.reason)
                     DbCommitOutcome.Saved, DbCommitOutcome.DuplicateIgnored -> {
@@ -2356,12 +2443,13 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     fun confirmStartDoing() {
         val record = _uiState.value.confirmingRecord ?: return
+        val loc = _uiState.value.resolvedLocale
         val zone = ZoneId.systemDefault()
         val nowMs = System.currentTimeMillis()
         viewModelScope.launch(safeHandler) {
             val currentRecords = ledgerDao.getAllRecordsSnapshot().map { it.toDomain() }
             applyConfirmationAction(
-                result = ConfirmationEngine.startDoingNow(record, currentRecords, _uiState.value.activeTimer, nowMs, zone),
+                result = ConfirmationEngine.startDoingNow(record, currentRecords, _uiState.value.activeTimer, nowMs, zone, locale = loc),
                 closeConfirmOnSuccess = true
             )
         }
@@ -2372,6 +2460,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         overrideTagSet: Boolean = false
     ) {
         val record = _uiState.value.confirmingRecord ?: return
+        val loc = _uiState.value.resolvedLocale
         val zone = ZoneId.systemDefault()
         val nowMs = System.currentTimeMillis()
         val effectiveTagId = if (overrideTagSet) overrideTagId else record.tagId
@@ -2387,7 +2476,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     nowEpochMs = nowMs,
                     zoneId = zone,
                     overrideTagId = effectiveTagId,
-                    overrideCategoryKey = effectiveCategoryKey
+                    overrideCategoryKey = effectiveCategoryKey,
+                    locale = loc
                 ),
                 closeConfirmOnSuccess = true
             )
@@ -2402,6 +2492,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         tagOverrideSet: Boolean = false
     ) {
         val record = _uiState.value.confirmingRecord ?: return
+        val loc = _uiState.value.resolvedLocale
         val zone = ZoneId.systemDefault()
         val nowMs = System.currentTimeMillis()
         val mins = (record.durationSeconds / 60L).toInt().coerceIn(1, 1440)
@@ -2424,7 +2515,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     activeTimer = _uiState.value.activeTimer,
                     nowEpochMs = nowMs,
                     zoneId = zone,
-                    newTagId = effectiveTagId
+                    newTagId = effectiveTagId,
+                    locale = loc
                 ),
                 closeConfirmOnSuccess = true
             )
@@ -2433,9 +2525,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     fun confirmInterrupted(actualEndHm: String) {
         val record = _uiState.value.confirmingRecord ?: return
+        val loc = _uiState.value.resolvedLocale
         val startMs = record.startedAt
         if (startMs == null) {
-            showToast("Chỉ hoạt động có mốc giờ mới ghi nhận điểm gián đoạn theo giờ.")
+            showToast(loc.tr("Chỉ hoạt động có mốc giờ mới ghi nhận điểm gián đoạn theo giờ.", "Only timed activities can record an interruption time."))
             return
         }
         val zone = ZoneId.systemDefault()
@@ -2449,7 +2542,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             zoneId = zone
         )
         if (parsed == null) {
-            showToast("Giờ kết thúc gián đoạn không hợp lệ (HH:mm) hoặc trùng giờ bắt đầu.")
+            showToast(loc.tr("Giờ kết thúc gián đoạn không hợp lệ (HH:mm) hoặc trùng giờ bắt đầu.", "Invalid stop time (HH:mm) or same as start time."))
             return
         }
         viewModelScope.launch(safeHandler) {
@@ -2461,7 +2554,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     existingRecords = currentRecords,
                     activeTimer = _uiState.value.activeTimer,
                     nowEpochMs = nowMs,
-                    zoneId = zone
+                    zoneId = zone,
+                    locale = loc
                 ),
                 closeConfirmOnSuccess = true
             )
@@ -2470,6 +2564,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     fun confirmContinued(newEndHm: String) {
         val record = _uiState.value.confirmingRecord ?: return
+        val loc = _uiState.value.resolvedLocale
         val zone = ZoneId.systemDefault()
         val nowMs = System.currentTimeMillis()
         val startMs = record.startedAt ?: nowMs
@@ -2482,7 +2577,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             zoneId = zone
         )
         if (parsed == null) {
-            showToast("Giờ kết thúc mới không hợp lệ (HH:mm).")
+            showToast(loc.tr("Giờ kết thúc mới không hợp lệ (HH:mm).", "Invalid new end time (HH:mm)."))
             return
         }
         viewModelScope.launch(safeHandler) {
@@ -2494,7 +2589,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     existingRecords = currentRecords,
                     activeTimer = _uiState.value.activeTimer,
                     nowEpochMs = nowMs,
-                    zoneId = zone
+                    zoneId = zone,
+                    locale = loc
                 ),
                 closeConfirmOnSuccess = true
             )
@@ -2503,10 +2599,11 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     fun confirmCancelled() {
         val record = _uiState.value.confirmingRecord ?: return
+        val loc = _uiState.value.resolvedLocale
         val nowMs = System.currentTimeMillis()
         viewModelScope.launch(safeHandler) {
             applyConfirmationAction(
-                result = ConfirmationEngine.cancelRecord(existing = record, nowEpochMs = nowMs),
+                result = ConfirmationEngine.cancelRecord(existing = record, nowEpochMs = nowMs, locale = loc),
                 closeConfirmOnSuccess = true
             )
         }
@@ -2533,8 +2630,9 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     endHm = adjustedEndHm.orEmpty(),
                     zoneId = zone
                 )
+                val loc = _uiState.value.resolvedLocale
                 if (range == null) {
-                    showToast("Giờ bắt đầu/kết thúc mới không hợp lệ (định dạng HH:mm).")
+                    showToast(loc.tr("Giờ bắt đầu/kết thúc mới không hợp lệ (định dạng HH:mm).", "Invalid start/end time (expected HH:mm)."))
                     return@launch
                 }
                 val alreadyExists = currentRecords.any { it.id == conflict.incoming.id }
@@ -2545,7 +2643,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     existingRecords = currentRecords,
                     activeTimer = activeTimerForCheck,
                     nowEpochMs = nowMs,
-                    excludeRecordIds = setOf(conflict.incoming.id)
+                    excludeRecordIds = setOf(conflict.incoming.id),
+                    locale = loc
                 )
                 val hadPlan = conflict.incoming.plannedDurationSeconds != null ||
                     conflict.incoming.plannedStartedAt != null ||
@@ -2573,7 +2672,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     } else null,
                     plannedStartedAt = if (hadPlan) (conflict.incoming.plannedStartedAt ?: conflict.incoming.startedAt) else null,
                     plannedEndedAt = if (hadPlan) (conflict.incoming.plannedEndedAt ?: conflict.incoming.endedAt) else null,
-                    plannedDurationSeconds = if (hadPlan) (conflict.incoming.plannedDurationSeconds ?: conflict.incoming.durationSeconds) else null
+                    plannedDurationSeconds = if (hadPlan) (conflict.incoming.plannedDurationSeconds ?: conflict.incoming.durationSeconds) else null,
+                    locale = loc
                 )
                 when (built) {
                     is ValidationResult.Invalid -> showToast(built.message)
@@ -2588,15 +2688,15 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                                     )
                                 )
                             }
-                            showToast("Khoảng giờ vừa chỉnh vẫn trùng với hoạt động khác.")
+                            showToast(loc.tr("Khoảng giờ vừa chỉnh vẫn trùng với hoạt động khác.", "Adjusted time still overlaps another entry."))
                         } else {
                             when (val commit = ledgerDao.applyOverlapResolutionTransactionally(
                                 updatedEntities = listOf(LedgerRecordEntity.fromDomain(candidate))
                             )) {
-                                is DbCommitOutcome.OverlapRejected -> showToast("Vẫn trùng mốc giờ với \"${commit.conflictingTitle}\".")
+                                is DbCommitOutcome.OverlapRejected -> showToast(loc.tr("Vẫn trùng mốc giờ với \"${commit.conflictingTitle}\".", "Still overlaps \"${commit.conflictingTitle}\"."))
                                 is DbCommitOutcome.InvalidEntityRejected -> showToast(commit.reason)
                                 DbCommitOutcome.Saved, DbCommitOutcome.DuplicateIgnored -> {
-                                    finalizeOverlapResolved(conflict, listOf(candidate), "Đã điều chỉnh giờ cho \"${candidate.title}\".")
+                                    finalizeOverlapResolved(conflict, listOf(candidate), loc.tr("Đã điều chỉnh giờ cho \"${candidate.title}\".", "Adjusted time for \"${candidate.title}\"."))
                                 }
                             }
                         }
@@ -2605,14 +2705,16 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 return@launch
             }
 
+            val loc = _uiState.value.resolvedLocale
             val plan = ActivityBreakEngine.resolveBreak(
                 incoming = conflict.incoming,
                 conflicts = conflict.conflicts,
                 decision = decision,
                 nowEpochMs = nowMs,
-                zoneId = zone
+                zoneId = zone,
+                locale = loc
             ).getOrElse { err ->
-                showToast(err.message ?: "Không thể xử lý chồng lấn thời gian.")
+                showToast(err.message ?: loc.tr("Không thể xử lý chồng lấn thời gian.", "Unable to resolve time overlap."))
                 return@launch
             }
 
@@ -2622,7 +2724,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             )
             when (commit) {
                 is DbCommitOutcome.OverlapRejected ->
-                    showToast("Bị trùng mốc giờ thực tế với \"${commit.conflictingTitle}\".")
+                    showToast(loc.tr("Bị trùng mốc giờ thực tế với \"${commit.conflictingTitle}\".", "Overlaps timed entry \"${commit.conflictingTitle}\"."))
                 is DbCommitOutcome.InvalidEntityRejected ->
                     showToast(commit.reason)
                 DbCommitOutcome.Saved, DbCommitOutcome.DuplicateIgnored -> {
@@ -2715,7 +2817,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 nowEpochMs = nowMs,
                 zoneId = zone,
                 newMarkedWaste = newMarkedWaste,
-                newTagId = effectiveTagId
+                newTagId = effectiveTagId,
+                locale = _uiState.value.resolvedLocale
             )
             applyConfirmationAction(result = result, closeEditOnSuccess = true)
         }
@@ -2737,7 +2840,11 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 ledgerDao.deleteById(recordId)
                 dailyReviewDao.deleteActivityNoteByRecordId(recordId)
             }
-            showToast(if (isPlanOrCancelled) "Đã xóa lịch dự kiến." else "Đã xóa bản ghi thực tế.")
+            val loc = _uiState.value.resolvedLocale
+            showToast(
+                if (isPlanOrCancelled) loc.tr("Đã xóa lịch dự kiến.", "Deleted planned block.")
+                else loc.tr("Đã xóa bản ghi thực tế.", "Deleted recorded entry.")
+            )
         }
     }
 
@@ -2754,7 +2861,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 existing = existing,
                 deltaMinutes = deltaMinutes,
                 nowEpochMs = nowMs,
-                zoneId = zone
+                zoneId = zone,
+                locale = _uiState.value.resolvedLocale
             )
             applyConfirmationAction(result = result, closeEditOnSuccess = false)
         }
@@ -2773,15 +2881,17 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 existing = existing,
                 deltaMinutes = deltaMinutes,
                 nowEpochMs = nowMs,
-                zoneId = zone
+                zoneId = zone,
+                locale = _uiState.value.resolvedLocale
             )
             applyConfirmationAction(result = result, closeEditOnSuccess = false)
         }
     }
 
     fun clearAllData() {
+        val loc = _uiState.value.resolvedLocale
         if (_uiState.value.activeTimer != null) {
-            showToast("Hãy kết thúc đồng hồ đang chạy trước khi xóa toàn bộ dữ liệu.")
+            showToast(loc.tr("Hãy kết thúc đồng hồ đang chạy trước khi xóa toàn bộ dữ liệu.", "Stop the running timer before clearing all data."))
             return
         }
         viewModelScope.launch(safeHandler) {
@@ -2791,7 +2901,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 dailyReviewDao.deleteAllDailyReviews()
                 dailyReviewDao.deleteAllActivityNotes()
             }
-            showToast("Đã xóa toàn bộ bản ghi trong ví thời gian.")
+            showToast(loc.tr("Đã xóa toàn bộ bản ghi trong ví thời gian.", "Cleared all ledger entries."))
         }
     }
 
@@ -2811,18 +2921,22 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
             data class DemoSpec(val hourOffset: Int, val durationMins: Int, val title: String, val cat: String)
 
+            val loc = _uiState.value.resolvedLocale
+            val workSample = loc.tr("Làm việc dự án", "Project deep work")
+            val learnSample = loc.tr("Học kỹ thuật Feynman", "Feynman study session")
+            val healthSample = loc.tr("Đi bộ thư giãn", "Relaxing walk")
             val specs = if (targetDate == today && nowMs - baseDayStartMs < 13 * 3_600_000L) {
                 val startHour = (((nowMs - baseDayStartMs) / 3_600_000L).toInt() - 3).coerceAtLeast(0)
                 listOf(
-                    DemoSpec(startHour, 60, "Làm việc dự án", "work"),
-                    DemoSpec(startHour + 1, 45, "Học kỹ thuật Feynman", "learn"),
-                    DemoSpec(startHour + 2, 30, "Đi bộ thư giãn", "health")
+                    DemoSpec(startHour, 60, workSample, "work"),
+                    DemoSpec(startHour + 1, 45, learnSample, "learn"),
+                    DemoSpec(startHour + 2, 30, healthSample, "health")
                 )
             } else {
                 listOf(
-                    DemoSpec(8, 60, "Làm việc dự án", "work"),
-                    DemoSpec(10, 45, "Học kỹ thuật Feynman", "learn"),
-                    DemoSpec(12, 30, "Đi bộ thư giãn", "health")
+                    DemoSpec(8, 60, workSample, "work"),
+                    DemoSpec(10, 45, learnSample, "learn"),
+                    DemoSpec(12, 30, healthSample, "health")
                 )
             }
 
@@ -2847,7 +2961,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     activeTimer = _uiState.value.activeTimer,
                     nowEpochMs = nowMs,
                     zoneId = zone,
-                    idempotencyKey = "demo_${targetDate}_${spec.title}"
+                    idempotencyKey = "demo_${targetDate}_${spec.title}",
+                    locale = loc
                 )
                 if (validation is ValidationResult.Valid) {
                     val outcome = ledgerDao.commitRecordTransactionally(
@@ -2860,7 +2975,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
 
-            showToast("Đã thêm $addedCount hoạt động mẫu vào sổ cái.")
+            showToast(loc.tr("Đã thêm $addedCount hoạt động mẫu vào sổ cái.", "Added $addedCount sample activities to ledger."))
         }
     }
 
@@ -2891,29 +3006,35 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         targetMinutesText: String,
         isPriority: Boolean
     ) {
+        val loc = _uiState.value.resolvedLocale
         val category = TimeCategory.fromKeyOrNull(categoryKey)
         if (category == null) {
-            showToast("Danh mục ngân sách không hợp lệ.")
+            showToast(loc.tr("Danh mục ngân sách không hợp lệ.", "Invalid budget category."))
             return
         }
 
         val hours = targetHoursText.trim().ifEmpty { "0" }.toIntOrNull()
         val mins = targetMinutesText.trim().ifEmpty { "0" }.toIntOrNull()
         if (hours == null || mins == null || hours < 0 || mins < 0 || mins >= 60) {
-            showToast("Hãy nhập số giờ (>= 0) và số phút (0..59) hợp lệ.")
+            showToast(loc.tr("Hãy nhập số giờ (>= 0) và số phút (0..59) hợp lệ.", "Enter valid hours (>= 0) and minutes (0..59)."))
             return
         }
 
         val totalMinutes = hours * 60 + mins
         if (totalMinutes < 1 || totalMinutes > period.maxTargetMinutes) {
             val maxHours = period.maxTargetMinutes / 60
-            showToast("Mục tiêu ${period.labelVi.lowercase()} phải từ 1 phút đến $maxHours giờ.")
+            showToast(
+                loc.tr(
+                    "Mục tiêu ${period.labelVi.lowercase()} phải từ 1 phút đến $maxHours giờ.",
+                    "${period.localizedLabel(loc)} target must be between 1 minute and $maxHours hours."
+                )
+            )
             return
         }
 
         val nowMs = System.currentTimeMillis()
         val existingBudgets = _uiState.value.budgets
-        BudgetPolicy.priorityViolation(existingBudgets, category, isPriority)?.let {
+        BudgetPolicy.priorityViolation(existingBudgets, category, isPriority, loc)?.let {
             showToast(it)
             return
         }
@@ -2938,9 +3059,14 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
             showToast(
-                "Đã lưu ngân sách ${category.displayName}: ${
-                    LedgerAnalyticsCalculator.formatCompactDurationSeconds(budget.targetSeconds)
-                }${period.shortSuffixVi}."
+                loc.tr(
+                    "Đã lưu ngân sách ${category.displayName}: ${
+                        LedgerAnalyticsCalculator.formatCompactDurationSeconds(budget.targetSeconds, loc)
+                    }${period.localizedShortSuffix(loc)}.",
+                    "Saved ${category.localizedName(loc)} budget: ${
+                        LedgerAnalyticsCalculator.formatCompactDurationSeconds(budget.targetSeconds, loc)
+                    }${period.localizedShortSuffix(loc)}."
+                )
             )
         }
     }
@@ -2955,7 +3081,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     editingBudgetCategory = null
                 )
             }
-            showToast("Đã xóa ngân sách danh mục ${category.displayName}.")
+            val loc = _uiState.value.resolvedLocale
+            showToast(loc.tr("Đã xóa ngân sách danh mục ${category.displayName}.", "Deleted ${category.localizedName(loc)} budget."))
         }
     }
 
@@ -3045,7 +3172,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         )
         viewModelScope.launch(safeHandler) {
             dailyReviewDao.upsertActivityNote(ActivityReviewNoteEntity.fromDomain(note))
-            showToast("Đã lưu ghi chú kết quả hoạt động.")
+            showToast(_uiState.value.resolvedLocale.tr("Đã lưu ghi chú kết quả hoạt động.", "Saved activity reflection note."))
         }
     }
 
@@ -3077,7 +3204,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
             dailyReviewDao.upsertDailyReview(DailyReviewEntity.fromDomain(review))
-            showToast("Đã lưu bản phản tư Daily Review ($dateLocal) vào bộ nhớ cục bộ.")
+            showToast(_uiState.value.resolvedLocale.tr("Đã lưu bản phản tư Daily Review ($dateLocal) vào bộ nhớ cục bộ.", "Saved Daily Review ($dateLocal) locally."))
         }
     }
 
@@ -3186,13 +3313,15 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 val restoredDomain = ledgerDao.getAllRecordsSnapshot().map { it.toDomain() }
                 reminderScheduler.syncReminders(restoredDomain, nowMs)
                 _uiState.update { it.copy(importBackup = null) }
-                showToast(summary.toUserMessage())
+                val loc = _uiState.value.resolvedLocale
+                showToast(summary.toUserMessage(loc))
             }.onFailure { err ->
+                val loc = _uiState.value.resolvedLocale
                 _uiState.update { state ->
                     state.copy(
                         importBackup = state.importBackup?.copy(
                             isRestoring = false,
-                            errorMessage = err.message ?: "Khôi phục thất bại. Dữ liệu hiện tại được giữ nguyên."
+                            errorMessage = err.message ?: loc.tr("Khôi phục thất bại. Dữ liệu hiện tại được giữ nguyên.", "Restore failed. Existing data was preserved.")
                         )
                     )
                 }
@@ -3338,7 +3467,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 existingRecords = currentRecords,
                 activeTimer = _uiState.value.activeTimer,
                 nowEpochMs = nowMs,
-                zoneId = zone
+                zoneId = zone,
+                locale = _uiState.value.resolvedLocale
             )
             applyConfirmationAction(result = result, closeConfirmOnSuccess = false, closeEditOnSuccess = false)
         }
@@ -3368,7 +3498,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 existingRecords = currentRecords,
                 activeTimer = _uiState.value.activeTimer,
                 nowEpochMs = nowMs,
-                zoneId = zone
+                zoneId = zone,
+                locale = _uiState.value.resolvedLocale
             )
             applyConfirmationAction(result = result, closeConfirmOnSuccess = false, closeEditOnSuccess = false)
         }
@@ -3414,7 +3545,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         val form = _uiState.value.manualEntry ?: return
         val category = TimeCategory.fromKeyOrNull(form.categoryKey)
         if (category == null) {
-            _uiState.update { it.copy(manualEntry = it.manualEntry?.copy(error = "Hãy chọn nhóm cho Tag mới trước.")) }
+            _uiState.update { it.copy(manualEntry = it.manualEntry?.copy(error = it.resolvedLocale.tr("Hãy chọn nhóm cho Tag mới trước.", "Select a category for the new Tag first."))) }
             return
         }
         viewModelScope.launch(safeHandler) {
@@ -3481,6 +3612,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         val form = _uiState.value.manualEntry ?: return
         if (form.saving) return
         val zone = ZoneId.systemDefault()
+        val loc = _uiState.value.resolvedLocale
         val tagName = form.tagId?.let { id -> _uiState.value.tags.firstOrNull { it.id == id }?.name }
 
         if (form.batchSlots.isNotEmpty()) {
@@ -3493,9 +3625,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 note = form.note,
                 today = today,
                 saveAsPlanned = form.saveAsPlanned,
-                isMarkedWaste = form.isMarkedWaste
+                isMarkedWaste = form.isMarkedWaste,
+                locale = loc
             ).getOrElse { err ->
-                _uiState.update { it.copy(manualEntry = it.manualEntry?.copy(error = err.message ?: "Khung giờ không hợp lệ.")) }
+                _uiState.update { it.copy(manualEntry = it.manualEntry?.copy(error = err.message ?: it.resolvedLocale.tr("Khung giờ không hợp lệ.", "Invalid time slot."))) }
                 return
             }
             if (!manualSaveGuard.tryAcquire()) return
@@ -3509,7 +3642,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     existingRecords = existing,
                     activeTimer = _uiState.value.activeTimer,
                     nowEpochMs = nowMs,
-                    zone = zone
+                    zone = zone,
+                    locale = loc
                 )) {
                     is BatchOverlapStep.Invalid -> {
                         _uiState.update { it.copy(manualEntry = it.manualEntry?.copy(saving = false, error = plan.message)) }
@@ -3520,7 +3654,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                             it.copy(
                                 manualEntry = it.manualEntry?.copy(
                                     saving = false,
-                                    error = "Khung giờ của \"${plan.conflictCandidate.title}\" bị trùng với hoạt động đã có. Hãy bỏ chọn khung bị trùng."
+                                    error = loc.tr(
+                                        "Khung giờ của \"${plan.conflictCandidate.title}\" bị trùng với hoạt động đã có. Hãy bỏ chọn khung bị trùng.",
+                                        "Time slot for \"${plan.conflictCandidate.title}\" overlaps an existing entry. Uncheck the conflicting slot."
+                                    )
                                 )
                             )
                         }
@@ -3533,7 +3670,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                             activeTimer = _uiState.value.activeTimer,
                             readActiveTimer = { settingsStore.loadActiveTimer() },
                             nowEpochMs = nowMs,
-                            zone = zone
+                            zone = zone,
+                            locale = loc
                         )) {
                             is ConfirmResult.Invalid ->
                                 _uiState.update { it.copy(manualEntry = it.manualEntry?.copy(saving = false, error = result.message)) }
@@ -3556,12 +3694,17 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                                         }
                                     )
                                 }
+                                val locNow = _uiState.value.resolvedLocale
                                 val totalMin = batchVal.sumOf { it.durationMinutes }
                                 showToast(
                                     if (result.savedCount > 0) {
-                                        "Đã ghi ${result.savedCount} khoảng giờ (${LedgerAnalyticsCalculator.formatCompactDurationSeconds(totalMin * 60L)})."
+                                        val durTxt = LedgerAnalyticsCalculator.formatCompactDurationSeconds(totalMin * 60L, locNow)
+                                        locNow.tr(
+                                            "Đã ghi ${result.savedCount} khoảng giờ ($durTxt).",
+                                            "Saved ${result.savedCount} time blocks ($durTxt)."
+                                        )
                                     } else {
-                                        ConfirmFeedback.message(0, result.skippedDuplicates)
+                                        ConfirmFeedback.message(0, result.skippedDuplicates, locNow)
                                     }
                                 )
                             }
@@ -3589,7 +3732,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 today = LocalDate.now(zone),
                 nowHm = TimeRange.formatHm(LocalTime.now(zone).hour * 60 + LocalTime.now(zone).minute),
                 saveAsPlanned = form.saveAsPlanned,
-                isMarkedWaste = form.isMarkedWaste
+                isMarkedWaste = form.isMarkedWaste,
+                locale = loc
             )
         } else {
             ManualEntry.validate(
@@ -3602,7 +3746,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 tagId = form.tagId,
                 tagName = tagName,
                 saveAsPlanned = form.saveAsPlanned,
-                isMarkedWaste = form.isMarkedWaste
+                isMarkedWaste = form.isMarkedWaste,
+                locale = loc
             )
         }
         if (validation is ManualEntryValidation.Invalid) {
@@ -3647,7 +3792,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                                 it.copy(
                                     manualEntry = it.manualEntry?.copy(
                                         saving = false,
-                                        error = "Khung ${batchInput.startHm}–${batchInput.endHm} vừa phát sinh xung đột với \"${hit.title}\" (${TimeRange.formatHm(hit.startMinute)}–${ScheduleGridEngine.formatHmEnd(hit.endMinute)}). Hãy đổi khung giờ khác trước khi lưu."
+                                        error = loc.tr(
+                                            "Khung ${batchInput.startHm}–${batchInput.endHm} vừa phát sinh xung đột với \"${hit.title}\" (${TimeRange.formatHm(hit.startMinute)}–${ScheduleGridEngine.formatHmEnd(hit.endMinute)}). Hãy đổi khung giờ khác trước khi lưu.",
+                                            "Slot ${batchInput.startHm}–${batchInput.endHm} conflicts with \"${hit.title}\" (${TimeRange.formatHm(hit.startMinute)}–${ScheduleGridEngine.formatHmEnd(hit.endMinute)}). Choose another time before saving."
+                                        )
                                     )
                                 )
                             }
@@ -3660,7 +3808,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     endMs = range.second,
                     existingRecords = existing,
                     activeTimer = _uiState.value.activeTimer,
-                    nowEpochMs = nowMs
+                    nowEpochMs = nowMs,
+                    locale = loc
                 )
                 if (conflicts.isNotEmpty()) {
                     val built = LedgerValidator.validateAndBuildRecord(
@@ -3680,7 +3829,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                         convertFutureToPlanned = batchInput.convertFutureToPlanned,
                         tagId = batchInput.tagId,
                         isMarkedWaste = batchInput.isMarkedWaste,
-                        taskId = batchInput.taskId
+                        taskId = batchInput.taskId,
+                        locale = loc
                     )
                     if (built is ValidationResult.Valid) {
                         _uiState.update {
@@ -3704,7 +3854,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 activeTimer = _uiState.value.activeTimer,
                 readActiveTimer = { settingsStore.loadActiveTimer() },
                 nowEpochMs = nowMs,
-                zone = zone
+                zone = zone,
+                locale = loc
             )
             when (result) {
                 is ConfirmResult.Invalid ->
@@ -3725,12 +3876,21 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                             }
                         )
                     }
+                    val locNow = _uiState.value.resolvedLocale
                     showToast(
                         if (result.savedCount > 0) {
-                            val label = if (validation.saveAsPlanned) "Dự kiến" else validation.category.displayName
-                            "Đã ghi ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(validation.durationMinutes * 60L)} $label vào ${validation.dateLocal}."
+                            val label = if (validation.saveAsPlanned) {
+                                locNow.tr("Dự kiến", "Planned")
+                            } else {
+                                validation.category.localizedName(locNow)
+                            }
+                            val durTxt = LedgerAnalyticsCalculator.formatCompactDurationSeconds(validation.durationMinutes * 60L, locNow)
+                            locNow.tr(
+                                "Đã ghi $durTxt $label vào ${validation.dateLocal}.",
+                                "Logged $durTxt $label on ${validation.dateLocal}."
+                            )
                         } else {
-                            ConfirmFeedback.message(0, result.skippedDuplicates)
+                            ConfirmFeedback.message(0, result.skippedDuplicates, locNow)
                         }
                     )
                 }
@@ -3753,16 +3913,17 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     /** Tạo (hoặc khôi phục nếu đã lưu trữ cùng tên) một Tag. Không bao giờ tạo trùng tên; không đụng bản ghi nào. */
     private suspend fun createTagInternal(rawName: String, category: TimeCategory): TagActionResult {
         val now = System.currentTimeMillis()
+        val loc = _uiState.value.resolvedLocale
         val existing = tagDao.getAllSnapshot().map { it.toDomain() }
-        return when (val check = TagRules.checkName(rawName, existing)) {
+        return when (val check = TagRules.checkName(rawName, existing, locale = loc)) {
             is TagRules.NameCheck.Invalid -> TagActionResult.Failed(check.message)
             is TagRules.NameCheck.Duplicate -> {
                 if (check.existing.isArchived) {
                     val restored = TagRules.restore(check.existing, now)
                     tagDao.update(TagEntity.fromDomain(restored))
-                    showToast("Đã khôi phục Tag \"${restored.name}\" (đã có từ trước).")
+                    showToast(loc.tr("Đã khôi phục Tag \"${restored.name}\" (đã có từ trước).", "Restored existing Tag \"${restored.name}\"."))
                     TagActionResult.Created(restored)
-                } else TagActionResult.Failed("Đã có Tag \"${check.existing.name}\".")
+                } else TagActionResult.Failed(loc.tr("Đã có Tag \"${check.existing.name}\".", "Tag \"${check.existing.name}\" already exists."))
             }
             is TagRules.NameCheck.Ok -> {
                 val tag = TagRules.newTag(check.cleanName, check.nameKey, category, now)
@@ -3770,7 +3931,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     tagDao.insert(TagEntity.fromDomain(tag))
                     TagActionResult.Created(tag)
                 } catch (e: android.database.sqlite.SQLiteConstraintException) {
-                    TagActionResult.Failed("Đã có Tag trùng tên.")
+                    TagActionResult.Failed(loc.tr("Đã có Tag trùng tên.", "A Tag with that name already exists."))
                 }
             }
         }
@@ -3784,16 +3945,17 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     fun createTagFromManager() {
         val m = _uiState.value.tagManager ?: return
+        val loc = _uiState.value.resolvedLocale
         val category = TimeCategory.fromKeyOrNull(m.newCategoryKey)
         if (category == null) {
-            _uiState.update { it.copy(tagManager = it.tagManager?.copy(error = "Chọn nhóm cho Tag trước khi tạo.")) }
+            _uiState.update { it.copy(tagManager = it.tagManager?.copy(error = loc.tr("Chọn nhóm cho Tag trước khi tạo.", "Select a category for the Tag first."))) }
             return
         }
         viewModelScope.launch(safeHandler) {
             when (val r = createTagInternal(m.newName, category)) {
                 is TagActionResult.Created -> {
                     _uiState.update { it.copy(tagManager = it.tagManager?.copy(newName = "", error = null)) }
-                    showToast("Đã tạo Tag \"${r.tag.name}\".")
+                    showToast(loc.tr("Đã tạo Tag \"${r.tag.name}\".", "Created Tag \"${r.tag.name}\"."))
                 }
                 is TagActionResult.Failed -> _uiState.update { it.copy(tagManager = it.tagManager?.copy(error = r.message)) }
             }
@@ -3802,16 +3964,17 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     fun renameTag(tagId: String) {
         val m = _uiState.value.tagManager ?: return
+        val loc = _uiState.value.resolvedLocale
         viewModelScope.launch(safeHandler) {
             val all = tagDao.getAllSnapshot().map { it.toDomain() }
             val tag = all.firstOrNull { it.id == tagId } ?: return@launch
-            when (val check = TagRules.checkName(m.renameText, all, excludeId = tagId)) {
+            when (val check = TagRules.checkName(m.renameText, all, excludeId = tagId, locale = loc)) {
                 is TagRules.NameCheck.Invalid -> _uiState.update { it.copy(tagManager = it.tagManager?.copy(error = check.message)) }
-                is TagRules.NameCheck.Duplicate -> _uiState.update { it.copy(tagManager = it.tagManager?.copy(error = "Đã có Tag \"${check.existing.name}\".")) }
+                is TagRules.NameCheck.Duplicate -> _uiState.update { it.copy(tagManager = it.tagManager?.copy(error = loc.tr("Đã có Tag \"${check.existing.name}\".", "Tag \"${check.existing.name}\" already exists."))) }
                 is TagRules.NameCheck.Ok -> {
                     tagDao.update(TagEntity.fromDomain(TagRules.rename(tag, check.cleanName, check.nameKey, System.currentTimeMillis())))
                     _uiState.update { it.copy(tagManager = it.tagManager?.copy(renamingId = null, renameText = "", error = null)) }
-                    showToast("Đã đổi tên Tag. Lịch sử không thay đổi.")
+                    showToast(loc.tr("Đã đổi tên Tag. Lịch sử không thay đổi.", "Renamed Tag. Historical entries unchanged."))
                 }
             }
         }
@@ -3819,27 +3982,30 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setTagCategory(tagId: String, categoryKey: String) {
         val category = TimeCategory.fromKeyOrNull(categoryKey) ?: return
+        val loc = _uiState.value.resolvedLocale
         viewModelScope.launch(safeHandler) {
             val tag = tagDao.getAllSnapshot().map { it.toDomain() }.firstOrNull { it.id == tagId } ?: return@launch
             tagDao.update(TagEntity.fromDomain(TagRules.recategorize(tag, category, System.currentTimeMillis())))
             _uiState.update { it.copy(tagManager = it.tagManager?.copy(recategorizingId = null)) }
-            showToast("Đã đổi nhóm của Tag. Bản ghi cũ giữ nhóm đã ghi nhận.")
+            showToast(loc.tr("Đã đổi nhóm của Tag. Bản ghi cũ giữ nhóm đã ghi nhận.", "Updated Tag category. Past records keep their logged category."))
         }
     }
 
     fun archiveTag(tagId: String) {
+        val loc = _uiState.value.resolvedLocale
         viewModelScope.launch(safeHandler) {
             val tag = tagDao.getAllSnapshot().map { it.toDomain() }.firstOrNull { it.id == tagId } ?: return@launch
             tagDao.update(TagEntity.fromDomain(TagRules.archive(tag, System.currentTimeMillis())))
-            showToast("Đã lưu trữ Tag \"${tag.name}\". Lịch sử và tiến độ được giữ nguyên.")
+            showToast(loc.tr("Đã lưu trữ Tag \"${tag.name}\". Lịch sử và tiến độ được giữ nguyên.", "Archived Tag \"${tag.name}\". History and progress preserved."))
         }
     }
 
     fun restoreTag(tagId: String) {
+        val loc = _uiState.value.resolvedLocale
         viewModelScope.launch(safeHandler) {
             val tag = tagDao.getAllSnapshot().map { it.toDomain() }.firstOrNull { it.id == tagId } ?: return@launch
             tagDao.update(TagEntity.fromDomain(TagRules.restore(tag, System.currentTimeMillis())))
-            showToast("Đã khôi phục Tag \"${tag.name}\".")
+            showToast(loc.tr("Đã khôi phục Tag \"${tag.name}\".", "Restored Tag \"${tag.name}\"."))
         }
     }
 
@@ -3890,15 +4056,16 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     fun saveGoalEditor() {
         val s = _uiState.value
+        val loc = s.resolvedLocale
         val ed = s.goalEditor ?: return
         val h = ed.hoursText.trim().ifEmpty { "0" }.toIntOrNull()
         val m = ed.minutesText.trim().ifEmpty { "0" }.toIntOrNull()
         if (h == null || m == null || h < 0 || m !in 0..59) {
-            _uiState.update { it.copy(goalEditor = it.goalEditor?.copy(error = "Hãy nhập giờ và phút hợp lệ.")) }
+            _uiState.update { it.copy(goalEditor = it.goalEditor?.copy(error = loc.tr("Hãy nhập giờ và phút hợp lệ.", "Enter valid hours and minutes."))) }
             return
         }
         val seconds = (h * 60L + m) * 60L
-        (GoalRules.checkTarget(ed.period, seconds) as? GoalRules.Check.Invalid)?.let { bad ->
+        (GoalRules.checkTarget(ed.period, seconds, loc) as? GoalRules.Check.Invalid)?.let { bad ->
             _uiState.update { it.copy(goalEditor = it.goalEditor?.copy(error = bad.message)) }
             return
         }
@@ -3908,17 +4075,17 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         if (ed.editingGroupId != null) {
             val open = GoalRules.latest(s.goals.filter { it.groupId == ed.editingGroupId })
             if (open == null || open.validTo != null) {
-                _uiState.update { it.copy(goalEditor = it.goalEditor?.copy(error = "Mục tiêu này đã kết thúc.")) }
+                _uiState.update { it.copy(goalEditor = it.goalEditor?.copy(error = loc.tr("Mục tiêu này đã kết thúc.", "This goal has already ended."))) }
                 return
             }
             persistGoalRows(GoalRules.change(open, today, now, newTargetSeconds = seconds, newKind = ed.kind, newPeriod = ed.period))
             _uiState.update { it.copy(goalEditor = null) }
-            showToast("Đã cập nhật mục tiêu từ hôm nay. Dữ liệu quá khứ không đổi.")
+            showToast(loc.tr("Đã cập nhật mục tiêu từ hôm nay. Dữ liệu quá khứ không đổi.", "Updated goal effective today. Past records unchanged."))
             return
         }
         val key = ed.targetKey
         if (key == null) {
-            _uiState.update { it.copy(goalEditor = it.goalEditor?.copy(error = "Hãy chọn hoạt động (Tag) hoặc nhóm cho mục tiêu.")) }
+            _uiState.update { it.copy(goalEditor = it.goalEditor?.copy(error = loc.tr("Hãy chọn hoạt động (Tag) hoặc nhóm cho mục tiêu.", "Select a Tag or category for the goal."))) }
             return
         }
         val dup = s.goals.groupBy { it.groupId }.values.any { vs ->
@@ -3926,12 +4093,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             last != null && last.validTo == null && last.targetType == ed.targetType && last.targetKey == key && last.kind == ed.kind && last.period == ed.period
         }
         if (dup) {
-            _uiState.update { it.copy(goalEditor = it.goalEditor?.copy(error = "Đã có mục tiêu giống vậy.")) }
+            _uiState.update { it.copy(goalEditor = it.goalEditor?.copy(error = loc.tr("Đã có mục tiêu giống vậy.", "A matching goal already exists."))) }
             return
         }
         persistGoalRows(listOf(GoalRules.create(ed.targetType, key, ed.kind, ed.period, seconds, today, now)))
         _uiState.update { it.copy(goalEditor = null) }
-        showToast("Đã tạo mục tiêu.")
+        showToast(loc.tr("Đã tạo mục tiêu.", "Created goal."))
     }
 
     private fun openVersionOf(groupId: String): Goal? = GoalRules.latest(_uiState.value.goals.filter { it.groupId == groupId })?.takeIf { it.validTo == null }
@@ -3940,20 +4107,20 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         val open = openVersionOf(groupId) ?: return
         if (open.status == GoalVersionStatus.PAUSED) return
         persistGoalRows(GoalRules.change(open, LocalDate.now(), System.currentTimeMillis(), newStatus = GoalVersionStatus.PAUSED))
-        showToast("Đã tạm dừng mục tiêu. Tiến độ trước đây được giữ.")
+        showToast(_uiState.value.resolvedLocale.tr("Đã tạm dừng mục tiêu. Tiến độ trước đây được giữ.", "Paused goal. Prior progress preserved."))
     }
 
     fun resumeGoal(groupId: String) {
         val open = openVersionOf(groupId) ?: return
         if (open.status == GoalVersionStatus.ACTIVE) return
         persistGoalRows(GoalRules.change(open, LocalDate.now(), System.currentTimeMillis(), newStatus = GoalVersionStatus.ACTIVE))
-        showToast("Đã tiếp tục mục tiêu từ hôm nay.")
+        showToast(_uiState.value.resolvedLocale.tr("Đã tiếp tục mục tiêu từ hôm nay.", "Resumed goal effective today."))
     }
 
     fun endGoal(groupId: String) {
         val open = openVersionOf(groupId) ?: return
         persistGoalRows(listOf(GoalRules.end(open, LocalDate.now(), System.currentTimeMillis())))
-        showToast("Đã kết thúc mục tiêu. Lịch sử được giữ nguyên.")
+        showToast(_uiState.value.resolvedLocale.tr("Đã kết thúc mục tiêu. Lịch sử được giữ nguyên.", "Ended goal. History preserved."))
     }
 
     // ------------------- v1.1.0: AI TIME COACH -------------------
@@ -3963,17 +4130,22 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     /** Số liệu do ứng dụng tính hiện ngay; AI chỉ kể chuyện (nếu đã bật). Câu chuyện chỉ hiện khi qua [CoachGuard]. */
     fun requestCoach(days: Int) {
         val s = _uiState.value
-        if (s.coach.loading) return
+        if (s.coach.loading && s.coach.rangeDays == days) return
         val zone = ZoneId.systemDefault()
         val now = System.currentTimeMillis()
+        val loc = s.resolvedLocale
         val perms = s.aiReadPermissions
         if (!perms.readLedger && !perms.readTasks && !perms.readHabits && !perms.readGoals) {
+            coachJob?.cancel()
             _uiState.update {
                 it.copy(
                     coach = CoachUiState(
                         rangeDays = days,
                         requested = true,
-                        note = "Bạn đang tắt toàn bộ quyền đọc dữ liệu AI trong Mở rộng › Tùy chỉnh. Bật ít nhất 1 mục để Wally phân tích."
+                        note = loc.tr(
+                            "Bạn đang tắt toàn bộ quyền đọc dữ liệu AI trong Mở rộng › Tùy chỉnh. Bật ít nhất 1 mục để Wally phân tích.",
+                            "All AI read permissions are turned off in Settings. Enable at least 1 category for Wally to analyze."
+                        )
                     )
                 )
             }
@@ -3989,17 +4161,42 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             habitLogs = s.habitLogs,
             days = days,
             nowMs = now,
-            zone = zone
+            zone = zone,
+            locale = loc
         )
         val prefs = s.aiPreferences
         if (!digest.hasAnyData && !digest.hasPlanOrStateHistory) {
-            _uiState.update { it.copy(coach = CoachUiState(rangeDays = days, facts = digest.facts, requested = true,
-                note = "Chưa có dữ liệu trong kỳ này nên Wally chưa có gì để kể. Hãy ghi nhận vài hoạt động trước.")) }
+            coachJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    coach = CoachUiState(
+                        rangeDays = days,
+                        facts = digest.facts,
+                        requested = true,
+                        note = loc.tr(
+                            "Chưa có dữ liệu trong kỳ này nên Wally chưa có gì để kể. Hãy ghi nhận vài hoạt động trước.",
+                            "No records logged in this period yet. Log a few activities first for Wally to analyze."
+                        )
+                    )
+                )
+            }
             return
         }
         if (!prefs.optInEnabled || prefs.apiKey.isBlank()) {
-            _uiState.update { it.copy(coach = CoachUiState(rangeDays = days, facts = digest.facts, requested = true,
-                note = "Bật AI trong Cấu hình AI để Wally kể câu chuyện từ số liệu. Số liệu bên trên do ứng dụng tính, không cần AI.")) }
+            coachJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    coach = CoachUiState(
+                        rangeDays = days,
+                        facts = digest.facts,
+                        requested = true,
+                        note = loc.tr(
+                            "Bật AI trong Cấu hình AI để Wally kể câu chuyện từ số liệu. Số liệu bên trên do ứng dụng tính, không cần AI.",
+                            "Enable AI in AI Settings for Wally's narrative summary. Verified app facts above are computed locally without AI."
+                        )
+                    )
+                )
+            }
             return
         }
         _uiState.update { it.copy(coach = CoachUiState(loading = true, rangeDays = days, facts = digest.facts, requested = true)) }
@@ -4007,12 +4204,21 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         coachJob = viewModelScope.launch(safeHandler) {
             val raw = GeminiProposalClient.requestCoach(
                 digestText = digest.text, optInEnabled = prefs.optInEnabled, baseUrl = prefs.baseUrl,
-                apiKey = prefs.apiKey, modelName = prefs.modelName, trustedHost = prefs.trustedHost
+                apiKey = prefs.apiKey, modelName = prefs.modelName, trustedHost = prefs.trustedHost,
+                locale = loc
             )
             val fresh = _uiState.value
+            val curLoc = fresh.resolvedLocale
             val coach = when {
-                raw.fault != null -> CoachUiState(rangeDays = days, facts = digest.facts, requested = true,
-                    note = (raw.fault.messageVi) + " Số liệu bên trên vẫn do ứng dụng tính.")
+                raw.fault != null -> CoachUiState(
+                    rangeDays = days,
+                    facts = digest.facts,
+                    requested = true,
+                    note = raw.fault.localizedMessage(curLoc) + curLoc.tr(
+                        " Số liệu bên trên vẫn do ứng dụng tính.",
+                        " App-verified figures above remain available."
+                    )
+                )
                 else -> when (CoachGuard.check(raw.story, digest)) {
                     CoachCheck.Ok -> when (
                         val structured = CoachGuard.checkStructured(
@@ -4040,11 +4246,21 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                             rangeDays = days,
                             facts = digest.facts,
                             requested = true,
-                            note = "Wally chưa kể được câu chuyện đủ chắc chắn từ dữ liệu này, nên chỉ hiện số liệu do ứng dụng tính."
+                            note = curLoc.tr(
+                                "Wally chưa kể được câu chuyện đủ chắc chắn từ dữ liệu này, nên chỉ hiện số liệu do ứng dụng tính.",
+                                "Wally withheld its narrative to stay strictly grounded; showing verified app figures only."
+                            )
                         )
                     }
-                    is CoachCheck.Rejected -> CoachUiState(rangeDays = days, facts = digest.facts, requested = true,
-                        note = "Wally chưa kể được câu chuyện đủ chắc chắn từ dữ liệu này, nên chỉ hiện số liệu do ứng dụng tính.")
+                    is CoachCheck.Rejected -> CoachUiState(
+                        rangeDays = days,
+                        facts = digest.facts,
+                        requested = true,
+                        note = curLoc.tr(
+                            "Wally chưa kể được câu chuyện đủ chắc chắn từ dữ liệu này, nên chỉ hiện số liệu do ứng dụng tính.",
+                            "Wally withheld its narrative to stay strictly grounded; showing verified app figures only."
+                        )
+                    )
                 }
             }
             _uiState.update { it.copy(coach = coach) }
@@ -4059,6 +4275,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
      *   và luôn mở hộp xác nhận Dự kiến (chỉ lưu khi người dùng xác nhận).
      */
     fun executeWallyStoryAction(action: WallyStoryAction) {
+        val loc = _uiState.value.resolvedLocale
         when (action) {
             is WallyStoryAction.OpenTagAssign -> {
                 val cat = TimeCategory.fromKeyOrDefault(action.categoryKey)
@@ -4068,7 +4285,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                         historyFilter = HistoryFilter.ALL
                     )
                 }
-                showToast("Mở Lịch trình: chạm vào phiên ${cat.displayName} để sửa và gắn Tag.")
+                showToast(
+                    loc.tr(
+                        "Mở Lịch trình: chạm vào phiên ${cat.displayName} để sửa và gắn Tag.",
+                        "Schedule opened: tap a ${cat.localizedName(loc)} session to assign its Tag."
+                    )
+                )
             }
             is WallyStoryAction.OpenConfirmPending -> {
                 _uiState.update {
@@ -4077,7 +4299,13 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                         scheduleFocusDateLocal = action.targetDateLocal
                     )
                 }
-                showToast("Kiểm tra và xác nhận các phiên chờ trên lịch.")
+                showToast(loc.tr(
+                    "Kiểm tra và xác nhận các phiên chờ trên lịch.",
+                    "Review and confirm pending sessions on your schedule."
+                ))
+            }
+            is WallyStoryAction.OpenDayPlanner -> {
+                requestDayPlanPreview(action.targetDateLocal)
             }
             is WallyStoryAction.ScheduleSlot -> {
                 val slot = action.slot
@@ -4089,9 +4317,14 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     val startHm = TimeRange.formatHm(slot.startMinute.coerceIn(0, 1439))
                     val endHm = ScheduleGridEngine.formatHmEnd(slot.endMinute.coerceIn(1, 1440))
                     val range = LedgerValidator.parseTimeRangeToEpochMillis(slot.dateLocal, startHm, endHm, zone)
-                    if (slot.startMinute < 360 || slot.endMinute > 1320 || range == null || range.first <= nowMs) {
+                    if (slot.startMinute < 300 || slot.endMinute > 1380 || range == null || range.first <= nowMs) {
                         recomputeStats(existing)
-                        showToast("Khung giờ gợi ý $startHm–$endHm đã qua hoặc không còn phù hợp; đã làm mới gợi ý.")
+                        showToast(
+                            _uiState.value.resolvedLocale.tr(
+                                "Khung giờ gợi ý $startHm–$endHm đã qua hoặc không còn phù hợp; đã làm mới gợi ý.",
+                                "Suggested window $startHm–$endHm is past or no longer valid; refreshed insights."
+                            )
+                        )
                         return@launch
                     }
                     val targetDate = runCatching { LocalDate.parse(slot.dateLocal) }.getOrNull() ?: return@launch
@@ -4115,8 +4348,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     val startDigits = startHm.filter(Char::isDigit).take(4).padStart(4, '0')
                     val endDigits = endHm.filter(Char::isDigit).take(4).padStart(4, '0')
+                    val curLoc = _uiState.value.resolvedLocale
                     val conflictWarning = hit?.let {
-                        "Khung $startHm–$endHm ngày ${slot.dateLocal} vừa phát sinh xung đột với \"${it.title}\" (${TimeRange.formatHm(it.startMinute)}–${ScheduleGridEngine.formatHmEnd(it.endMinute)}). Hãy đổi khung giờ khác trước khi lưu."
+                        curLoc.tr(
+                            "Khung $startHm–$endHm ngày ${slot.dateLocal} vừa phát sinh xung đột với \"${it.title}\" (${TimeRange.formatHm(it.startMinute)}–${ScheduleGridEngine.formatHmEnd(it.endMinute)}). Hãy đổi khung giờ khác trước khi lưu.",
+                            "Slot $startHm–$endHm on ${slot.dateLocal} conflicts with \"${it.title}\" (${TimeRange.formatHm(it.startMinute)}–${ScheduleGridEngine.formatHmEnd(it.endMinute)}). Adjust the time before saving."
+                        )
                     }
                     val form = ManualEntryState(
                         categoryKey = slot.categoryKey,
@@ -4146,7 +4383,11 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         }
         if (!dup) persistGoalRows(listOf(GoalRules.create(sug.targetType, sug.targetKey, sug.kind, sug.period, sug.targetSeconds, LocalDate.now(), System.currentTimeMillis())))
         _uiState.update { it.copy(coach = it.coach.copy(suggestions = it.coach.suggestions.filterIndexed { i, _ -> i != index })) }
-        showToast(if (dup) "Mục tiêu này đã có." else "Đã tạo mục tiêu từ gợi ý của Wally.")
+        val loc = s.resolvedLocale
+        showToast(
+            if (dup) loc.tr("Mục tiêu này đã có.", "This goal already exists.")
+            else loc.tr("Đã tạo mục tiêu từ gợi ý của Wally.", "Created goal from Wally's suggestion.")
+        )
     }
 
     fun dismissCoachSuggestion(index: Int) {
@@ -4156,11 +4397,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     /** Action Item của Coach chỉ mở biểu mẫu/màn hình tương ứng (hoặc điền sẵn bản nháp mới), không tự ghi vào sổ cái. */
     fun triggerCoachAction(action: CoachActionItem) {
         val current = _uiState.value
+        val loc = current.resolvedLocale
         when (action.kind) {
             CoachActionKind.PLAN -> {
                 if (current.pendingManualDraft != null) {
                     openManualEntry(action.targetCategoryKey)
-                    showToast("Đang có bản nháp nhập dở; hoàn tất hoặc Clean trước khi lên lịch mới.")
+                    showToast(loc.tr("Đang có bản nháp nhập dở; hoàn tất hoặc Clean trước khi lên lịch mới.", "An unfinished draft exists; finish or Clear it before scheduling a new one."))
                     return
                 }
                 val mins = action.durationMinutes ?: 30
@@ -4176,10 +4418,19 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 _uiState.update { it.copy(manualEntry = draftForm) }
             }
+            CoachActionKind.REVIEW_SCHEDULE -> {
+                _uiState.update {
+                    it.copy(
+                        currentTab = AppTab.SCHEDULE,
+                        scheduleFocusDateLocal = current.todayDateLocal
+                    )
+                }
+                showToast(loc.tr("Mở Lịch trình để rà soát kế hoạch dự kiến.", "Schedule opened to review planned blocks."))
+            }
             CoachActionKind.TIMER -> {
                 if (current.activeTimer != null) {
                     _uiState.update { it.copy(currentTab = AppTab.FOCUS) }
-                    showToast("Đồng hồ đang đo phiên hiện tại.")
+                    showToast(loc.tr("Đồng hồ đang đo phiên hiện tại.", "Timer is tracking the active session."))
                     return
                 }
                 _uiState.update {
@@ -4191,7 +4442,24 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
             }
-            CoachActionKind.TAG -> openTagManager()
+            CoachActionKind.TAG -> {
+                val catKey = action.targetCategoryKey
+                val hasUntaggedInCat = current.records.any { r ->
+                    !r.isCancelled && r.tagId == null && (catKey == null || r.category.key == catKey)
+                }
+                if (hasUntaggedInCat && catKey != null) {
+                    val cat = TimeCategory.fromKeyOrDefault(catKey)
+                    _uiState.update {
+                        it.copy(
+                            currentTab = AppTab.SCHEDULE,
+                            historyFilter = HistoryFilter.ALL
+                        )
+                    }
+                    showToast(loc.tr("Mở Lịch trình: chạm vào phiên ${cat.displayName} để gắn Tag.", "Schedule opened: tap a ${cat.localizedName(loc)} session to assign its Tag."))
+                } else {
+                    openTagManager()
+                }
+            }
             CoachActionKind.REFLECT -> openDailyReview(current.todayDateLocal)
         }
     }
@@ -4231,16 +4499,17 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     fun testAiConnection(baseUrl: String, apiKey: String, modelName: String) {
         if (_uiState.value.aiConnectionTesting) return
         _uiState.update { it.copy(aiConnectionTesting = true, aiConnectionTestMessage = null) }
+        val loc = _uiState.value.resolvedLocale
         aiTestJob = viewModelScope.launch(safeHandler) {
             val result = try {
-                GeminiProposalClient.testConnection(baseUrl = baseUrl, apiKey = apiKey, modelName = modelName)
+                GeminiProposalClient.testConnection(baseUrl = baseUrl, apiKey = apiKey, modelName = modelName, locale = loc)
             } finally {
                 _uiState.update { it.copy(aiConnectionTesting = false) }
             }
             _uiState.update {
                 it.copy(
                     aiConnectionTestMessage = (if (result.ok) "✓ " else "✗ ") + result.detailVi +
-                        (result.httpStatus?.let { s -> " (HTTP $s)" } ?: "") + " · mã ${result.requestId}",
+                        (result.httpStatus?.let { s -> " (HTTP $s)" } ?: "") + loc.tr(" · mã ${result.requestId}", " · id ${result.requestId}"),
                     aiDiagnosticsText = aiDiagnosticsReport()
                 )
             }
@@ -4251,10 +4520,11 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     fun fetchAvailableAiModels(baseUrl: String, apiKey: String) {
         if (_uiState.value.aiModelsLoading) return
         _uiState.update { it.copy(aiModelsLoading = true, aiConnectionTestMessage = null) }
+        val loc = _uiState.value.resolvedLocale
         aiTestJob?.cancel()
         aiTestJob = viewModelScope.launch(safeHandler) {
             val result = try {
-                GeminiProposalClient.fetchAvailableModels(baseUrl = baseUrl, apiKey = apiKey)
+                GeminiProposalClient.fetchAvailableModels(baseUrl = baseUrl, apiKey = apiKey, locale = loc)
             } finally {
                 _uiState.update { it.copy(aiModelsLoading = false) }
             }
@@ -4262,7 +4532,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 it.copy(
                     aiAvailableModels = if (result.ok) result.models else it.aiAvailableModels,
                     aiConnectionTestMessage = (if (result.ok) "✓ " else "✗ ") + result.detailVi +
-                        (result.httpStatus?.let { s -> " (HTTP $s)" } ?: "") + " · mã ${result.requestId}"
+                        (result.httpStatus?.let { s -> " (HTTP $s)" } ?: "") + loc.tr(" · mã ${result.requestId}", " · id ${result.requestId}")
                 )
             }
         }
@@ -4271,8 +4541,9 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     fun saveAiPreferences(optInEnabled: Boolean, baseUrl: String, apiKey: String, modelName: String) {
         val cleanUrl = baseUrl.trim().ifEmpty { AiPreferences.DEFAULT_AI_BASE_URL }
         val validatedHost = AiPreferences.extractValidatedHttpsHost(cleanUrl)
+        val loc = _uiState.value.resolvedLocale
         if (validatedHost == null) {
-            showToast("Base URL bắt buộc phải dùng giao thức https:// hợp lệ.")
+            showToast(loc.tr("Base URL bắt buộc phải dùng giao thức https:// hợp lệ.", "Base URL must use a valid https:// endpoint."))
             return
         }
 
@@ -4283,11 +4554,21 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         // v1.0.12 (P1-AI): chuẩn hóa khóa dán vào và báo rõ nếu còn ký tự ngoài ASCII in được (quy tắc sản phẩm: khóa nhà cung cấp là ASCII; không lưu khóa hỏng).
         val cleanKey = ApiKeyHygiene.normalize(apiKey)
         ApiKeyHygiene.check(cleanKey)?.let { p ->
-            showToast("Khóa API có ký tự không hợp lệ ở vị trí ${p.position} (${p.kindVi}). Hãy dán lại khóa.")
+            showToast(
+                loc.tr(
+                    "Khóa API có ký tự không hợp lệ ở vị trí ${p.position} (${p.localizedKind(loc)}). Hãy dán lại khóa.",
+                    "API key has an invalid character at position ${p.position} (${p.localizedKind(loc)}). Please paste again."
+                )
+            )
             return
         }
         if (isHostChanged && cleanKey.isNotEmpty() && cleanKey == currentPrefs.apiKey) {
-            showToast("Bạn vừa đổi sang host mới ($validatedHost). Hãy nhập lại khóa API dành cho host này.")
+            showToast(
+                loc.tr(
+                    "Bạn vừa đổi sang host mới ($validatedHost). Hãy nhập lại khóa API dành cho host này.",
+                    "You switched to a new host ($validatedHost). Enter the API key for this host."
+                )
+            )
             return
         }
 
@@ -4299,7 +4580,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             trustedHost = validatedHost
         )
         if (!settingsStore.saveAiPreferences(candidate, hostChangeConfirmed = true, keepStoredKeyIfBlank = currentPrefs.keyUnavailable)) {
-            showToast("Không lưu được khóa API an toàn trên thiết bị này. Hãy thử lại; sổ cái và nhập thủ công không bị ảnh hưởng.")
+            showToast(
+                loc.tr(
+                    "Không lưu được khóa API an toàn trên thiết bị này. Hãy thử lại; sổ cái và nhập thủ công không bị ảnh hưởng.",
+                    "Couldn't securely save the API key on this device. Please try again; ledger and manual entry are unaffected."
+                )
+            )
             return
         }
         val reloaded = settingsStore.loadAiPreferences()
@@ -4311,23 +4597,41 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         }
         showToast(
             if (reloaded.optInEnabled && reloaded.apiKey.isNotEmpty()) {
-                "Đã bật AI qua host ${reloaded.trustedHost} (${reloaded.modelName}). Mọi đề xuất luôn cần bạn xác nhận."
+                loc.tr(
+                    "Đã bật AI qua host ${reloaded.trustedHost} (${reloaded.modelName}). Mọi đề xuất luôn cần bạn xác nhận.",
+                    "AI enabled via ${reloaded.trustedHost} (${reloaded.modelName}). Every proposal requires your confirmation."
+                )
             } else {
-                "Wally chưa có AI: hãy nhập khóa API và bật AI. Ghi thủ công và các tab khác vẫn dùng bình thường."
+                loc.tr(
+                    "Wally chưa có AI: hãy nhập khóa API và bật AI. Ghi thủ công và các tab khác vẫn dùng bình thường.",
+                    "Wally AI isn't configured yet: add an API key and enable AI. Manual entry and other tabs continue working."
+                )
             }
         )
     }
 
     fun selectWallyPreset(preset: WallyModelPreset) {
+        val loc = _uiState.value.resolvedLocale
         val current = _uiState.value.aiPreferences
+        val provider = AiProviderPreset.detectFromBaseUrl(current.baseUrl)
+        if (provider != AiProviderPreset.FOZA) {
+            toggleAiSettingsDialog(true)
+            showToast(
+                loc.tr(
+                    "Đang dùng ${provider.localizedLabel(loc)}; hãy đổi model trong Cấu hình AI.",
+                    "Using ${provider.localizedLabel(loc)}; switch models inside AI Settings."
+                )
+            )
+            return
+        }
         if (current.modelName.trim().equals(preset.modelId, ignoreCase = true)) return
         if (!settingsStore.saveAiModelName(preset.modelId)) {
-            showToast("Không lưu được chế độ Wally. Hãy thử lại.")
+            showToast(loc.tr("Không lưu được chế độ Wally. Hãy thử lại.", "Couldn't save Wally mode. Please try again."))
             return
         }
         val reloaded = settingsStore.loadAiPreferences()
         _uiState.update { it.copy(aiPreferences = reloaded) }
-        showToast("Đã chọn ${preset.displayTitle} (${preset.actualModelName}).")
+        showToast(loc.tr("Đã chọn ${preset.displayTitle} (${preset.actualModelName}).", "Selected ${preset.displayTitle} (${preset.actualModelName})."))
     }
 
     // ------------------- WALLY 2.0: HUB NĂNG SUẤT & TÙY CHỈNH -------------------
@@ -4349,6 +4653,267 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(showQuickCaptureDialog = false) }
     }
 
+    // ------------------- GỢI Ý LỊCH CẢ NGÀY (DETERMINISTIC BACKEND PLANNER) -------------------
+
+    fun requestDayPlanPreview(preferredDateLocal: String? = null, protectHabitualBreaks: Boolean? = null) {
+        val state = _uiState.value
+        val zone = ZoneId.systemDefault()
+        val nowMs = System.currentTimeMillis()
+        val protectBreaks = protectHabitualBreaks ?: state.dayPlanProposal?.protectHabitualBreaks ?: true
+        val targetDate = preferredDateLocal
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: DailySchedulePlannerEngine.recommendedTargetDate(
+                nowEpochMs = nowMs,
+                records = state.records,
+                activeTimer = state.activeTimer,
+                zone = zone
+            )
+        val proposal = DailySchedulePlannerEngine.generateDayPlan(
+            targetDate = targetDate,
+            records = state.records,
+            activeTimer = state.activeTimer,
+            tasks = state.tasks,
+            habits = state.habits,
+            habitLogs = state.habitLogs,
+            goals = state.goals,
+            budgets = state.budgets,
+            tags = state.tags,
+            nowEpochMs = nowMs,
+            zone = zone,
+            locale = state.resolvedLocale,
+            protectHabitualBreaks = protectBreaks
+        )
+        _uiState.update { it.copy(dayPlanProposal = proposal, dayPlanConfirming = false) }
+    }
+
+    fun toggleDayPlanBreaks(protectHabitualBreaks: Boolean) {
+        val current = _uiState.value.dayPlanProposal ?: return
+        requestDayPlanPreview(
+            preferredDateLocal = current.targetDateLocal,
+            protectHabitualBreaks = protectHabitualBreaks
+        )
+    }
+
+    fun toggleDayPlanItem(itemId: String) {
+        val zone = ZoneId.systemDefault()
+        val nowMs = System.currentTimeMillis()
+        _uiState.update { state ->
+            val current = state.dayPlanProposal ?: return@update state
+            val updatedItems = current.items.map { item ->
+                if (item.id == itemId) item.copy(selected = !item.selected) else item
+            }
+            val synced = DailySchedulePlannerEngine.refreshProposalState(
+                proposal = current.copy(items = updatedItems),
+                records = state.records,
+                activeTimer = state.activeTimer,
+                zone = zone,
+                locale = state.resolvedLocale,
+                nowEpochMs = nowMs
+            )
+            state.copy(dayPlanProposal = synced)
+        }
+    }
+
+    fun adjustDayPlanItem(itemId: String, deltaStartMin: Int, deltaDurationMin: Int) {
+        val zone = ZoneId.systemDefault()
+        val nowMs = System.currentTimeMillis()
+        _uiState.update { state ->
+            val current = state.dayPlanProposal ?: return@update state
+            val updatedItems = current.items.map { item ->
+                if (item.id != itemId) return@map item
+                val newDur = (item.durationMinutes + deltaDurationMin).coerceIn(5, 240)
+                val newStart = (item.startMinute + deltaStartMin).coerceIn(0, (24 * 60 - newDur - 5).coerceAtLeast(0))
+                val newEnd = (newStart + newDur).coerceAtMost(23 * 60 + 55)
+                if (newEnd - newStart < 5) item else item.copy(startMinute = newStart, endMinute = newEnd)
+            }
+            val synced = DailySchedulePlannerEngine.refreshProposalState(
+                proposal = current.copy(items = updatedItems),
+                records = state.records,
+                activeTimer = state.activeTimer,
+                zone = zone,
+                locale = state.resolvedLocale,
+                nowEpochMs = nowMs
+            )
+            state.copy(dayPlanProposal = synced)
+        }
+    }
+
+    fun dismissDayPlanPreview() {
+        _uiState.update { it.copy(dayPlanProposal = null, dayPlanConfirming = false) }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        settingsStore.saveAppLanguage(language, immediate = true)
+        val resolved = runCatching { TimerAndSettingsStore.resolveAppLocale(getApplication()) }
+            .getOrDefault(language.resolve())
+        _uiState.update { it.copy(appLanguage = language, resolvedLocale = resolved) }
+        val snap = _uiState.value
+        recomputeStats(snap.records)
+        syncExternalHubState()
+        val nowMs = System.currentTimeMillis()
+        if (snap.coach.requested && !snap.coach.loading) {
+            val zone = ZoneId.systemDefault()
+            val perms = snap.aiReadPermissions
+            if (perms.readLedger || perms.readTasks || perms.readHabits || perms.readGoals) {
+                val refreshedDigest = wallyIntelligence.buildCoachDigest(
+                    perms = perms,
+                    records = snap.records,
+                    tags = snap.tags,
+                    goals = snap.goals,
+                    tasks = snap.tasks,
+                    habits = snap.habits,
+                    habitLogs = snap.habitLogs,
+                    days = snap.coach.rangeDays,
+                    nowMs = nowMs,
+                    zone = zone,
+                    locale = resolved
+                )
+                val updatedNote = if (snap.coach.story == null && (!snap.aiPreferences.optInEnabled || snap.aiPreferences.apiKey.isBlank())) {
+                    resolved.tr(
+                        "Bật AI trong Cấu hình AI để Wally kể câu chuyện từ số liệu. Số liệu bên trên do ứng dụng tính, không cần AI.",
+                        "Enable AI in AI Settings for Wally's narrative summary. Verified app facts above are computed locally without AI."
+                    )
+                } else {
+                    snap.coach.note
+                }
+                _uiState.update { st ->
+                    st.copy(coach = st.coach.copy(facts = refreshedDigest.facts, note = updatedNote))
+                }
+            }
+        }
+        if (snap.dayPlanProposal != null) {
+            requestDayPlanPreview(
+                preferredDateLocal = snap.dayPlanProposal.targetDateLocal,
+                protectHabitualBreaks = snap.dayPlanProposal.protectHabitualBreaks
+            )
+        }
+        reminderScheduler.syncReminders(snap.records, nowMs)
+        reminderScheduler.syncFocusPin(snap.focusPinEnabled, snap.records, snap.activeTimer, nowMs)
+        WallyFloatingService.syncLocaleIfRunning(getApplication())
+        WallyActionController.notifyAllWidgets(getApplication())
+        showToast(
+            when (language) {
+                AppLanguage.SYSTEM -> resolved.tr(
+                    "Ngôn ngữ theo thiết bị (${if (resolved == AppLocale.VI) "Tiếng Việt" else "English"}).",
+                    "Language set to device default (${if (resolved == AppLocale.VI) "Vietnamese" else "English"})."
+                )
+                AppLanguage.VI -> "Đã chuyển sang Tiếng Việt."
+                AppLanguage.EN -> "Switched language to English."
+            }
+        )
+    }
+
+    fun confirmDayPlanProposals() {
+        val snap = _uiState.value
+        val loc = snap.resolvedLocale
+        val proposal = snap.dayPlanProposal ?: return
+        val selected = proposal.items.filter { it.selected }
+        if (selected.isEmpty()) {
+            showToast(loc.tr("Hãy chọn ít nhất 1 khung giờ để lưu vào Lịch trình.", "Select at least 1 block to save to your Schedule."))
+            return
+        }
+        if (proposal.hasConflicts) {
+            showToast(loc.tr("Còn khung giờ bị trùng. Hãy điều chỉnh hoặc bỏ chọn mục trùng trước khi xác nhận.", "Resolve or uncheck conflicting blocks before confirming."))
+            return
+        }
+        if (!confirmGuard.tryAcquire()) {
+            showToast(loc.tr("Đang lưu, vui lòng chờ giây lát.", "Saving, please wait a moment."))
+            return
+        }
+        _uiState.update { it.copy(dayPlanConfirming = true) }
+        val zone = ZoneId.systemDefault()
+        val job = viewModelScope.launch(safeHandler) {
+            val nowMs = System.currentTimeMillis()
+            val existing = ledgerDao.getAllRecordsSnapshot().map { it.toDomain() }
+            val inputs = selected.map { item ->
+                BatchRecordInput(
+                    source = "day_planner",
+                    rawTitle = item.title,
+                    rawCategory = item.category.key,
+                    dateLocal = item.dateLocal,
+                    durationMinutes = item.durationMinutes,
+                    startHm = item.startHm,
+                    endHm = item.endHm,
+                    convertFutureToPlanned = true,
+                    tagId = item.tagId,
+                    taskId = item.taskId,
+                    habitId = item.habitId
+                )
+            }
+            when (val step = BatchProposalPlanner.plan(inputs, existing, _uiState.value.activeTimer, nowMs, zone, locale = loc)) {
+                is BatchOverlapStep.Invalid -> {
+                    _uiState.update { it.copy(dayPlanConfirming = false) }
+                    showToast(loc.tr("Không thể lưu lịch gợi ý: ${step.message}", "Cannot save schedule: ${step.message}"))
+                }
+                is BatchOverlapStep.ConflictAt -> {
+                    _uiState.update { it.copy(dayPlanConfirming = false) }
+                    val conflictTitle = step.conflicts.firstOrNull()?.title?.takeIf { it.isNotBlank() }
+                    showToast(
+                        if (conflictTitle != null) {
+                            loc.tr(
+                                "Khung giờ trùng với '$conflictTitle'. Hãy chỉnh lại giờ trước khi xác nhận.",
+                                "Time slot overlaps '$conflictTitle'. Adjust the time before confirming."
+                            )
+                        } else {
+                            loc.tr(
+                                "Có khung giờ trùng lịch hiện có. Hãy chỉnh lại giờ trước khi xác nhận.",
+                                "A time slot overlaps an existing schedule item. Adjust it before confirming."
+                            )
+                        }
+                    )
+                }
+                is BatchOverlapStep.ReadyAll -> {
+                    val result = if (step.inputs.isEmpty()) {
+                        ConfirmResult.Committed(0, step.skippedDuplicates)
+                    } else {
+                        try {
+                            BatchConfirm.run(
+                                dao = ledgerDao,
+                                inputs = step.inputs,
+                                activeTimer = _uiState.value.activeTimer,
+                                readActiveTimer = { settingsStore.loadActiveTimer() },
+                                nowEpochMs = nowMs,
+                                zone = zone,
+                                locale = loc
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            CrashRecorder.record(t)
+                            ConfirmResult.Aborted(loc.tr("Lỗi lưu cục bộ — vui lòng thử lại.", "Local save error — please try again."))
+                        }
+                    }
+                    when (result) {
+                        is ConfirmResult.Invalid -> {
+                            _uiState.update { it.copy(dayPlanConfirming = false) }
+                            showToast(loc.tr("Đã hủy lưu lịch ngày: ${result.message}", "Day plan cancelled: ${result.message}"))
+                        }
+                        is ConfirmResult.Aborted -> {
+                            _uiState.update { it.copy(dayPlanConfirming = false) }
+                            showToast(loc.tr("Đã hủy lưu lịch ngày: ${result.message}", "Day plan aborted: ${result.message}"))
+                        }
+                        is ConfirmResult.Committed -> {
+                            _uiState.update {
+                                it.copy(
+                                    dayPlanProposal = null,
+                                    dayPlanConfirming = false,
+                                    scheduleFocusDateLocal = proposal.targetDateLocal
+                                )
+                            }
+                            showToast(
+                                loc.tr(
+                                    "Đã xếp ${result.savedCount} khung dự kiến vào Lịch trình (${proposal.targetDateLocal}).",
+                                    "Scheduled ${result.savedCount} planned blocks for ${proposal.targetDateLocal}."
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        job.invokeOnCompletion { confirmGuard.release() }
+    }
+
     fun selectMoreSection(sectionIndex: Int) {
         _uiState.update { it.copy(selectedMoreSection = sectionIndex.coerceIn(0, 1)) }
     }
@@ -4368,9 +4933,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         eisenhowerQuad: EisenhowerQuad? = null,
         subtasksRaw: List<String> = emptyList()
     ) {
+        val loc = _uiState.value.resolvedLocale
         val clean = title.trim()
         if (clean.isEmpty()) {
-            showToast("Hãy nhập tên công việc.")
+            showToast(loc.tr("Hãy nhập tên công việc.", "Enter a task title."))
             return
         }
         val matchedRule = Wally20Coordinator.matchLocalRuleCategory(clean, _uiState.value.localRules)
@@ -4408,7 +4974,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             if (subtasks.isNotEmpty()) {
                 taskDao.upsertSubtasks(subtasks.map(SubtaskEntity::fromDomain))
             }
-            showToast("Đã thêm việc \"${clean}\".")
+            showToast(loc.tr("Đã thêm việc \"${clean}\".", "Added task \"${clean}\"."))
         }
     }
 
@@ -4512,15 +5078,16 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     fun deleteTask(taskId: String) {
         viewModelScope.launch(safeHandler) {
             taskDao.deleteTaskWithSubtasks(taskId)
-            showToast("Đã xóa công việc.")
+            showToast(_uiState.value.resolvedLocale.tr("Đã xóa công việc.", "Deleted task."))
         }
     }
 
     fun startFocusOnTask(task: TaskItem) {
         val cur = _uiState.value
+        val loc = cur.resolvedLocale
         if (cur.activeTimer != null) {
             _uiState.update { it.copy(currentTab = AppTab.FOCUS) }
-            showToast("Đang có phiên tập trung chạy. Hãy dừng & lưu trước.")
+            showToast(loc.tr("Đang có phiên tập trung chạy. Hãy dừng & lưu trước.", "A focus session is already running. Stop & save it first."))
             return
         }
         val nowEpoch = System.currentTimeMillis()
@@ -4560,16 +5127,17 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         startTicker()
         recomputeStats(_uiState.value.records)
         WallyActionController.notifyAllWidgets(getApplication())
-        showToast("▶ Đã bắt đầu tập trung: ${task.title}.")
+        showToast(loc.tr("▶ Đã bắt đầu tập trung: ${task.title}.", "▶ Started focus on: ${task.title}."))
     }
 
     fun quickAddNaturalTask(rawInput: String) {
+        val s = _uiState.value
+        val loc = s.resolvedLocale
         val cleanRaw = rawInput.trim()
         if (cleanRaw.isEmpty()) {
-            showToast("Hãy nhập nội dung công việc.")
+            showToast(loc.tr("Hãy nhập nội dung công việc.", "Enter a task description."))
             return
         }
-        val s = _uiState.value
         val today = runCatching { LocalDate.parse(s.todayDateLocal) }.getOrElse { LocalDate.now() }
         val parsed = AiTodoEngine.parseNaturalTaskInput(
             rawInput = cleanRaw,
@@ -4577,7 +5145,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             tags = s.tags,
             rules = s.localRules
         ) ?: run {
-            showToast("Không đọc được tên công việc.")
+            showToast(loc.tr("Không đọc được tên công việc.", "Could not recognize a task title."))
             return
         }
         val nowMs = System.currentTimeMillis()
@@ -4597,7 +5165,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         )
         viewModelScope.launch(safeHandler) {
             taskDao.upsertTask(TaskEntity.fromDomain(newTask))
-            showToast("Đã thêm To-do: \"${newTask.title}\".")
+            showToast(loc.tr("Đã thêm To-do: \"${newTask.title}\".", "Added task: \"${newTask.title}\"."))
         }
     }
 
@@ -4611,9 +5179,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         dueTimeLocal: String?,
         tagId: String?
     ) {
+        val loc = _uiState.value.resolvedLocale
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) {
-            showToast("Tên công việc không được để trống.")
+            showToast(loc.tr("Tên công việc không được để trống.", "Task title cannot be empty."))
             return
         }
         val cleanDate = dueDateLocal?.trim()?.takeIf { it.isNotEmpty() }
@@ -4631,7 +5200,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         )
         viewModelScope.launch(safeHandler) {
             taskDao.upsertTask(TaskEntity.fromDomain(updated))
-            showToast("Đã cập nhật \"${updated.title}\".")
+            showToast(loc.tr("Đã cập nhật \"${updated.title}\".", "Updated \"${updated.title}\"."))
         }
     }
 
@@ -4648,8 +5217,11 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         )
         viewModelScope.launch(safeHandler) {
             taskDao.upsertTask(TaskEntity.fromDomain(updated))
-            val extraHint = if (nextPostponed >= 2) " · Đã hoãn $nextPostponed lần, cân nhắc chia nhỏ." else ""
-            showToast("Đã hoãn \"${task.title}\" sang $nextDate$extraHint")
+            val loc = _uiState.value.resolvedLocale
+            val extraHint = if (nextPostponed >= 2) {
+                loc.tr(" · Đã hoãn $nextPostponed lần, cân nhắc chia nhỏ.", " · Deferred $nextPostponed times — consider breaking it down.")
+            } else ""
+            showToast(loc.tr("Đã hoãn \"${task.title}\" sang $nextDate$extraHint", "Postponed \"${task.title}\" to $nextDate$extraHint"))
         }
     }
 
@@ -4691,29 +5263,36 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
      * AI chỉ TẠO ĐỀ XUẤT chia nhỏ cần người dùng xác nhận, KHÔNG tự ý ghi subtask xuống DB.
      */
     fun breakDownTaskWithWally(task: TaskItem) {
-        if (!_uiState.value.aiReadPermissions.readTasks) {
-            showToast("Quyền đọc Công việc & Inbox đang tắt trong Hồ sơ & Cài đặt.")
+        val s = _uiState.value
+        val loc = s.resolvedLocale
+        if (!s.aiReadPermissions.readTasks) {
+            showToast(loc.tr("Quyền đọc Công việc & Inbox đang tắt trong Hồ sơ & Cài đặt.", "AI Tasks & Inbox permission is turned off in Settings."))
             return
         }
-        val steps = Wally20Coordinator.proposeSubtasksOffline(task)
+        val steps = Wally20Coordinator.proposeSubtasksOffline(task, loc)
         val proposal = AiTodoProposal(
             id = "prop_split_${task.id}_${System.currentTimeMillis()}",
             kind = AiTodoProposalKind.SPLIT_SUBTASKS,
             taskId = task.id,
             taskTitle = task.title,
-            reasonVi = "Đề xuất chia \"${task.title}\" thành ${steps.size} bước dễ bắt đầu hơn",
+            reasonVi = loc.tr(
+                "Đề xuất chia \"${task.title}\" thành ${steps.size} bước dễ bắt đầu hơn",
+                "Split \"${task.title}\" into ${steps.size} smaller steps to start smoothly"
+            ),
             suggestedSubtasks = steps,
             categoryKey = task.category.key,
             needsConfirmation = true
         )
-        val s = _uiState.value
         val existing = s.todoAiReport
         val mergedProposals = listOf(proposal) + (existing?.proposals.orEmpty().filterNot { it.taskId == task.id && it.kind == AiTodoProposalKind.SPLIT_SUBTASKS })
         val nextReport = (existing ?: AiTodoAnalysisReport(
             generatedAtEpochMs = System.currentTimeMillis(),
             dateLocal = s.todayDateLocal,
             fromCloudAi = false,
-            summaryVi = "Đã tạo đề xuất chia nhỏ cho \"${task.title}\" — hãy xem lại và bấm Áp dụng.",
+            summaryVi = loc.tr(
+                "Đã tạo đề xuất chia nhỏ cho \"${task.title}\" — hãy xem lại và bấm Áp dụng.",
+                "Created subtask breakdown for \"${task.title}\" — review and tap Apply."
+            ),
             orderedTaskIds = s.tasks.filter { !it.isDone }.map { it.id },
             risks = s.todoRiskAlerts,
             proposals = emptyList(),
@@ -4722,14 +5301,25 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         settingsStore.saveTodoAiAnalysisJson(AiTodoEngine.serializeReport(nextReport))
         _uiState.update { it.copy(todoAiReport = nextReport) }
         WallyActionController.notifyAllWidgets(getApplication())
-        showToast("✦ Wally đã tạo đề xuất chia nhỏ \"${task.title}\" — xem & bấm Áp dụng.")
+        showToast(
+            loc.tr(
+                "✦ Wally đã tạo đề xuất chia nhỏ \"${task.title}\" — xem & bấm Áp dụng.",
+                "✦ Wally drafted subtasks for \"${task.title}\" — review & tap Apply."
+            )
+        )
     }
 
     fun analyzeTodoPlanWithWally() {
         val s = _uiState.value
+        val loc = s.resolvedLocale
         if (s.todoAiAnalyzing) return
         if (!s.aiReadPermissions.readTasks) {
-            showToast("Hãy bật quyền AI đọc Công việc trong Hồ sơ & Cài đặt trước.")
+            showToast(
+                loc.tr(
+                    "Hãy bật quyền AI đọc Công việc trong Hồ sơ & Cài đặt trước.",
+                    "Enable AI Task read permission in Profile & Settings first."
+                )
+            )
             return
         }
         _uiState.update { it.copy(todoAiAnalyzing = true) }
@@ -4749,7 +5339,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     apiKey = ai.apiKey,
                     modelName = ai.modelName,
                     trustedHost = ai.trustedHost,
-                    tags = s.tags
+                    tags = s.tags,
+                    locale = loc
                 )
                 when (outcome) {
                     is com.timewallet.mvp.data.ai.WallyTodoAiPlanner.TodoPlanOutcome.CloudReady -> {
@@ -4762,7 +5353,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                             )
                         }
                         WallyActionController.notifyAllWidgets(getApplication())
-                        showToast("✦ Wally AI đã phân tích xong (${outcome.report.proposals.size} đề xuất chờ xác nhận).")
+                        showToast(
+                            loc.tr(
+                                "✦ Wally AI đã phân tích xong (${outcome.report.proposals.size} đề xuất chờ xác nhận).",
+                                "✦ Wally AI analysis ready (${outcome.report.proposals.size} pending proposals)."
+                            )
+                        )
                     }
                     is com.timewallet.mvp.data.ai.WallyTodoAiPlanner.TodoPlanOutcome.OfflineFallback -> {
                         settingsStore.saveTodoAiAnalysisJson(AiTodoEngine.serializeReport(outcome.report))
@@ -4774,7 +5370,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                             )
                         }
                         WallyActionController.notifyAllWidgets(getApplication())
-                        showToast("${outcome.reasonVi} Đã tạo gợi ý trên máy chờ xác nhận.")
+                        showToast(
+                            loc.tr(
+                                "${outcome.reasonVi} Đã tạo gợi ý trên máy chờ xác nhận.",
+                                "${outcome.reasonVi} Created local suggestions waiting for confirmation."
+                            )
+                        )
                     }
                     is com.timewallet.mvp.data.ai.WallyTodoAiPlanner.TodoPlanOutcome.Blocked -> {
                         _uiState.update { it.copy(todoAiAnalyzing = false) }
@@ -4785,7 +5386,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(todoAiAnalyzing = false) }
-                showToast("Không thể phân tích AI To-do lúc này.")
+                showToast(
+                    loc.tr(
+                        "Không thể phân tích AI To-do lúc này.",
+                        "Unable to analyze To-dos with AI right now."
+                    )
+                )
             }
         }
     }
@@ -4793,9 +5399,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     fun applyTodoProposal(proposal: AiTodoProposal) {
         viewModelScope.launch(safeHandler) {
             val s = _uiState.value
+            val loc = s.resolvedLocale
             val task = s.tasks.firstOrNull { it.id == proposal.taskId } ?: run {
                 dismissTodoProposal(proposal.id)
-                showToast("Công việc không còn tồn tại.")
+                showToast(loc.tr("Công việc không còn tồn tại.", "Task no longer exists."))
                 return@launch
             }
             val nowMs = System.currentTimeMillis()
@@ -4846,12 +5453,12 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                     val startHm = proposal.startHm
                     val endHm = proposal.endHm
                     if (startHm.isNullOrBlank() || endHm.isNullOrBlank()) {
-                        showToast("Đề xuất thiếu khung giờ — hãy xếp lịch thủ công.")
+                        showToast(loc.tr("Đề xuất thiếu khung giờ — hãy xếp lịch thủ công.", "Proposal is missing a time window — please schedule manually."))
                         false
                     } else {
                         val range = LedgerValidator.parseTimeRangeToEpochMillis(targetDate, startHm, endHm, zone)
                         if (range == null || range.first <= nowMs) {
-                            showToast("Khung giờ $startHm–$endHm đã qua hoặc không hợp lệ — hãy bấm Phân tích lại.")
+                            showToast(loc.tr("Khung giờ $startHm–$endHm đã qua hoặc không hợp lệ — hãy bấm Phân tích lại.", "Time slot $startHm–$endHm is past or invalid — please re-analyze."))
                             false
                         } else {
                             val mins = ((range.second - range.first) / 60_000L).toInt().coerceIn(1, 1440)
@@ -4874,7 +5481,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                                 activeTimer = s.activeTimer,
                                 readActiveTimer = { settingsStore.loadActiveTimer() },
                                 nowEpochMs = nowMs,
-                                zone = zone
+                                zone = zone,
+                                locale = loc
                             )) {
                                 is com.timewallet.mvp.data.local.ConfirmResult.Committed -> {
                                     // Tuyệt đối giữ nguyên hạn gốc (dueDateLocal/dueTimeLocal) của công việc khi xếp lịch dự kiến;
@@ -4892,7 +5500,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                                     true
                                 }
                                 is com.timewallet.mvp.data.local.ConfirmResult.Aborted -> {
-                                    showToast("Khung giờ $startHm–$endHm vừa bị trùng: ${commitRes.message}")
+                                    showToast(loc.tr("Khung giờ $startHm–$endHm vừa bị trùng: ${commitRes.message}", "Time slot $startHm–$endHm just conflicted: ${commitRes.message}"))
                                     false
                                 }
                                 is com.timewallet.mvp.data.local.ConfirmResult.Invalid -> {
@@ -4905,19 +5513,32 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
             if (appliedOk) {
-                val receiptVi = when (proposal.kind) {
-                    AiTodoProposalKind.SCHEDULE_INTO_GAP ->
-                        "✓ Bạn đã duyệt đề xuất → Đã xếp \"${task.title}\" vào Lịch dự kiến (${proposal.targetDateLocal ?: s.todayDateLocal} · ${proposal.startHm}–${proposal.endHm}). Thời gian Thực tế giữ nguyên 0p."
-                    AiTodoProposalKind.PRIORITIZE_TODAY ->
-                        "✓ Bạn đã duyệt đề xuất → Đưa \"${task.title}\" lên P1 hôm nay (không thay đổi lịch thực tế)."
-                    AiTodoProposalKind.POSTPONE_TO_TOMORROW ->
-                        "✓ Bạn đã duyệt đề xuất → Dời hạn \"${task.title}\" sang ${proposal.targetDateLocal ?: "ngày mai"}."
-                    AiTodoProposalKind.SPLIT_SUBTASKS ->
-                        "✓ Bạn đã duyệt đề xuất → Đã tách ${proposal.suggestedSubtasks.size} bước con cho \"${task.title}\"."
+                val receipt = when (proposal.kind) {
+                    AiTodoProposalKind.SCHEDULE_INTO_GAP -> loc.tr(
+                        "✓ Bạn đã duyệt đề xuất → Đã xếp \"${task.title}\" vào Lịch dự kiến (${proposal.targetDateLocal ?: s.todayDateLocal} · ${proposal.startHm}–${proposal.endHm}). Thời gian Thực tế giữ nguyên 0p.",
+                        "✓ Approved → Scheduled \"${task.title}\" as Planned (${proposal.targetDateLocal ?: s.todayDateLocal} · ${proposal.startHm}–${proposal.endHm}). Actual logged time remains 0m."
+                    )
+                    AiTodoProposalKind.PRIORITIZE_TODAY -> loc.tr(
+                        "✓ Bạn đã duyệt đề xuất → Đưa \"${task.title}\" lên P1 hôm nay (không thay đổi lịch thực tế).",
+                        "✓ Approved → Promoted \"${task.title}\" to P1 for today (actual schedule unchanged)."
+                    )
+                    AiTodoProposalKind.POSTPONE_TO_TOMORROW -> loc.tr(
+                        "✓ Bạn đã duyệt đề xuất → Dời hạn \"${task.title}\" sang ${proposal.targetDateLocal ?: "ngày mai"}.",
+                        "✓ Approved → Deferred \"${task.title}\" to ${proposal.targetDateLocal ?: "tomorrow"}."
+                    )
+                    AiTodoProposalKind.SPLIT_SUBTASKS -> loc.tr(
+                        "✓ Bạn đã duyệt đề xuất → Đã tách ${proposal.suggestedSubtasks.size} bước con cho \"${task.title}\".",
+                        "✓ Approved → Added ${proposal.suggestedSubtasks.size} subtasks for \"${task.title}\"."
+                    )
                 }
-                _uiState.update { it.copy(lastTodoApprovalReceipt = receiptVi) }
+                _uiState.update { it.copy(lastTodoApprovalReceipt = receipt) }
                 dismissTodoProposal(proposal.id, silent = true)
-                showToast("✓ Đã chấp thuận: ${proposal.kind.labelVi} cho \"${task.title}\".")
+                showToast(
+                    loc.tr(
+                        "✓ Đã chấp thuận: ${proposal.kind.localizedLabel(loc)} cho \"${task.title}\".",
+                        "✓ Applied ${proposal.kind.localizedLabel(loc)} for \"${task.title}\"."
+                    )
+                )
             }
         }
     }
@@ -4929,7 +5550,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     fun applyAllTodoProposals() {
         val props = _uiState.value.todoAiReport?.proposals.orEmpty().filter { it.conflictWarningVi == null }
         if (props.isEmpty()) {
-            showToast("Không có đề xuất hợp lệ để áp dụng.")
+            showToast(_uiState.value.resolvedLocale.tr("Không có đề xuất hợp lệ để áp dụng.", "No valid proposals to apply."))
             return
         }
         props.forEach { applyTodoProposal(it) }
@@ -4942,13 +5563,14 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         settingsStore.saveTodoAiAnalysisJson(nextRep?.let(AiTodoEngine::serializeReport))
         _uiState.update { it.copy(todoAiReport = nextRep) }
         WallyActionController.notifyAllWidgets(getApplication())
-        if (!silent) showToast("Đã bỏ qua đề xuất.")
+        if (!silent) showToast(_uiState.value.resolvedLocale.tr("Đã bỏ qua đề xuất.", "Dismissed proposal."))
     }
 
     fun setFloatingAssistantEnabled(enabled: Boolean) {
         val ctx = getApplication<Application>()
+        val loc = _uiState.value.resolvedLocale
         if (enabled && !android.provider.Settings.canDrawOverlays(ctx)) {
-            showToast("Hãy cấp quyền \"Hiển thị trên ứng dụng khác\" cho Time Wallet trước.")
+            showToast(loc.tr("Hãy cấp quyền \"Hiển thị trên ứng dụng khác\" cho Time Wallet trước.", "Grant \"Display over other apps\" permission to Time Wallet first."))
             return
         }
         val prev = settingsStore.loadFloatingAssistantPrefs()
@@ -4956,17 +5578,21 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(floatingAssistantEnabled = enabled) }
         if (enabled) {
             runCatching { WallyFloatingService.start(ctx) }
-            showToast("Đã bật Trợ lý nổi Wally (chạm để chat · nhấn giữ mở bảng nhanh).")
+            showToast(loc.tr("Đã bật Trợ lý nổi Wally (chạm để chat · nhấn giữ mở bảng nhanh).", "Enabled Wally Floating Assistant (tap to chat · long-press for quick panel)."))
         } else {
             runCatching { WallyFloatingService.stop(ctx) }
-            showToast("Đã tắt Trợ lý nổi Wally.")
+            showToast(loc.tr("Đã tắt Trợ lý nổi Wally.", "Turned off Wally Floating Assistant."))
         }
     }
 
     fun requestWallyReplanInbox() {
         val s = _uiState.value
+        val loc = s.resolvedLocale
         if (!s.aiReadPermissions.readTasks) {
-            val msg = "Quyền đọc Công việc & Inbox đang tắt — bật lại trong Cài đặt để Wally gợi ý xếp lịch Inbox."
+            val msg = loc.tr(
+                "Quyền đọc Công việc & Inbox đang tắt — bật lại trong Cài đặt để Wally gợi ý xếp lịch Inbox.",
+                "AI Tasks & Inbox permission is turned off — enable it in Settings for Inbox scheduling suggestions."
+            )
             showToast(msg)
             _uiState.update {
                 it.copy(
@@ -4984,17 +5610,21 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             records = s.records,
             todayLocal = s.todayDateLocal,
             nowEpochMs = nowMs,
-            zone = zone
+            zone = zone,
+            locale = loc
         )
         if (drafts.isEmpty()) {
-            showToast("Không còn việc Inbox chưa xếp lịch hoặc không có khoảng trống phù hợp hôm nay.")
+            showToast(loc.tr("Không còn việc Inbox chưa xếp lịch hoặc không có khoảng trống phù hợp hôm nay.", "No unscheduled Inbox tasks or matching free slots left today."))
             return
         }
         _uiState.update {
             it.copy(
                 proposals = drafts,
                 showWallyOverlay = true,
-                wallyOverlayHint = "Wally đã gợi ý khung giờ cho ${drafts.size} việc từ Inbox — bấm ✓ để xác nhận lên lịch."
+                wallyOverlayHint = loc.tr(
+                    "Wally đã gợi ý khung giờ cho ${drafts.size} việc từ Inbox — bấm ✓ để xác nhận lên lịch.",
+                    "Wally suggested time slots for ${drafts.size} Inbox tasks — tap ✓ to confirm and schedule."
+                )
             )
         }
     }
@@ -5006,9 +5636,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         frequency: HabitFrequency = HabitFrequency.DAILY,
         minSessionMinutes: Int = 15
     ) {
+        val loc = _uiState.value.resolvedLocale
         val clean = title.trim()
         if (clean.isEmpty()) {
-            showToast("Hãy nhập tên thói quen.")
+            showToast(loc.tr("Hãy nhập tên thói quen.", "Enter a habit title."))
             return
         }
         val nowMs = System.currentTimeMillis()
@@ -5024,7 +5655,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         )
         viewModelScope.launch(safeHandler) {
             habitDao.upsertHabit(HabitEntity.fromDomain(habit))
-            showToast("Đã thêm thói quen \"${clean}\".")
+            showToast(loc.tr("Đã thêm thói quen \"${clean}\".", "Added habit \"${clean}\"."))
         }
     }
 
@@ -5048,9 +5679,10 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
 
     fun submitQuickCapture(rawInput: String, preferredKind: CaptureIntentKind? = null) {
         val s = _uiState.value
+        val loc = s.resolvedLocale
         val cleanInput = rawInput.trim()
         if (cleanInput.isEmpty()) {
-            showToast("Hãy nhập nội dung cần ghi hoặc việc cần làm.")
+            showToast(loc.tr("Hãy nhập nội dung cần ghi hoặc việc cần làm.", "Enter something to log or a task to add."))
             return
         }
         val parsed = TaskHabitEngine.parseQuickCaptureInput(
@@ -5112,7 +5744,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         val next = transform(_uiState.value.customization)
         settingsStore.saveCustomizationSettings(next, immediate = true)
         _uiState.update { it.copy(customization = next) }
-        showToast("Đã cập nhật tùy chỉnh giao diện.")
+        showToast(_uiState.value.resolvedLocale.tr("Đã cập nhật tùy chỉnh giao diện.", "Updated display customization."))
     }
 
     fun updateAiReadPermissions(transform: (AiReadPermissions) -> AiReadPermissions) {
@@ -5132,13 +5764,14 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         WallyActionController.notifyAllWidgets(getApplication())
-        showToast("Đã cập nhật quyền đọc dữ liệu cho AI.")
+        showToast(_uiState.value.resolvedLocale.tr("Đã cập nhật quyền đọc dữ liệu cho AI.", "Updated AI data access permissions."))
     }
 
     fun addLocalCategoryRule(keyword: String, categoryKey: String, tagId: String? = null, markWaste: Boolean = false) {
+        val loc = _uiState.value.resolvedLocale
         val cleanKw = keyword.trim()
         if (cleanKw.isEmpty()) {
-            showToast("Từ khóa quy tắc không được rỗng.")
+            showToast(loc.tr("Từ khóa quy tắc không được rỗng.", "Rule keyword cannot be empty."))
             return
         }
         val rule = LocalCategoryRule(
@@ -5151,7 +5784,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         val next = _uiState.value.localRules + rule
         settingsStore.saveLocalRules(next, immediate = true)
         _uiState.update { it.copy(localRules = next) }
-        showToast("Đã lưu quy tắc tự động phân loại \"$cleanKw\".")
+        showToast(loc.tr("Đã lưu quy tắc tự động phân loại \"$cleanKw\".", "Saved auto-classification rule \"$cleanKw\"."))
     }
 
     fun deleteLocalCategoryRule(ruleId: String) {
@@ -5170,7 +5803,8 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
             habitLogs = s.habitLogs,
             dailyReviews = s.dailyReviews,
             weeklyEfficiency = s.weeklyEfficiency,
-            zone = ZoneId.systemDefault()
+            zone = ZoneId.systemDefault(),
+            locale = s.resolvedLocale
         )
         _uiState.update { it.copy(exportedMarkdownContent = md) }
     }

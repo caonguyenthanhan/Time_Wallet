@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Density
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
 
 @Immutable
 internal data class WalletPalette(
@@ -190,6 +192,7 @@ val WalletDarkColorScheme = darkColorScheme(
 fun TimeWalletTheme(
     darkTheme: Boolean = false,
     fontScaleMultiplier: Float = 1.0f,
+    appLocale: AppLocale = AppLocale.VI,
     content: @Composable () -> Unit
 ) {
     val baseDensity = LocalDensity.current
@@ -213,7 +216,8 @@ fun TimeWalletTheme(
     CompositionLocalProvider(
         LocalWalletPalette provides if (darkTheme) DarkWalletPalette else LightWalletPalette,
         LocalReducedMotion provides reduceMotion,
-        LocalDensity provides scaledDensity
+        LocalDensity provides scaledDensity,
+        LocalAppLocale provides appLocale
     ) {
         MaterialTheme(
             colorScheme = if (darkTheme) WalletDarkColorScheme else LightColorScheme,

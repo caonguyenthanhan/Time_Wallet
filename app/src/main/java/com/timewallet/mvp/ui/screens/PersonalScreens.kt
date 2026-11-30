@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.GoalGroupState
 import com.timewallet.mvp.domain.model.GoalKind
 import com.timewallet.mvp.domain.model.GoalPeriod
@@ -69,6 +70,8 @@ import com.timewallet.mvp.domain.usecase.TimeRange
 import com.timewallet.mvp.ui.CoachUiState
 import com.timewallet.mvp.ui.GoalEditorState
 import com.timewallet.mvp.ui.TagManagerState
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletClarificationBg
 import com.timewallet.mvp.ui.theme.WalletDangerText
@@ -147,12 +150,14 @@ fun SmallLabel(text: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoryChoiceRow(selectedKey: String?, onSelect: (String) -> Unit) {
+    val appLocale = LocalAppLocale.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         TimeCategory.entries.forEach { c ->
+            val catName = c.localizedName(appLocale)
             ChoiceChip(
-                text = c.displayName,
+                text = catName,
                 selected = selectedKey == c.key,
-                description = "Nhóm ${c.displayName}",
+                description = tr("Nhóm $catName", "$catName category"),
                 leadingCategory = c
             ) { onSelect(c.key) }
         }
@@ -186,19 +191,19 @@ fun TagPicker(
             ) { onSelect(t.id) }
         }
         if (onCreateClick != null) {
-            ChoiceChip("Tag mới", false, "Tạo Tag mới", leadingGlyph = WalletGlyph.PLUS, onClick = onCreateClick)
+            ChoiceChip(tr("Tag mới", "New tag"), false, tr("Tạo Tag mới", "Create new tag"), leadingGlyph = WalletGlyph.PLUS, onClick = onCreateClick)
         }
     }
     if (allActiveTags.size > suggestions.size || searching) {
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
-            label = { Text("Tìm Tag") },
+            label = { Text(tr("Tìm Tag", "Search tags")) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         if (searching && shown.isEmpty()) {
-            Text("Không thấy Tag nào. Bấm \"＋ Tag mới\" để tạo.", fontSize = 12.sp, color = WalletMuted)
+            Text(tr("Không thấy Tag nào. Bấm \"＋ Tag mới\" để tạo.", "No matching tags. Tap \"＋ New tag\" to create one."), fontSize = 12.sp, color = WalletMuted)
         }
     }
 }
@@ -209,7 +214,8 @@ fun TagPicker(
 fun GoalProgressRow(summary: GoalRules.Summary) {
     val p = summary.progress
     val g = summary.latest
-    val labels = GoalDisplayMath.rowLabels(summary)
+    val locale = LocalAppLocale.current
+    val labels = if (locale == AppLocale.VI) GoalDisplayMath.rowLabels(summary) else GoalDisplayMath.rowLabels(summary, locale)
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(summary.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = WalletInk, modifier = Modifier.weight(1f))
@@ -252,12 +258,15 @@ fun PersonalHubCard(
             ) {
                 GlyphIcon(WalletGlyph.GOAL, color = WalletMintAccent, size = 18.dp)
                 Box(modifier = Modifier.weight(1f)) {
-                    SectionTitle(text = "Mục tiêu của bạn", actionText = "Quản lý", onAction = onOpenGoals)
+                    SectionTitle(text = tr("Mục tiêu của bạn", "Your Goals"), actionText = tr("Quản lý", "Manage"), onAction = onOpenGoals)
                 }
             }
             if (goalSummaries.isEmpty()) {
                 Text(
-                    "Đặt mục tiêu theo hoạt động (Tag) hoặc nhóm, ví dụ \"Chạy bộ ít nhất 30 phút mỗi ngày\". Wally sẽ theo dõi tiến độ giúp bạn.",
+                    tr(
+                        "Đặt mục tiêu theo hoạt động (Tag) hoặc nhóm, ví dụ \"Chạy bộ ít nhất 30 phút mỗi ngày\". Wally sẽ theo dõi tiến độ giúp bạn.",
+                        "Set targets by Tag or category, e.g. \"Exercise at least 30 min/day\". Wally tracks your progress automatically."
+                    ),
                     fontSize = 12.5.sp, color = WalletMuted
                 )
                 Button(
@@ -265,7 +274,7 @@ fun PersonalHubCard(
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                     modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("＋ Tạo mục tiêu", fontWeight = FontWeight.Bold) }
+                ) { Text(tr("＋ Tạo mục tiêu", "＋ New goal"), fontWeight = FontWeight.Bold) }
             } else {
                 goalSummaries.take(3).forEach { GoalProgressRow(it) }
             }
@@ -307,7 +316,7 @@ fun PersonalHubCard(
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = if (aiEnabled) "✦ AI Bật" else "Số liệu máy",
+                                    text = if (aiEnabled) tr("✦ AI Bật", "✦ AI On") else tr("Số liệu máy", "Local stats"),
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (aiEnabled) Color.White else WalletMuted,
@@ -317,38 +326,68 @@ fun PersonalHubCard(
                             }
                         }
                         Text(
-                            text = "Tóm tắt 5 giây · Điểm sáng · Action items",
+                            text = tr("Tóm tắt 5 giây · Điểm sáng · Action items", "5-sec brief · Highlights · Action items"),
                             fontSize = 12.sp,
                             color = WalletMuted
                         )
                     }
                 }
 
+                val hasCoachSelection = coach.requested || coach.loading
+                val isTodaySelected = !hasCoachSelection || coach.rangeDays <= 1
+                val isWeekSelected = hasCoachSelection && coach.rangeDays > 1
                 FlowRow2 {
-                    Button(
-                        onClick = { onAskCoach(1) },
-                        enabled = !coach.loading,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) { Text("✦ Hôm nay", fontWeight = FontWeight.Bold) }
-                    OutlinedButton(
-                        onClick = { onAskCoach(7) },
-                        enabled = !coach.loading,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, WalletMintAccent.copy(alpha = 0.55f)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = WalletCardBg,
-                            contentColor = WalletMintAccent
-                        ),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) { Text("✦ 7 ngày qua", fontWeight = FontWeight.Bold) }
-                    TextButton(onClick = onOpenTags, modifier = Modifier.heightIn(min = 48.dp)) { Text("Quản lý Tag") }
+                    if (isTodaySelected) {
+                        Button(
+                            onClick = { onAskCoach(1) },
+                            enabled = !(coach.loading && coach.rangeDays <= 1),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text(tr("✦ Hôm nay", "✦ Today"), fontWeight = FontWeight.Bold) }
+                    } else {
+                        OutlinedButton(
+                            onClick = { onAskCoach(1) },
+                            enabled = !(coach.loading && coach.rangeDays <= 1),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, WalletMintAccent.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = WalletCardBg,
+                                contentColor = WalletMintAccent
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text(tr("✦ Hôm nay", "✦ Today"), fontWeight = FontWeight.Bold) }
+                    }
+                    if (isWeekSelected) {
+                        Button(
+                            onClick = { onAskCoach(7) },
+                            enabled = !(coach.loading && coach.rangeDays > 1),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text(tr("✦ 7 ngày qua", "✦ Last 7 days"), fontWeight = FontWeight.Bold) }
+                    } else {
+                        OutlinedButton(
+                            onClick = { onAskCoach(7) },
+                            enabled = !(coach.loading && coach.rangeDays > 1),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, WalletMintAccent.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = WalletCardBg,
+                                contentColor = WalletMintAccent
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text(tr("✦ 7 ngày qua", "✦ Last 7 days"), fontWeight = FontWeight.Bold) }
+                    }
+                    TextButton(onClick = onOpenTags, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Quản lý Tag", "Tags")) }
                 }
 
                 if (!aiEnabled && !coach.requested) {
                     Text(
-                        "Số liệu do ứng dụng tính sẵn. Bật AI trong ⚙ để Wally tóm tắt ngắn gọn và gợi ý action item.",
+                        tr(
+                            "Số liệu do ứng dụng tính sẵn. Bật AI trong ⚙ để Wally tóm tắt ngắn gọn và gợi ý action item.",
+                            "Metrics are computed locally. Enable AI in ⚙ for concise summaries and action items."
+                        ),
                         fontSize = 12.sp,
                         color = WalletMuted
                     )
@@ -412,7 +451,11 @@ fun CoachPanel(
                     .padding(horizontal = 9.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = if (coach.rangeDays == 1) "✦ WALLY AI · HÔM NAY" else "✦ WALLY AI · ${coach.rangeDays} NGÀY QUA",
+                    text = if (coach.rangeDays <= 1) {
+                        tr("✦ WALLY AI · HÔM NAY", "✦ WALLY AI · TODAY")
+                    } else {
+                        tr("✦ WALLY AI · ${coach.rangeDays} NGÀY QUA", "✦ WALLY AI · LAST ${coach.rangeDays} DAYS")
+                    },
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletMintAccent,
@@ -422,20 +465,23 @@ fun CoachPanel(
             }
             Spacer(modifier = Modifier.weight(1f))
             Text(
-                text = "Đóng ✕",
+                text = tr("Đóng ✕", "Close ✕"),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = WalletMuted,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .walletClickable(onClickLabel = "Đóng phân tích Wally", onClick = onDismiss)
+                    .walletClickable(onClickLabel = tr("Đóng phân tích Wally", "Close Wally brief"), onClick = onDismiss)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
 
         if (coach.loading) {
             Text(
-                text = "✦ Wally đang tóm tắt dữ liệu và chọn gợi ý hành động…",
+                text = tr(
+                    "✦ Wally đang tóm tắt dữ liệu và chọn gợi ý hành động…",
+                    "✦ Wally is summarizing your logs and preparing action items…"
+                ),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = WalletMintAccent
@@ -514,7 +560,7 @@ fun CoachPanel(
                         verticalAlignment = Alignment.Top
                     ) {
                         Text(
-                            text = "Lưu ý:",
+                            text = tr("Lưu ý:", "Watchout:"),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = WalletWarningText
@@ -533,7 +579,7 @@ fun CoachPanel(
             if (activeBrief.actionItems.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(
-                        text = "◆ ACTION ITEMS · BẠN TỰ QUYẾT ĐỊNH",
+                        text = tr("◆ ACTION ITEMS · BẠN TỰ QUYẾT ĐỊNH", "◆ ACTION ITEMS · YOU DECIDE"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletMintAccent
@@ -564,20 +610,27 @@ fun CoachPanel(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .walletClickable(
-                        onClickLabel = if (factsExpanded) "Thu gọn số liệu ứng dụng" else "Xem số liệu ứng dụng tính"
+                        onClickLabel = if (factsExpanded) {
+                            tr("Thu gọn số liệu ứng dụng", "Collapse app facts")
+                        } else {
+                            tr("Xem số liệu ứng dụng tính", "Expand app facts")
+                        }
                     ) { factsExpanded = !factsExpanded }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Số liệu xác thực từ ứng dụng (${coach.facts.size})",
+                    text = tr(
+                        "Số liệu xác thực từ ứng dụng (${coach.facts.size})",
+                        "App-verified facts (${coach.facts.size})"
+                    ),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletMuted,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = if (factsExpanded) "Thu gọn ▴" else "Đối chiếu ▾",
+                    text = if (factsExpanded) tr("Thu gọn ▴", "Hide ▴") else tr("Đối chiếu ▾", "Inspect ▾"),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletMintAccent
@@ -600,6 +653,8 @@ private fun ActionItemCard(
     onToggleCheck: () -> Unit,
     onActionClick: () -> Unit
 ) {
+    val locale = LocalAppLocale.current
+    val ctaLabel = action.kind.localizedCta(locale)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -616,7 +671,14 @@ private fun ActionItemCard(
         Box(
             modifier = Modifier
                 .clip(CircleShape)
-                .walletClickable(onClickLabel = if (checked) "Bỏ đánh dấu ${action.title}" else "Đánh dấu xong ${action.title}", onClick = onToggleCheck),
+                .walletClickable(
+                    onClickLabel = if (checked) {
+                        tr("Bỏ đánh dấu ${action.title}", "Uncheck ${action.title}")
+                    } else {
+                        tr("Đánh dấu xong ${action.title}", "Mark done ${action.title}")
+                    },
+                    onClick = onToggleCheck
+                ),
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -644,7 +706,7 @@ private fun ActionItemCard(
             )
             val metaParts = listOfNotNull(
                 action.targetLabel,
-                action.durationMinutes?.let { TimeRange.formatDuration(it) }
+                action.durationMinutes?.let { TimeRange.formatDuration(it, locale) }
             )
             if (metaParts.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -673,12 +735,12 @@ private fun ActionItemCard(
             modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
                 .background(WalletMintTint)
-                .walletClickable(onClickLabel = "${action.kind.ctaLabelVi}: ${action.title}", onClick = onActionClick)
+                .walletClickable(onClickLabel = "$ctaLabel: ${action.title}", onClick = onActionClick)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "${action.kind.ctaLabelVi} →",
+                text = "$ctaLabel →",
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = WalletMintAccent,
@@ -691,8 +753,10 @@ private fun ActionItemCard(
 
 @Composable
 private fun SuggestionCard(s: CoachSuggestion, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val per = if (s.period == GoalPeriod.DAY) "ngày" else "tuần"
-    val kind = if (s.kind == GoalKind.MIN) "ít nhất" else "tối đa"
+    val locale = LocalAppLocale.current
+    val per = if (s.period == GoalPeriod.DAY) tr("ngày", "day") else tr("tuần", "week")
+    val kind = if (s.kind == GoalKind.MIN) tr("ít nhất", "at least") else tr("tối đa", "at most")
+    val durTxt = TimeRange.formatDuration((s.targetSeconds / 60).toInt(), locale)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -702,11 +766,11 @@ private fun SuggestionCard(s: CoachSuggestion, onConfirm: () -> Unit, onDismiss:
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text("✦ Gợi ý mục tiêu (chưa tạo)", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = WalletMintAccent)
-        Text("${s.targetLabel}: $kind ${TimeRange.formatDuration((s.targetSeconds / 60).toInt())}/$per", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
+        Text(tr("✦ Gợi ý mục tiêu (chưa tạo)", "✦ Suggested goal (not created yet)"), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = WalletMintAccent)
+        Text("${s.targetLabel}: $kind $durTxt/$per", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onConfirm, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White), modifier = Modifier.heightIn(min = 48.dp)) { Text("✓ Tạo mục tiêu") }
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Bỏ qua") }
+            Button(onClick = onConfirm, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White), modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("✓ Tạo mục tiêu", "✓ Create goal")) }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Bỏ qua", "Dismiss")) }
         }
     }
 }
@@ -725,23 +789,27 @@ fun TagManagerDialog(
     onRestore: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val active = tags.filter { !it.isArchived }.sortedBy { it.nameKey }
     val archived = tags.filter { it.isArchived }.sortedBy { it.nameKey }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
-        title = { Text("Tag của bạn", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+        title = { Text(tr("Tag của bạn", "Your tags"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Nhóm là loại chung; Tag là hoạt động cụ thể của bạn (Chạy bộ, Đọc sách, Chơi game). Đổi tên hoặc lưu trữ Tag không làm mất lịch sử.",
+                    tr(
+                        "Nhóm là loại chung; Tag là hoạt động cụ thể của bạn (Chạy bộ, Đọc sách, Chơi game). Đổi tên hoặc lưu trữ Tag không làm mất lịch sử.",
+                        "Categories are broad buckets; Tags are your specific activities (Running, Reading, Gaming). Renaming or archiving a tag preserves history."
+                    ),
                     fontSize = 12.sp, color = WalletMuted
                 )
-                SmallLabel("Tag mới")
+                SmallLabel(tr("Tag mới", "New tag"))
                 OutlinedTextField(
                     value = state.newName,
                     onValueChange = { v -> onChange { it.copy(newName = v.take(TagRules.MAX_NAME_LENGTH)) } },
-                    label = { Text("Tên Tag") },
+                    label = { Text(tr("Tên Tag", "Tag name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -751,11 +819,13 @@ fun TagManagerDialog(
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                     modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Tạo Tag", fontWeight = FontWeight.Bold) }
-                state.error?.let { Text(it, color = ErrorRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { contentDescription = "Lỗi: $it" }) }
+                ) { Text(tr("Tạo Tag", "Create tag"), fontWeight = FontWeight.Bold) }
+                state.error?.let {
+                    Text(it, color = ErrorRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { contentDescription = appLocale.tr("Lỗi: $it", "Error: $it") })
+                }
 
-                SmallLabel("Đang dùng (${active.size})")
-                if (active.isEmpty()) Text("Chưa có Tag nào.", fontSize = 12.5.sp, color = WalletMuted)
+                SmallLabel(tr("Đang dùng (${active.size})", "Active (${active.size})"))
+                if (active.isEmpty()) Text(tr("Chưa có Tag nào.", "No tags yet."), fontSize = 12.5.sp, color = WalletMuted)
                 active.forEach { t ->
                     Column(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(WalletSoftNeutral).padding(10.dp),
@@ -765,34 +835,37 @@ fun TagManagerDialog(
                             CategoryIcon(category = t.category, size = 16.dp, tint = WalletMintAccent)
                             Text(t.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = WalletInk)
                         }
-                        Text("Nhóm: ${t.category.displayName}", fontSize = 11.5.sp, color = WalletMuted)
+                        Text(tr("Nhóm: ${t.category.localizedName(appLocale)}", "Category: ${t.category.localizedName(appLocale)}"), fontSize = 11.5.sp, color = WalletMuted)
                         if (state.renamingId == t.id) {
                             OutlinedTextField(
                                 value = state.renameText,
                                 onValueChange = { v -> onChange { it.copy(renameText = v.take(TagRules.MAX_NAME_LENGTH)) } },
-                                label = { Text("Tên mới") },
+                                label = { Text(tr("Tên mới", "New name")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onRename(t.id) }, shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White), modifier = Modifier.heightIn(min = 48.dp)) { Text("Lưu tên") }
-                                TextButton(onClick = { onChange { it.copy(renamingId = null) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Hủy") }
+                                Button(onClick = { onRename(t.id) }, shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White), modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Lưu tên", "Save name")) }
+                                TextButton(onClick = { onChange { it.copy(renamingId = null) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Hủy", "Cancel")) }
                             }
                         } else if (state.recategorizingId == t.id) {
                             CategoryChoiceRow(t.category.key) { k -> onSetCategory(t.id, k) }
-                            TextButton(onClick = { onChange { it.copy(recategorizingId = null) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Hủy") }
+                            TextButton(onClick = { onChange { it.copy(recategorizingId = null) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Hủy", "Cancel")) }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                TextButton(onClick = { onChange { it.copy(renamingId = t.id, renameText = t.name, recategorizingId = null) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Đổi tên", fontSize = 12.5.sp) }
-                                TextButton(onClick = { onChange { it.copy(recategorizingId = t.id, renamingId = null) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Đổi nhóm", fontSize = 12.5.sp) }
-                                TextButton(onClick = { onArchive(t.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Lưu trữ", fontSize = 12.5.sp) }
+                                TextButton(onClick = { onChange { it.copy(renamingId = t.id, renameText = t.name, recategorizingId = null) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Đổi tên", "Rename"), fontSize = 12.5.sp) }
+                                TextButton(onClick = { onChange { it.copy(recategorizingId = t.id, renamingId = null) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Đổi nhóm", "Category"), fontSize = 12.5.sp) }
+                                TextButton(onClick = { onArchive(t.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Lưu trữ", "Archive"), fontSize = 12.5.sp) }
                             }
                         }
                     }
                 }
                 if (archived.isNotEmpty()) {
                     TextButton(onClick = { onChange { it.copy(showArchived = !it.showArchived) } }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text((if (state.showArchived) "Ẩn" else "Hiện") + " Tag đã lưu trữ (${archived.size})")
+                        Text(
+                            if (state.showArchived) tr("Ẩn Tag đã lưu trữ (${archived.size})", "Hide archived tags (${archived.size})")
+                            else tr("Hiện Tag đã lưu trữ (${archived.size})", "Show archived tags (${archived.size})")
+                        )
                     }
                     if (state.showArchived) {
                         archived.forEach { t ->
@@ -803,14 +876,14 @@ fun TagManagerDialog(
                             ) {
                                 CategoryIcon(category = t.category, size = 15.dp, tint = WalletMuted)
                                 Text(t.name, fontSize = 13.sp, color = WalletMuted, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { onRestore(t.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Khôi phục") }
+                                TextButton(onClick = { onRestore(t.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Khôi phục", "Restore")) }
                             }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Xong", fontWeight = FontWeight.Bold) } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Xong", "Done"), fontWeight = FontWeight.Bold) } }
     )
 }
 
@@ -831,10 +904,10 @@ fun GoalsDialog(
         AlertDialog(
             onDismissRequest = { confirmEnd = null },
             containerColor = WalletCardBg,
-            title = { Text("Kết thúc mục tiêu?", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
-            text = { Text("Mục tiêu sẽ dừng từ hôm nay. Dữ liệu hoạt động và tiến độ trước đó được giữ nguyên.", fontSize = 12.sp, color = WalletMuted) },
-            confirmButton = { Button(onClick = { onEnd(gid); confirmEnd = null }, colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White)) { Text("Kết thúc", fontWeight = FontWeight.Bold) } },
-            dismissButton = { TextButton(onClick = { confirmEnd = null }) { Text("Hủy") } }
+            title = { Text(tr("Kết thúc mục tiêu?", "End goal?"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+            text = { Text(tr("Mục tiêu sẽ dừng từ hôm nay. Dữ liệu hoạt động và tiến độ trước đó được giữ nguyên.", "This goal will stop starting today. Past records and progress stay intact."), fontSize = 12.sp, color = WalletMuted) },
+            confirmButton = { Button(onClick = { onEnd(gid); confirmEnd = null }, colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White)) { Text(tr("Kết thúc", "End goal"), fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { confirmEnd = null }) { Text(tr("Hủy", "Cancel")) } }
         )
     }
     AlertDialog(
@@ -843,25 +916,25 @@ fun GoalsDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlyphIcon(WalletGlyph.GOAL, color = WalletMintAccent, size = 20.dp)
-                Text("Mục tiêu thời gian", fontWeight = FontWeight.ExtraBold, color = WalletInk)
+                Text(tr("Mục tiêu thời gian", "Time goals"), fontWeight = FontWeight.ExtraBold, color = WalletInk)
             }
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (summaries.isEmpty()) Text("Chưa có mục tiêu nào.", fontSize = 13.sp, color = WalletMuted)
+                if (summaries.isEmpty()) Text(tr("Chưa có mục tiêu nào.", "No goals yet."), fontSize = 13.sp, color = WalletMuted)
                 summaries.forEach { s ->
                     Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(WalletSoftNeutral).padding(10.dp)) {
                         GoalProgressRow(s)
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            TextButton(onClick = { onEdit(s.groupId) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sửa", fontSize = 12.5.sp) }
-                            if (s.state == GoalGroupState.PAUSED) TextButton(onClick = { onResume(s.groupId) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Tiếp tục", fontSize = 12.5.sp) }
+                            TextButton(onClick = { onEdit(s.groupId) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Sửa", "Edit"), fontSize = 12.5.sp) }
+                            if (s.state == GoalGroupState.PAUSED) TextButton(onClick = { onResume(s.groupId) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Tiếp tục", "Resume"), fontSize = 12.5.sp) }
                             else TextButton(onClick = { onPause(s.groupId) }, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     GlyphIcon(WalletGlyph.PAUSE, color = WalletMintAccent, size = 14.dp)
-                                    Text("Tạm dừng", fontSize = 12.5.sp)
+                                    Text(tr("Tạm dừng", "Pause"), fontSize = 12.5.sp)
                                 }
                             }
-                            TextButton(onClick = { confirmEnd = s.groupId }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Kết thúc", fontSize = 12.5.sp) }
+                            TextButton(onClick = { confirmEnd = s.groupId }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Kết thúc", "End"), fontSize = 12.5.sp) }
                         }
                     }
                 }
@@ -873,12 +946,12 @@ fun GoalsDialog(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         GlyphIcon(WalletGlyph.PLUS, color = Color.White, size = 16.dp)
-                        Text("Mục tiêu mới", fontWeight = FontWeight.Bold)
+                        Text(tr("Mục tiêu mới", "New goal"), fontWeight = FontWeight.Bold)
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Đóng", fontWeight = FontWeight.Bold) } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Đóng", "Close"), fontWeight = FontWeight.Bold) } }
     )
 }
 
@@ -891,21 +964,22 @@ fun GoalEditorDialog(
     onSave: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val editing = state.editingGroupId != null
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
-        title = { Text(if (editing) "Sửa mục tiêu" else "Mục tiêu mới", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+        title = { Text(if (editing) tr("Sửa mục tiêu", "Edit goal") else tr("Mục tiêu mới", "New goal"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!editing) {
-                    SmallLabel("Áp dụng cho")
+                    SmallLabel(tr("Áp dụng cho", "Apply to"))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ChoiceChip("Hoạt động (Tag)", state.targetType == GoalTargetType.TAG, "Mục tiêu theo Tag") { onChange { it.copy(targetType = GoalTargetType.TAG, targetKey = null) } }
-                        ChoiceChip("Nhóm", state.targetType == GoalTargetType.CATEGORY, "Mục tiêu theo nhóm") { onChange { it.copy(targetType = GoalTargetType.CATEGORY, targetKey = null) } }
+                        ChoiceChip(tr("Hoạt động (Tag)", "Activity (Tag)"), state.targetType == GoalTargetType.TAG, tr("Mục tiêu theo Tag", "Goal by tag")) { onChange { it.copy(targetType = GoalTargetType.TAG, targetKey = null) } }
+                        ChoiceChip(tr("Nhóm", "Category"), state.targetType == GoalTargetType.CATEGORY, tr("Mục tiêu theo nhóm", "Goal by category")) { onChange { it.copy(targetType = GoalTargetType.CATEGORY, targetKey = null) } }
                     }
                     if (state.targetType == GoalTargetType.TAG) {
-                        if (activeTags.isEmpty()) Text("Chưa có Tag. Hãy tạo Tag (ví dụ \"Chạy bộ\") trong Quản lý Tag trước.", fontSize = 12.5.sp, color = WalletMuted)
+                        if (activeTags.isEmpty()) Text(tr("Chưa có Tag. Hãy tạo Tag (ví dụ \"Chạy bộ\") trong Quản lý Tag trước.", "No tags yet. Create a tag (e.g. \"Running\") in Tag Manager first."), fontSize = 12.5.sp, color = WalletMuted)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             activeTags.forEach { t ->
                                 ChoiceChip(t.name, state.targetKey == t.id, "Tag ${t.name}", leadingCategory = t.category) {
@@ -917,35 +991,37 @@ fun GoalEditorDialog(
                         CategoryChoiceRow(state.targetKey) { k -> onChange { it.copy(targetKey = k) } }
                     }
                 }
-                SmallLabel("Loại mục tiêu")
+                SmallLabel(tr("Loại mục tiêu", "Goal type"))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChoiceChip("Ít nhất", state.kind == GoalKind.MIN, "Đạt tối thiểu") { onChange { it.copy(kind = GoalKind.MIN) } }
-                    ChoiceChip("Tối đa", state.kind == GoalKind.MAX, "Giới hạn tối đa") { onChange { it.copy(kind = GoalKind.MAX) } }
+                    ChoiceChip(tr("Ít nhất", "At least"), state.kind == GoalKind.MIN, tr("Đạt tối thiểu", "Minimum target")) { onChange { it.copy(kind = GoalKind.MIN) } }
+                    ChoiceChip(tr("Tối đa", "At most"), state.kind == GoalKind.MAX, tr("Giới hạn tối đa", "Maximum cap")) { onChange { it.copy(kind = GoalKind.MAX) } }
                 }
-                SmallLabel("Kỳ")
+                SmallLabel(tr("Kỳ", "Period"))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChoiceChip("Mỗi ngày", state.period == GoalPeriod.DAY, "Theo ngày") { onChange { it.copy(period = GoalPeriod.DAY) } }
-                    ChoiceChip("Mỗi tuần", state.period == GoalPeriod.WEEK, "Theo tuần Thứ Hai đến Chủ Nhật") { onChange { it.copy(period = GoalPeriod.WEEK) } }
+                    ChoiceChip(tr("Mỗi ngày", "Daily"), state.period == GoalPeriod.DAY, tr("Theo ngày", "Daily period")) { onChange { it.copy(period = GoalPeriod.DAY) } }
+                    ChoiceChip(tr("Mỗi tuần", "Weekly"), state.period == GoalPeriod.WEEK, tr("Theo tuần Thứ Hai đến Chủ Nhật", "Monday to Sunday week")) { onChange { it.copy(period = GoalPeriod.WEEK) } }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = state.hoursText,
                         onValueChange = { v -> onChange { it.copy(hoursText = v.filter(Char::isDigit).take(3)) } },
-                        label = { Text("Giờ") }, singleLine = true,
+                        label = { Text(tr("Giờ", "Hours")) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = state.minutesText,
                         onValueChange = { v -> onChange { it.copy(minutesText = v.filter(Char::isDigit).take(2)) } },
-                        label = { Text("Phút") }, singleLine = true,
+                        label = { Text(tr("Phút", "Minutes")) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f)
                     )
                 }
-                if (editing) Text("Thay đổi áp dụng từ hôm nay; dữ liệu và tiến độ trước đó không đổi.", fontSize = 12.sp, color = WalletMuted)
-                state.error?.let { Text(it, color = ErrorRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { contentDescription = "Lỗi: $it" }) }
+                if (editing) Text(tr("Thay đổi áp dụng từ hôm nay; dữ liệu và tiến độ trước đó không đổi.", "Changes take effect today; earlier records and progress stay unchanged."), fontSize = 12.sp, color = WalletMuted)
+                state.error?.let {
+                    Text(it, color = ErrorRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { contentDescription = appLocale.tr("Lỗi: $it", "Error: $it") })
+                }
             }
         },
-        confirmButton = { Button(onClick = onSave, colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White)) { Text("Lưu", fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } }
+        confirmButton = { Button(onClick = onSave, colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White)) { Text(tr("Lưu", "Save"), fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Hủy", "Cancel")) } }
     )
 }
