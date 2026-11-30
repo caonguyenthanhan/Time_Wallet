@@ -236,7 +236,10 @@ class WallyApiFirstGuardsTest {
         assertFalse(failBranch.contains("chatAnswer ="))
         assertFalse(failBranch.contains("proposals ="))
         val screen = File("src/main/java/com/timewallet/mvp/ui/screens/ChatScreen.kt").readText()
-        assertTrue(screen.contains("Mở cấu hình ⚙") && screen.contains("Chưa cấu hình AI"))
+        assertTrue(
+            (screen.contains("Mở cấu hình ⚙") || (screen.contains("WalletGlyph.SETTINGS") && screen.contains("Mở cấu hình"))) &&
+                screen.contains("Chưa cấu hình AI")
+        )
         assertFalse("không còn nhãn chế độ cục bộ", screen.contains("Cục bộ (100% Offline)"))
     }
 

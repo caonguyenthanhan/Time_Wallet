@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Time Wallet</string>
+    <string name="app_tagline">TIME IS YOUR ASSET</string>
+    <string name="wally_widget_name">Wally · Schedule &amp; To-do</string>
+    <string name="wally_widget_desc">Quickly glance at your active task, upcoming schedule, free gaps, to-dos, and Wally nudges right on your home screen.</string>
+    <string name="widget_brand_wally">Wally</string>
+    <string name="widget_brand_full">Wally · Time Assistant</string>
+    <string name="widget_cd_mascot">Wally mascot</string>
+    <string name="widget_cd_chat">Open Wally chat</string>
+    <string name="widget_cd_refresh">Refresh data</string>
+    <string name="widget_label_doing">DOING</string>
+    <string name="widget_label_upcoming">Upcoming</string>
+    <string name="widget_label_schedule">Today\'s schedule</string>
+    <string name="widget_label_todo">Today\'s to-dos</string>
+    <string name="widget_todo_add">+ Task</string>
+    <string name="widget_todo_empty">No pending to-dos today</string>
+    <string name="widget_action_chat">Chat</string>
+    <string name="widget_action_stop">⏹ Save</string>
+    <string name="widget_action_check">✓</string>
+    <string name="widget_action_start">▶</string>
+    <string name="widget_action_next">▸</string>
+</resources>

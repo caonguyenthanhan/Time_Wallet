@@ -1,5 +1,6 @@
 package com.timewallet.mvp.data.local
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.LedgerRecord
 import com.timewallet.mvp.domain.usecase.LedgerValidator
 import com.timewallet.mvp.domain.usecase.TimerSegments
@@ -39,14 +40,24 @@ object TimerCommit {
         zone: ZoneId,
         tagId: String? = null,
         taskId: String? = null,
-        habitId: String? = null
+        habitId: String? = null,
+        locale: AppLocale = AppLocale.VI
     ): TimerCommitResult {
+        val en = locale == AppLocale.EN
         if (isCommitted(dao, startedAtEpochMs)) return TimerCommitResult.AlreadyCommitted
         val totalSeconds = (endEpochMs - startedAtEpochMs) / 1000L
-        if (totalSeconds <= 0L) return TimerCommitResult.Invalid("Đồng hồ cần chạy ít nhất 1 giây.")
+        if (totalSeconds <= 0L) {
+            return TimerCommitResult.Invalid(
+                if (en) "Timer must run for at least 1 second." else "Đồng hồ cần chạy ít nhất 1 giây."
+            )
+        }
         val alignedEndMs = startedAtEpochMs + totalSeconds * 1000L
         val segments = TimerSegments.split(startedAtEpochMs, alignedEndMs)
-        if (segments.isEmpty()) return TimerCommitResult.Invalid("Đồng hồ cần chạy ít nhất 1 giây.")
+        if (segments.isEmpty()) {
+            return TimerCommitResult.Invalid(
+                if (en) "Timer must run for at least 1 second." else "Đồng hồ cần chạy ít nhất 1 giây."
+            )
+        }
 
         val existing = dao.getAllRecordsSnapshot().map { it.toDomain() }
         val built = ArrayList<LedgerRecord>(segments.size)
@@ -67,9 +78,13 @@ object TimerCommit {
                 idempotencyKey = TimerSegments.idempotencyKey(startedAtEpochMs, seg.index),
                 tagId = tagId,
                 taskId = taskId,
-                habitId = habitId
+                habitId = habitId,
+                locale = locale
             )) {
-                is ValidationResult.Invalid -> return if (v.message.contains("trùng", ignoreCase = true)) {
+                is ValidationResult.Invalid -> return if (
+                    v.message.contains("trùng", ignoreCase = true) ||
+                    v.message.contains("overlap", ignoreCase = true)
+                ) {
                     if (isCommitted(dao, startedAtEpochMs)) TimerCommitResult.AlreadyCommitted else TimerCommitResult.Overlap(v.message)
                 } else {
                     TimerCommitResult.Invalid(v.message)
@@ -84,8 +99,12 @@ object TimerCommit {
         if (outcome.abortedAtomically && isCommitted(dao, startedAtEpochMs)) return TimerCommitResult.AlreadyCommitted
         return when {
             outcome.abortedAtomically && outcome.rejectedConflicts.isNotEmpty() ->
-                TimerCommitResult.Overlap(outcome.errorMessage ?: "Trùng thời gian với một bản ghi khác.")
-            outcome.abortedAtomically -> TimerCommitResult.Invalid(outcome.errorMessage ?: "Dữ liệu không hợp lệ.")
+                TimerCommitResult.Overlap(
+                    outcome.errorMessage ?: if (en) "Overlaps with an existing record." else "Trùng thời gian với một bản ghi khác."
+                )
+            outcome.abortedAtomically -> TimerCommitResult.Invalid(
+                outcome.errorMessage ?: if (en) "Invalid data." else "Dữ liệu không hợp lệ."
+            )
             outcome.savedCount == 0 && outcome.skippedDuplicates > 0 -> TimerCommitResult.AlreadyCommitted
             else -> TimerCommitResult.Saved(outcome.savedCount, built.sumOf { it.durationSeconds })
         }

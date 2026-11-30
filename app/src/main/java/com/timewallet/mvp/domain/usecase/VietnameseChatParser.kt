@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActivityProposal
 import com.timewallet.mvp.domain.model.RawTagAssignmentIntent
 import com.timewallet.mvp.domain.model.TagAssignmentProposal
@@ -43,64 +44,63 @@ data class ParseChatOutcome(
 object VietnameseChatParser {
 
     private val categoryRules: List<Pair<String, Regex>> = listOf(
-        "sleep" to Rx.ascii("""ngủ|chợp mắt|\bnap\b""", RegexOption.IGNORE_CASE),
-        "health" to Rx.ascii("""tập thể dục|\bgym\b|đi bộ|chạy bộ|yoga|đạp xe|bơi|vận động|thể thao""", RegexOption.IGNORE_CASE),
-        "learn" to Rx.ascii("""học|đọc sách|đọc tài liệu|nghiên cứu|feynman|ôn bài|khóa học|python|tiếng anh|luyện đề""", RegexOption.IGNORE_CASE),
-        "fun" to Rx.ascii("""youtube|xem phim|lướt|\bgame\b|tiktok|facebook|giải trí|nghe nhạc|netflix|chơi""", RegexOption.IGNORE_CASE),
-        "rest" to Rx.ascii("""nghỉ|thư giãn|cà phê|coffee|thiền|uống trà|giải lao""", RegexOption.IGNORE_CASE),
-        "social" to Rx.ascii("""gia đình|bạn bè|hẹn hò|gọi điện|trò chuyện|gặp gỡ|ăn tối cùng""", RegexOption.IGNORE_CASE),
-        "life" to Rx.ascii("""ăn cơm|ăn sáng|ăn trưa|ăn tối|nấu|dọn dẹp|di chuyển|đi lại|tắm|mua sắm|sinh hoạt|giặt đồ""", RegexOption.IGNORE_CASE),
-        "work" to Rx.ascii("""làm việc|dự án|họp|báo cáo|\bcode\b|coding|đi làm|kiểm thử|debug|khách hàng""", RegexOption.IGNORE_CASE)
+        "sleep" to Rx.ascii("""ngủ|chợp mắt|\bnap\b|\bsleep\b|slept|bedtime""", RegexOption.IGNORE_CASE),
+        "health" to Rx.ascii("""tập thể dục|\bgym\b|đi bộ|chạy bộ|yoga|đạp xe|bơi|vận động|thể thao|workout|exercise|\brun\b|running|walk|cycling|swim|fitness|meditate""", RegexOption.IGNORE_CASE),
+        "learn" to Rx.ascii("""học|đọc sách|đọc tài liệu|nghiên cứu|feynman|ôn bài|khóa học|python|tiếng anh|luyện đề|\bstudy\b|studying|\blearn\b|learning|\bread\b|reading|research|course|practice""", RegexOption.IGNORE_CASE),
+        "fun" to Rx.ascii("""youtube|xem phim|lướt|\bgame\b|gaming|tiktok|facebook|giải trí|nghe nhạc|netflix|chơi|movie|movies|music|entertainment|scroll|stream""", RegexOption.IGNORE_CASE),
+        "rest" to Rx.ascii("""nghỉ|thư giãn|cà phê|coffee|thiền|uống trà|giải lao|\brest\b|relax|break\b|tea|unwind""", RegexOption.IGNORE_CASE),
+        "social" to Rx.ascii("""gia đình|bạn bè|hẹn hò|gọi điện|trò chuyện|gặp gỡ|ăn tối cùng|family|friends|call\b|chatting|hangout|date\b|dinner with""", RegexOption.IGNORE_CASE),
+        "life" to Rx.ascii("""ăn cơm|ăn sáng|ăn trưa|ăn tối|nấu|dọn dẹp|di chuyển|đi lại|tắm|mua sắm|sinh hoạt|giặt đồ|cook|cooking|clean|cleaning|commute|groceries|shopping|laundry|lunch|breakfast|dinner|shower""", RegexOption.IGNORE_CASE),
+        "work" to Rx.ascii("""làm việc|dự án|họp|báo cáo|\bcode\b|coding|đi làm|kiểm thử|debug|khách hàng|\bwork\b|working|project|meeting|report|review\b|client|email|emails|task\b""", RegexOption.IGNORE_CASE)
     )
 
     private val timeRangeRegex = Rx.uni(
-        """(?:từ\s*)?(\d{1,2})\s*(?:h|:)\s*(\d{0,2})(?:\s*(?:giờ\s*)?(sáng|trưa|chiều|tối|đêm|khuya))?\s*(?:đến|tới|-|–)\s*(?:lúc\s*)?(\d{1,2})\s*(?:h|:)\s*(\d{0,2})(?:\s*(?:giờ\s*)?(sáng|trưa|chiều|tối|đêm|khuya))?""",
+        """(?:(?:từ|from)\s*)?(\d{1,2})\s*(?:h|:)\s*(\d{0,2})(?:\s*(?:giờ\s*)?(sáng|trưa|chiều|tối|đêm|khuya|am|pm))?\s*(?:đến|tới|to|until|till|-|–)\s*(?:(?:lúc|at)\s*)?(\d{1,2})\s*(?:h|:)\s*(\d{0,2})(?:\s*(?:giờ\s*)?(sáng|trưa|chiều|tối|đêm|khuya|am|pm))?""",
         RegexOption.IGNORE_CASE
     )
 
     // "9h làm việc đến 20h", "từ 8h sáng chạy bộ đến 9h", "14h họp team tới 16h30": hoạt động xen giữa hai mốc giờ đầu–cuối.
     private val inlineActivityTimeRangeRegex = Rx.uni(
-        """^\s*(?:(?:hôm\s+nay|sáng\s+nay|trưa\s+nay|chiều\s+nay|tối\s+nay|hôm\s+qua|đêm\s+qua|hôm\s+kia|ngày\s+mai|mai)\s+)?(?:từ\s*)?(?:lúc\s*)?(\d{1,2})\s*(?:h|:)\s*(\d{0,2})(?:\s*(?:giờ\s*)?(sáng|trưa|chiều|tối|đêm|khuya))?\s+(?!tiếng\b|phút\b|p\b|min\b|giờ\b|đến\b|tới\b|hôm\s+qua\b|đêm\s+qua\b|hôm\s+kia\b|hôm\s+nay\b|ngày\s+mai\b|mai\b|không\b|chưa\b|chẳng\b|đừng\b|chớ\b)([^\d,.;:\n?!]{2,42}?)\s+(?:đến|tới)\s+(?:lúc\s*)?(\d{1,2})\s*(?:h|:)\s*(\d{0,2})(?:\s*(?:giờ\s*)?(sáng|trưa|chiều|tối|đêm|khuya))?(?=\s|$|[,.;:?!\)])""",
+        """^\s*(?:(?:hôm\s+nay|sáng\s+nay|trưa\s+nay|chiều\s+nay|tối\s+nay|hôm\s+qua|đêm\s+qua|hôm\s+kia|ngày\s+mai|mai|today|yesterday|tomorrow)\s+)?(?:(?:từ|from)\s*)?(?:(?:lúc|at)\s*)?(\d{1,2})\s*(?:h|:)\s*(\d{0,2})(?:\s*(?:giờ\s*)?(sáng|trưa|chiều|tối|đêm|khuya|am|pm))?\s+(?!tiếng\b|phút\b|p\b|min\b|mins\b|hours?\b|hrs?\b|giờ\b|đến\b|tới\b|to\b|hôm\s+qua\b|đêm\s+qua\b|hôm\s+kia\b|hôm\s+nay\b|ngày\s+mai\b|mai\b|không\b|chưa\b|chẳng\b|đừng\b|chớ\b)([^\d,.;:\n?!]{2,42}?)\s+(?:đến|tới|to|until)\s+(?:(?:lúc|at)\s*)?(\d{1,2})\s*(?:h|:)\s*(\d{0,2})(?:\s*(?:giờ\s*)?(sáng|trưa|chiều|tối|đêm|khuya|am|pm))?(?=\s|$|[,.;:?!\)])""",
         RegexOption.IGNORE_CASE
     )
 
-    // UC-15: khoảng giờ vắt qua ngày ("từ 20h tối hôm qua đến 7h sáng hôm nay", "từ 8h ngày hôm qua đến 7h sáng hôm nay", "20:00 hôm qua - 07:00 hôm nay").
+    // UC-15: khoảng giờ vắt qua ngày ("từ 20h tối hôm qua đến 7h sáng hôm nay", "from 10pm yesterday to 7am today").
     private val crossDayRangeRegex = Rx.uni(
-        """(?:từ\s*)?(?:lúc\s*)?(\d{1,2})\s*(?:h|:|giờ)\s*(\d{0,2})\s*(phút|p)?\s*(?:(sáng|trưa|chiều|tối|đêm|khuya|am|pm)\s*)?(?:ngày\s*)?(hôm\s+kia|hôm\s+qua|đêm\s+qua|hôm\s+nay|nay)?\s*(?:đến|tới|-|–)\s*(?:lúc\s*)?(\d{1,2})\s*(?:h|:|giờ)\s*(\d{0,2})\s*(phút|p)?\s*(?:(sáng|trưa|chiều|tối|đêm|khuya|am|pm)\s*)?(?:ngày\s*)?(hôm\s+nay|sáng\s+nay|trưa\s+nay|chiều\s+nay|tối\s+nay|đêm\s+nay|nay|hôm\s+qua|ngày\s+mai|mai)?""",
+        """(?:(?:từ|from)\s*)?(?:(?:lúc|at)\s*)?(\d{1,2})\s*(?:h|:|giờ)\s*(\d{0,2})\s*(phút|p)?\s*(?:(sáng|trưa|chiều|tối|đêm|khuya|am|pm)\s*)?(?:ngày\s*)?(hôm\s+kia|hôm\s+qua|đêm\s+qua|hôm\s+nay|nay|yesterday|last\s+night|today)?\s*(?:đến|tới|to|until|-|–)\s*(?:(?:lúc|at)\s*)?(\d{1,2})\s*(?:h|:|giờ)\s*(\d{0,2})\s*(phút|p)?\s*(?:(sáng|trưa|chiều|tối|đêm|khuya|am|pm)\s*)?(?:ngày\s*)?(hôm\s+nay|sáng\s+nay|trưa\s+nay|chiều\s+nay|tối\s+nay|đêm\s+nay|nay|hôm\s+qua|ngày\s+mai|mai|today|yesterday|tomorrow|this\s+morning)?""",
         RegexOption.IGNORE_CASE
     )
 
     private val explicitStartAtHourRegex = Rx.uni(
-        """(?:^|\s)lúc\s*(\d{1,2})\s*(?:h|:)\s*(\d{0,2})""",
+        """(?:^|\s)(?:lúc|at)\s*(\d{1,2})\s*(?:h|:)\s*(\d{0,2})""",
         RegexOption.IGNORE_CASE
     )
 
     /** v1.0.12: "từ 14h30", "đến 16h", "tới 9:15" là mốc giờ, không phải thời lượng 14,5 giờ. */
     private val clockAfterFromRegex = Rx.uni(
-        """(?:^|\s)(?:từ|đến|tới)\s*(?:lúc\s*)?(\d{1,2})\s*(?:h|:)\s*(\d{0,2})""",
+        """(?:^|\s)(?:từ|đến|tới|from|to|until)\s*(?:(?:lúc|at)\s*)?(\d{1,2})\s*(?:h|:)\s*(\d{0,2})""",
         RegexOption.IGNORE_CASE
     )
 
     private val hoursRegex = Rx.ascii(
-        """(\d+(?:[.,]\d+)?)\s*(?:h\s*tiếng|giờ|tiếng|h(?=\d|\s|$|[,.;]))""",
+        """(\d+(?:[.,]\d+)?)\s*(?:h\s*tiếng|giờ|tiếng|hours?|hrs?|h(?=\d|\s|$|[,.;]))""",
         RegexOption.IGNORE_CASE
     )
 
     private val minutesRegex = Rx.ascii(
-        """(\d+)\s*(?:phút|p\b|min\b)""",
+        """(\d+)\s*(?:phút|minutes?|mins?|min\b|m\b|p\b)""",
         RegexOption.IGNORE_CASE
     )
 
-    // Tách mệnh đề liên kết bằng "và", "rồi", "sau đó", "tiếp theo" trong câu nhiều hoạt động
+    // Tách mệnh đề liên kết bằng "và", "rồi", "sau đó", "tiếp theo" / EN "and", "then", "after that"
     private val clauseConnectorRegex = Rx.uni(
-        """\s+(?:và|rồi|sau đó|tiếp theo)\s+""",
+        """\s+(?:và|rồi|sau đó|tiếp theo|and|then|after\s+that)\s+""",
         RegexOption.IGNORE_CASE
     )
 
-    // AI-01 (Finding D): mệnh đề chốt tổng ("tổng cộng 5h") không phải hoạt động độc lập.
-    // Cố ý KHÔNG khớp từ "tổng" đơn lẻ để giữ các hoạt động như "họp tổng kết".
+    // AI-01 (Finding D): mệnh đề chốt tổng ("tổng cộng 5h", "in total 5h") không phải hoạt động độc lập.
     private val aggregateClauseRegex = Rx.uni(
-        """(?:^|\s)(?:tổng cộng|tổng thời gian|tổng số giờ|tổng số thời gian|cộng lại|tính chung|cả ngày hết|tất cả là)(?=\s|$|[,.;:])""",
+        """(?:^|\s)(?:tổng cộng|tổng thời gian|tổng số giờ|tổng số thời gian|cộng lại|tính chung|cả ngày hết|tất cả là|in\s+total|altogether|total\s+time)(?=\s|$|[,.;:])""",
         RegexOption.IGNORE_CASE
     )
 
@@ -111,19 +111,19 @@ object VietnameseChatParser {
     // TRƯỚC thời lượng trong cùng mệnh đề; phủ định đứng sau ("Học 2h không nghỉ", "Học 2h chưa ghi vào sổ")
     // chỉ bổ nghĩa cho phần đuôi nên giữ nguyên. Mệnh đề được tách bởi "nhưng/tuy nhiên/song".
     private val negationCueRegex = Rx.uni(
-        """(?:^|\s)(?:không|chưa|chẳng|đừng|chớ)(?=\s|$|[,.;:!?])""",
+        """(?:^|\s)(?:không|chưa|chẳng|đừng|chớ|not|never|don't|didn't|do\s+not|did\s+not|haven't)(?=\s|$|[,.;:!?])""",
         RegexOption.IGNORE_CASE
     )
 
     // "không nghỉ / không ngừng ..." mô tả cách làm liên tục (khẳng định hoạt động), không phải phủ định hoạt động.
     private val nonStopPhraseRegex = Rx.uni(
-        """(?:^|\s)(?:không|chẳng)\s+(?:nghỉ|ngừng|ngơi nghỉ|ngơi|ngắt quãng|gián đoạn)(?=\s|$|[,.;:!?])""",
+        """(?:^|\s)(?:(?:không|chẳng)\s+(?:nghỉ|ngừng|ngơi nghỉ|ngơi|ngắt quãng|gián đoạn)|without\s+(?:a\s+)?(?:break|stopping))(?=\s|$|[,.;:!?])""",
         RegexOption.IGNORE_CASE
     )
 
     // Từ đệm/mốc ngày đứng trước hoạt động; không tính là "hoạt động" khi xét cụm "không nghỉ".
     private val leadingFillerRegex = Rx.uni(
-        """(?:^|\s)(?:tôi|mình|đã|vừa mới|vừa|mới|sẽ|bây giờ|giờ|hôm nay|hôm qua|đêm qua|hôm kia|ngày mai|mai|lúc|buổi|khoảng|trong)(?=\s|$|[,.!?;:])""",
+        """(?:^|\s)(?:tôi|mình|đã|vừa mới|vừa|mới|sẽ|bây giờ|giờ|hôm nay|hôm qua|đêm qua|hôm kia|ngày mai|mai|lúc|buổi|khoảng|trong|i|today|yesterday|tomorrow|from|for|at)(?=\s|$|[,.!?;:])""",
         RegexOption.IGNORE_CASE
     )
 
@@ -139,13 +139,13 @@ object VietnameseChatParser {
     }
 
     private val contrastClauseRegex = Rx.uni(
-        """\s+(?:nhưng mà|nhưng|tuy nhiên|song)\s+""",
+        """\s+(?:nhưng mà|nhưng|tuy nhiên|song|but|however)\s+""",
         RegexOption.IGNORE_CASE
     )
 
-    // Câu sửa lại thời lượng/hoạt động ("không phải 2 tiếng, 3 tiếng", "sửa lại thành 3h"): mơ hồ => hỏi lại.
+    // Câu sửa lại thời lượng/hoạt động ("không phải 2 tiếng, 3 tiếng", "not 2h, 3h", "actually 3h"): mơ hồ => hỏi lại.
     private val correctionRegex = Rx.uni(
-        """(?:^|\s)(?:không phải|chứ không|sửa lại|sửa thành|sửa là|cập nhật lại|nhầm|ý tôi là|ý là|à không|thay vì|đúng ra)(?=\s|$|[,.;:!?])""",
+        """(?:^|\s)(?:không phải|chứ không|sửa lại|sửa thành|sửa là|cập nhật lại|nhầm|ý tôi là|ý là|à không|thay vì|đúng ra|not\s+(?=\d)|actually|instead|i\s+meant|change\s+to|make\s+it|wait\s+no)(?=\s|$|[,.;:!?])""",
         RegexOption.IGNORE_CASE
     )
 
@@ -577,7 +577,7 @@ object VietnameseChatParser {
     internal fun stripDurationText(text: String): String {
         var t = timeRangeRegex.replace(normalizeSpelledDurations(text), " ")
         t = explicitStartAtHourRegex.replace(t, " ")
-        t = Rx.ascii("""\d+(?:[.,]\d+)?\s*(?:h\s*tiếng|giờ|tiếng|h\d{0,2}\b)""", RegexOption.IGNORE_CASE).replace(t, " ")
+        t = Rx.ascii("""\d+(?:[.,]\d+)?\s*(?:h\s*tiếng|giờ|tiếng|hours?|hrs?|h\d{0,2}\b)""", RegexOption.IGNORE_CASE).replace(t, " ")
         t = minutesRegex.replace(t, " ")
         return t.replace(Rx.ascii("""\s+"""), " ").trim()
     }
@@ -606,9 +606,9 @@ object VietnameseChatParser {
         return trimmed.take(25)
     }
 
-    // AI-01 (AM/PM): buổi trong ngày đi kèm giờ ("2h chiều", "10h tối"). "đêm qua" là mốc ngày, không phải buổi.
+    // AI-01 (AM/PM): buổi trong ngày đi kèm giờ ("2h chiều", "10h tối", "2pm", "8 evening"). "đêm qua" là mốc ngày, không phải buổi.
     private val dayPeriodRegex = Rx.uni(
-        """(?:^|\s)(sáng|trưa|chiều|tối|đêm)(?!\s+qua)(?=\s|$|[,.;:])""",
+        """(?:^|\s)(sáng|trưa|chiều|tối|đêm|am|pm|morning|noon|afternoon|evening|night)(?!\s+qua)(?=\s|$|[,.;:])""",
         RegexOption.IGNORE_CASE
     )
 
@@ -617,14 +617,14 @@ object VietnameseChatParser {
 
     /** Quy đổi giờ 12h theo buổi sang 24h. Chỉ đổi khi giờ nằm trong khoảng mơ hồ hợp lý; còn lại giữ nguyên. */
     internal fun shiftHourForPeriod(hour: Int, period: String?): Int = when (period?.lowercase(Locale("vi", "VN"))) {
-        "chiều", "tối", "pm" -> if (hour in 1..11) hour + 12 else hour
-        "trưa" -> if (hour in 1..4) hour + 12 else hour
-        "đêm", "khuya" -> when (hour) {
+        "chiều", "tối", "pm", "afternoon", "evening" -> if (hour in 1..11) hour + 12 else hour
+        "trưa", "noon" -> if (hour in 1..4) hour + 12 else hour
+        "đêm", "khuya", "night" -> when (hour) {
             in 6..11 -> hour + 12
             12 -> 0
             else -> hour
         }
-        "sáng", "am" -> if (hour == 12) 0 else hour
+        "sáng", "am", "morning" -> if (hour == 12) 0 else hour
         else -> hour
     }
 
@@ -662,9 +662,9 @@ object VietnameseChatParser {
         if (t.isEmpty()) return null
         return when {
             t.contains("hôm kia") -> -2
-            t.contains("hôm qua") || t.contains("đêm qua") -> -1
-            t.contains("ngày mai") || t == "mai" -> 1
-            t.contains("nay") -> 0
+            t.contains("hôm qua") || t.contains("đêm qua") || t.contains("yesterday") || t.contains("last night") -> -1
+            t.contains("ngày mai") || t == "mai" || t.contains("tomorrow") -> 1
+            t.contains("nay") || t.contains("today") || t.contains("this morning") -> 0
             else -> null
         }
     }
@@ -797,7 +797,7 @@ object VietnameseChatParser {
             endHour = shiftHourForPeriod(h2, period2)
         } else if (period1 != null) {
             startHour = shiftHourForPeriod(h1, period1)
-            endHour = if (h2 in 1..11 && period1 in setOf("chiều", "tối") && h2 + 12 > startHour) {
+            endHour = if (h2 in 1..11 && period1 in setOf("chiều", "tối", "pm", "afternoon", "evening") && h2 + 12 > startHour) {
                 h2 + 12
             } else {
                 h2
@@ -876,11 +876,15 @@ object VietnameseChatParser {
     fun parse(
         inputText: String,
         today: LocalDate = LocalDate.now(),
-        nowTime: LocalTime = LocalTime.now()
+        nowTime: LocalTime = LocalTime.now(),
+        locale: AppLocale = AppLocale.VI
     ): ParseChatOutcome {
         val trimmed = inputText.trim()
         if (trimmed.isEmpty()) {
-            return ParseChatOutcome(emptyList(), listOf("Hãy nhập hoạt động và thời lượng."))
+            return ParseChatOutcome(
+                emptyList(),
+                listOf(locale.tr("Hãy nhập hoạt động và thời lượng.", "Enter an activity and duration."))
+            )
         }
 
         // Tách theo dấu phẩy, chấm phẩy, xuống dòng, hoặc liên từ nối giữa các mệnh đề có thời lượng
@@ -888,52 +892,79 @@ object VietnameseChatParser {
 
         val warnings = mutableListOf<String>()
         if (rawSegments.size > 15) {
-            warnings.add("Tối đa 15 hoạt động mỗi lần phân tích.")
+            warnings.add(locale.tr("Tối đa 15 hoạt động mỗi lần phân tích.", "Maximum 15 activities per request."))
             return ParseChatOutcome(emptyList(), warnings)
         }
 
-        // Kiểm tra ngữ cảnh ngày ở cấp toàn câu (ví dụ "Hôm qua: học 45p, chạy bộ 30p...")
+        // Kiểm tra ngữ cảnh ngày ở cấp toàn câu (ví dụ "Hôm qua: học 45p, chạy bộ 30p..." / "Yesterday: study 45m, run 30m")
         val contextPrefix = dateContextPrefix(trimmed)
-        val globalTomorrow = Rx.uni("""(?:^|\s)(?:ngày mai|mai)(?=\s|$|:|,)""", RegexOption.IGNORE_CASE)
+        val globalTomorrow = Rx.uni("""(?:^|\s)(?:ngày mai|mai|tomorrow)(?=\s|$|:|,)""", RegexOption.IGNORE_CASE)
             .containsMatchIn(contextPrefix)
-        val globalYesterday = Rx.uni("""(?:^|\s)(?:hôm qua|đêm qua|yesterday)(?=\s|$|:|,)""", RegexOption.IGNORE_CASE)
+        val globalYesterday = Rx.uni("""(?:^|\s)(?:hôm qua|đêm qua|yesterday|last night)(?=\s|$|:|,)""", RegexOption.IGNORE_CASE)
             .containsMatchIn(contextPrefix)
 
         val proposals = mutableListOf<ActivityProposal>()
 
         // AI-01 CLOSURE (F1): lệnh hủy ("Hủy ghi nhận 30 phút đọc sách") không phải hoạt động mới.
         if (CancelCommandParser.parse(trimmed) != null) {
-            warnings.add("Đây là lệnh hủy đề xuất, không phải hoạt động mới nên không tạo bản ghi.")
+            warnings.add(
+                locale.tr(
+                    "Đây là lệnh hủy đề xuất, không phải hoạt động mới nên không tạo bản ghi.",
+                    "This is a cancel command, not a new activity, so no record was proposed."
+                )
+            )
             return ParseChatOutcome(emptyList(), warnings)
         }
 
         // AI-01 FINAL FIX: câu sửa lại thời lượng => hỏi lại, không tạo proposal nào.
         if (isCorrectionWithDuration(trimmed)) {
             warnings.add(
-                "Câu có vẻ đang sửa lại thời lượng hoặc hoạt động trước đó nên chưa tạo bản ghi nào. " +
-                    "Hãy nhập lại một câu rõ ràng, ví dụ \"Học 3h\"."
+                locale.tr(
+                    "Câu có vẻ đang sửa lại thời lượng hoặc hoạt động trước đó nên chưa tạo bản ghi nào. Hãy nhập lại một câu rõ ràng, ví dụ \"Học 3h\".",
+                    "This looks like a correction to an earlier duration or activity, so nothing was proposed. Re-enter clearly, e.g. \"Study 3h\"."
+                )
             )
             return ParseChatOutcome(emptyList(), warnings)
         }
 
         for (segment in rawSegments.flatMap { expandContrastSegment(it) }) {
             if (isNegatedDurationSegment(segment)) {
-                warnings.add("Đã bỏ qua mệnh đề phủ định / yêu cầu không ghi (không tạo bản ghi): \"${segment.take(35)}\"")
+                warnings.add(
+                    locale.tr(
+                        "Đã bỏ qua mệnh đề phủ định / yêu cầu không ghi (không tạo bản ghi): \"${segment.take(35)}\"",
+                        "Skipped negated / do-not-log clause: \"${segment.take(35)}\""
+                    )
+                )
                 continue
             }
             val raw = durationClauseOf(segment)
             if (isAggregateClause(raw)) {
-                warnings.add("Đã bỏ qua mệnh đề tổng hợp (không ghi như một hoạt động): \"${raw.take(35)}\"")
+                warnings.add(
+                    locale.tr(
+                        "Đã bỏ qua mệnh đề tổng hợp (không ghi như một hoạt động): \"${raw.take(35)}\"",
+                        "Skipped summary total clause (not logged as an activity): \"${raw.take(35)}\""
+                    )
+                )
                 continue
             }
             val ambiguousClock = findAmbiguousCrossDayClock(raw)
             if (ambiguousClock != null) {
-                warnings.add("Thời điểm \"$ambiguousClock\" chưa rõ sáng hay tối nên chưa tự suy đoán. Hãy nói rõ buổi (ví dụ 20h tối hoặc 8h sáng).")
+                warnings.add(
+                    locale.tr(
+                        "Thời điểm \"$ambiguousClock\" chưa rõ sáng hay tối nên chưa tự suy đoán. Hãy nói rõ buổi (ví dụ 20h tối hoặc 8h sáng).",
+                        "Time \"$ambiguousClock\" is ambiguous (AM/PM unclear), so Wally won't guess. Specify AM or PM (e.g. 8pm or 8am)."
+                    )
+                )
                 continue
             }
             val crossDay = extractCrossDayRange(raw)
             if (crossDay != null && crossDay.exceeds24Hours) {
-                warnings.add("Bỏ qua đoạn có khoảng giờ vượt 24 giờ: \"${raw.take(35)}\"")
+                warnings.add(
+                    locale.tr(
+                        "Bỏ qua đoạn có khoảng giờ vượt 24 giờ: \"${raw.take(35)}\"",
+                        "Skipped range exceeding 24 hours: \"${raw.take(35)}\""
+                    )
+                )
                 continue
             }
             val explicitRange = crossDay?.range ?: extractTimeRange(raw)
@@ -941,13 +972,18 @@ object VietnameseChatParser {
             val durationMinutes = explicitRange?.durationMinutes ?: explicitMinutes
 
             if (durationMinutes == null || durationMinutes !in 1..1440) {
-                warnings.add("Bỏ qua đoạn thiếu thời lượng: \"${raw.take(35)}\"")
+                warnings.add(
+                    locale.tr(
+                        "Bỏ qua đoạn thiếu thời lượng: \"${raw.take(35)}\"",
+                        "Skipped segment without a valid duration: \"${raw.take(35)}\""
+                    )
+                )
                 continue
             }
 
-            val isTomorrow = globalTomorrow || (crossDay == null && Rx.uni("""(?:^|\s)(?:ngày mai|mai)(?=\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(raw))
-            val isYesterday = crossDay?.startDayOffset == -1 || globalYesterday || (crossDay == null && Rx.uni("""(?:^|\s)(?:hôm qua|đêm qua|yesterday)(?=\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(raw))
-            val isDayBeforeYesterday = crossDay?.startDayOffset == -2 || Rx.uni("""(?:^|\s)hôm kia(?=\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(raw)
+            val isTomorrow = globalTomorrow || (crossDay == null && Rx.uni("""(?:^|\s)(?:ngày mai|mai|tomorrow)(?=\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(raw))
+            val isYesterday = crossDay?.startDayOffset == -1 || globalYesterday || (crossDay == null && Rx.uni("""(?:^|\s)(?:hôm qua|đêm qua|yesterday|last night)(?=\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(raw))
+            val isDayBeforeYesterday = crossDay?.startDayOffset == -2 || Rx.uni("""(?:^|\s)(?:hôm kia|day before yesterday)(?=\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(raw)
 
             val targetDate = when {
                 crossDay != null -> today.plusDays(crossDay.startDayOffset.toLong())
@@ -970,7 +1006,7 @@ object VietnameseChatParser {
                 false
             }
 
-            val cleanedTitle = cleanTitle(raw)
+            val cleanedTitle = cleanTitle(raw, locale)
 
             proposals.add(
                 ActivityProposal(
@@ -993,7 +1029,7 @@ object VietnameseChatParser {
         return ParseChatOutcome(proposals = proposals, warnings = warnings)
     }
 
-    private fun cleanTitle(raw: String): String {
+    private fun cleanTitle(raw: String, locale: AppLocale = AppLocale.VI): String {
         var text = normalizeSpelledDurations(raw)
         inlineActivityTimeRangeRegex.find(text)?.let { m ->
             val activityOnly = m.groupValues[4].trim()
@@ -1004,16 +1040,16 @@ object VietnameseChatParser {
         text = crossDayRangeRegex.replace(text, " ")
         text = timeRangeRegex.replace(text, " ")
         text = explicitStartAtHourRegex.replace(text, " ")
-        text = Rx.ascii("""\d+(?:[.,]\d+)?\s*(?:h\s*tiếng|giờ|tiếng|h\d{0,2}\b)""", RegexOption.IGNORE_CASE).replace(text, " ")
+        text = Rx.ascii("""\d+(?:[.,]\d+)?\s*(?:h\s*tiếng|giờ|tiếng|hours?|hrs?|h\d{0,2}\b)""", RegexOption.IGNORE_CASE).replace(text, " ")
         text = minutesRegex.replace(text, " ")
         text = Rx.uni(
-            """(?:^|\s)(?:tôi|mình|đã|vừa mới|vừa|mới|xong|sẽ|bây giờ|ngay bây giờ|giờ|hôm nay|hôm qua|đêm qua|hôm kia|ngày mai|mai|lúc|buổi|khoảng|trong)(?=\s|$|[,.!?;:])""",
+            """(?:^|\s)(?:tôi|mình|đã|vừa mới|vừa|mới|xong|sẽ|bây giờ|ngay bây giờ|giờ|hôm nay|hôm qua|đêm qua|hôm kia|ngày mai|mai|lúc|buổi|khoảng|trong|today|yesterday|last night|tomorrow|for|from|at)(?=\s|$|[,.!?;:])""",
             RegexOption.IGNORE_CASE
         ).replace(text, " ")
         text = text.replace(Rx.ascii("""\s+"""), " ").trim()
         text = text.trim(',', '.', ':', '-', '–', ';', ' ')
-        if (text.isEmpty()) return "Hoạt động"
-        val firstChar = text.substring(0, 1).uppercase(Locale("vi", "VN"))
+        if (text.isEmpty()) return locale.tr("Hoạt động", "Activity")
+        val firstChar = text.substring(0, 1).uppercase(locale.javaLocale)
         return firstChar + text.substring(1)
     }
 }

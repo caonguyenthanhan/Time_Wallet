@@ -100,9 +100,13 @@ import com.timewallet.mvp.domain.usecase.DeleteConfirmationCopy
 import com.timewallet.mvp.domain.usecase.LedgerAnalyticsCalculator
 import com.timewallet.mvp.domain.usecase.LinkedTaskDisplay
 import com.timewallet.mvp.domain.usecase.TaskHabitEngine
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.ui.AppTab
 import com.timewallet.mvp.ui.ImportBackupUiState
 import com.timewallet.mvp.ui.TaskCompletionPrompt
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletBg
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletDangerBg
@@ -146,6 +150,7 @@ fun TimeWalletTopBar(
     wallyHasDrafts: Boolean = false,
     hasUpdateBadge: Boolean = false
 ) {
+    val appLocale = LocalAppLocale.current
     var menuOpen by remember { mutableStateOf(false) }
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val compactTopBar = isTimerRunning || screenWidthDp < 380
@@ -168,7 +173,7 @@ fun TimeWalletTopBar(
             // Icon-only vector (không chứa chữ nhỏ bên trong logo)
             Image(
                 painter = painterResource(id = R.drawable.ic_launcher_wallet),
-                contentDescription = "Biểu tượng Time Wallet",
+                contentDescription = tr("Biểu tượng Time Wallet", "Time Wallet icon"),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(if (compactTopBar) 28.dp else 30.dp)
@@ -207,7 +212,7 @@ fun TimeWalletTopBar(
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .semantics { role = Role.Button }
-                        .clickable(onClickLabel = "Mở tab Đồng hồ đang chạy") { onTimerBadgeClick() },
+                        .clickable(onClickLabel = tr("Mở tab Đồng hồ đang chạy", "Open running Timer tab")) { onTimerBadgeClick() },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -236,8 +241,8 @@ fun TimeWalletTopBar(
                 Box(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Thu thập nhanh" }
-                        .walletClickable(onClickLabel = "Mở thu thập nhanh") { onOpenQuickCapture() },
+                        .semantics { contentDescription = appLocale.tr("Thu thập nhanh", "Quick capture") }
+                        .walletClickable(onClickLabel = tr("Mở thu thập nhanh", "Open quick capture")) { onOpenQuickCapture() },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -248,7 +253,7 @@ fun TimeWalletTopBar(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "+ Ghi",
+                            text = tr("+ Ghi", "+ Log"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WalletInk,
@@ -262,8 +267,8 @@ fun TimeWalletTopBar(
                 Box(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Mở trợ lý Wally AI" }
-                        .walletClickable(onClickLabel = "Mở trợ lý Wally AI") { onOpenWallyOverlay() },
+                        .semantics { contentDescription = appLocale.tr("Mở trợ lý Wally AI", "Open Wally AI assistant") }
+                        .walletClickable(onClickLabel = tr("Mở trợ lý Wally AI", "Open Wally AI assistant")) { onOpenWallyOverlay() },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -288,7 +293,11 @@ fun TimeWalletTopBar(
                 if (onOpenProfileSettings != null) {
                     TopBarCircleButton(
                         glyph = WalletGlyph.SETTINGS,
-                        contentDescription = if (hasUpdateBadge) "Hồ sơ và cài đặt (Có bản cập nhật mới)" else "Hồ sơ và cài đặt",
+                        contentDescription = if (hasUpdateBadge) {
+                            tr("Hồ sơ và cài đặt (Có bản cập nhật mới)", "Profile & settings (Update available)")
+                        } else {
+                            tr("Hồ sơ và cài đặt", "Profile & settings")
+                        },
                         showBadge = hasUpdateBadge,
                         onClick = onOpenProfileSettings
                     )
@@ -301,15 +310,15 @@ fun TimeWalletTopBar(
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Dữ liệu & sao lưu") },
+                            text = { Text(tr("Dữ liệu & sao lưu", "Data & backup")) },
                             onClick = { menuOpen = false; onDataClick() }
                         )
                         DropdownMenuItem(
-                            text = { Text("Cấu hình AI") },
+                            text = { Text(tr("Cấu hình AI", "AI settings")) },
                             onClick = { menuOpen = false; onAiSettingsClick() }
                         )
                         DropdownMenuItem(
-                            text = { Text("Thông tin & nhật ký lỗi") },
+                            text = { Text(tr("Thông tin & nhật ký lỗi", "About & diagnostics")) },
                             onClick = { menuOpen = false; onInfoClick() }
                         )
                     }
@@ -361,6 +370,7 @@ fun TimeWalletBottomBar(
     isTimerRunning: Boolean,
     onSelectTab: (AppTab) -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     Surface(
         color = WalletCardBg,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
@@ -379,13 +389,14 @@ fun TimeWalletBottomBar(
                 AppTab.entries.forEach { tab ->
                     val selected = tab == currentTab
                     val tint = if (selected) WalletMintAccent else WalletMuted
+                    val tabLabel = tab.localizedLabel(appLocale)
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .semantics {
-                                contentDescription = "Tab ${tab.label}"
+                                contentDescription = "Tab $tabLabel"
                                 role = Role.Tab
                                 this.selected = selected
                             }
@@ -417,7 +428,7 @@ fun TimeWalletBottomBar(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = tab.label,
+                            text = tabLabel,
                             fontSize = cappedSp(11f, if (LocalConfiguration.current.screenWidthDp < 360) 1.0f else 1.1f),
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) tint else WalletMuted,
@@ -552,6 +563,7 @@ fun ActivityRecordRow(
     onDeleteClick: ((LedgerRecord) -> Unit)? = null,
     trailingMetaSlot: (@Composable () -> Unit)? = null
 ) {
+    val appLocale = LocalAppLocale.current
     val categoryColor = Color(record.category.colorHex)
     val resolvedLayer = remember(record, nowEpochMs, todayDateLocal) {
         record.resolveLayerAt(nowEpochMs, todayDateLocal)
@@ -560,17 +572,21 @@ fun ActivityRecordRow(
         record.resolveConfirmationStateAt(nowEpochMs, todayDateLocal)
     }
     val overlapRes = remember(record) { record.overlapResolution }
-    val timeDescription = remember(record, resolvedLayer, nowEpochMs) {
-        formatRecordWhenLabelVi(record, resolvedLayer, nowEpochMs)
+    val timeDescription = remember(record, resolvedLayer, nowEpochMs, appLocale) {
+        formatRecordWhenLabelVi(record, resolvedLayer, nowEpochMs, appLocale)
     }
-    val durationText = remember(record, resolvedLayer, confState, nowEpochMs) {
+    val durationText = remember(record, resolvedLayer, confState, nowEpochMs, appLocale) {
         when {
-            record.isCancelled -> "0p (đã hủy)"
-            record.isNeedsReconciliation -> "Chưa tính · ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds)}"
+            record.isCancelled -> if (appLocale == AppLocale.EN) "0m (cancelled)" else "0p (đã hủy)"
+            record.isNeedsReconciliation -> if (appLocale == AppLocale.EN) {
+                "Needs review · ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds, appLocale)}"
+            } else {
+                "Chưa tính · ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds, appLocale)}"
+            }
             resolvedLayer == TimeLayer.ACTIVE && confState != ConfirmationState.PENDING_CONFIRMATION -> {
                 val actualSecs = record.actualElapsedSecondsAt(nowEpochMs, todayDateLocal)
-                "${LedgerAnalyticsCalculator.formatCompactDurationSeconds(actualSecs)} / ${
-                    LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds)
+                "${LedgerAnalyticsCalculator.formatCompactDurationSeconds(actualSecs, appLocale)} / ${
+                    LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds, appLocale)
                 }"
             }
             else -> LedgerAnalyticsCalculator.formatHoursMinutesFromSeconds(record.durationSeconds)
@@ -581,16 +597,16 @@ fun ActivityRecordRow(
         record.requiresCompletionConfirmationAt(nowEpochMs)
     }
     val badgeLabel = when {
-        confState == ConfirmationState.CANCELLED -> "Đã hủy"
-        overlapRes == OverlapResolution.PENDING -> "Chờ đối soát"
-        overlapRes == OverlapResolution.BREAK_REJECTED -> "Cần làm rõ"
-        needsCompletionConfirm -> "Chờ xác nhận"
-        overlapRes == OverlapResolution.PARALLEL_CONFIRMED -> "Song song"
-        resolvedLayer == TimeLayer.ACTIVE -> resolvedLayer.badgeShortVi
-        overlapRes == OverlapResolution.BREAK_CONFIRMED && resolvedLayer != TimeLayer.PLANNED -> "Khoảng nghỉ"
-        confState == ConfirmationState.INTERRUPTED -> "Gián đoạn"
-        confState == ConfirmationState.ADJUSTED -> "Đã điều chỉnh"
-        else -> resolvedLayer.badgeShortVi
+        confState == ConfirmationState.CANCELLED -> tr("Đã hủy", "Cancelled")
+        overlapRes == OverlapResolution.PENDING -> tr("Chờ đối soát", "Needs check")
+        overlapRes == OverlapResolution.BREAK_REJECTED -> tr("Cần làm rõ", "Clarify")
+        needsCompletionConfirm -> tr("Chờ xác nhận", "Confirm")
+        overlapRes == OverlapResolution.PARALLEL_CONFIRMED -> tr("Song song", "Parallel")
+        resolvedLayer == TimeLayer.ACTIVE -> resolvedLayer.localizedBadgeShort(appLocale)
+        overlapRes == OverlapResolution.BREAK_CONFIRMED && resolvedLayer != TimeLayer.PLANNED -> tr("Khoảng nghỉ", "Break")
+        confState == ConfirmationState.INTERRUPTED -> tr("Gián đoạn", "Ended early")
+        confState == ConfirmationState.ADJUSTED -> tr("Đã điều chỉnh", "Adjusted")
+        else -> resolvedLayer.localizedBadgeShort(appLocale)
     }
 
     val (badgeBg, badgeTextColor) = when {
@@ -620,7 +636,7 @@ fun ActivityRecordRow(
                     Modifier
                         .semantics { role = Role.Button }
                         .heightIn(min = 48.dp)
-                        .clickable(onClickLabel = "Sửa bản ghi ${record.title}") { onEditClick(record) }
+                        .clickable(onClickLabel = tr("Sửa bản ghi ${record.title}", "Edit ${record.title}")) { onEditClick(record) }
                 } else {
                     Modifier
                 }
@@ -663,12 +679,13 @@ fun ActivityRecordRow(
             val rangeOnly = !record.isNeedsReconciliation &&
                 !record.isCancelled &&
                 (resolvedLayer == TimeLayer.MEASURED || resolvedLayer == TimeLayer.REPORTED_TIMED)
+            val untimedPrefix = tr("Chưa gắn giờ · ", "Untimed · ")
             val shownWhen = when {
                 rangeOnly -> timeDescription.substringBefore(" · ")
                 resolvedLayer == TimeLayer.PLANNED && record.startedAt != null && record.endedAt != null && !record.isNeedsReconciliation ->
                     timeDescription.substringBefore(" · ")
-                resolvedLayer == TimeLayer.REPORTED_UNTIMED && timeDescription.startsWith("Chưa gắn giờ · ") ->
-                    timeDescription.removePrefix("Chưa gắn giờ · ")
+                resolvedLayer == TimeLayer.REPORTED_UNTIMED && timeDescription.startsWith(untimedPrefix) ->
+                    timeDescription.removePrefix(untimedPrefix)
                 else -> timeDescription
             }
             FlowRow(
@@ -707,7 +724,7 @@ fun ActivityRecordRow(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(10.dp))
-                            .semantics { contentDescription = "Sửa ${record.title}"; role = Role.Button }
+                            .semantics { contentDescription = appLocale.tr("Sửa ${record.title}", "Edit ${record.title}"); role = Role.Button }
                             .clickable { onEditClick(record) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -719,7 +736,7 @@ fun ActivityRecordRow(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(10.dp))
-                            .semantics { contentDescription = "Xóa ${record.title}"; role = Role.Button }
+                            .semantics { contentDescription = appLocale.tr("Xóa ${record.title}", "Delete ${record.title}"); role = Role.Button }
                             .clickable { onDeleteClick(record) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -732,9 +749,9 @@ fun ActivityRecordRow(
         if (canConfirmToActual) {
             val confirmBg = if (record.isNeedsReconciliation) Color(0xFFA24C18) else WalletMint
             val (confirmGlyph, confirmLabel) = when {
-                record.isNeedsReconciliation -> WalletGlyph.WARNING to "Đối soát"
-                needsCompletionConfirm -> WalletGlyph.CONFIRM to "Xác nhận"
-                else -> WalletGlyph.CONFIRM to "Xác nhận"
+                record.isNeedsReconciliation -> WalletGlyph.WARNING to tr("Đối soát", "Review")
+                needsCompletionConfirm -> WalletGlyph.CONFIRM to tr("Xác nhận", "Confirm")
+                else -> WalletGlyph.CONFIRM to tr("Xác nhận", "Confirm")
             }
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 38.dp) {
                 Row(
@@ -774,7 +791,7 @@ fun ActivityRecordRow(
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(10.dp))
                             .background(WalletSoftNeutral)
-                            .semantics { contentDescription = "Điều chỉnh ${record.title}"; role = Role.Button }
+                            .semantics { contentDescription = appLocale.tr("Điều chỉnh ${record.title}", "Adjust ${record.title}"); role = Role.Button }
                             .clickable {
                                 if (onEditClick != null) onEditClick(record) else onConfirmActualClick?.invoke(record)
                             }
@@ -787,7 +804,7 @@ fun ActivityRecordRow(
                         ) {
                             GlyphIcon(WalletGlyph.EDIT, color = WalletMintAccent, size = 12.dp)
                             Text(
-                                text = "Điều chỉnh",
+                                text = tr("Điều chỉnh", "Adjust"),
                                 fontSize = cappedSp(11.5f),
                                 fontWeight = FontWeight.Bold,
                                 color = WalletInk,
@@ -803,7 +820,7 @@ fun ActivityRecordRow(
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(WalletSoftNeutral)
-                                .semantics { contentDescription = "Xóa ${record.title}"; role = Role.Button }
+                                .semantics { contentDescription = appLocale.tr("Xóa ${record.title}", "Delete ${record.title}"); role = Role.Button }
                                 .clickable { onDeleteClick(record) },
                             contentAlignment = Alignment.Center
                         ) {
@@ -819,7 +836,8 @@ fun ActivityRecordRow(
 fun formatRecordWhenLabelVi(
     record: LedgerRecord,
     resolvedLayer: TimeLayer,
-    nowEpochMs: Long
+    nowEpochMs: Long,
+    locale: AppLocale = AppLocale.VI
 ): String {
     val zone = try {
         ZoneId.of(record.timezone)
@@ -832,49 +850,56 @@ fun formatRecordWhenLabelVi(
         val startZoned = Instant.ofEpochMilli(record.startedAt).atZone(zone)
         val endZoned = Instant.ofEpochMilli(record.endedAt).atZone(zone)
         val crossDay = startZoned.toLocalDate() != endZoned.toLocalDate()
-        val rangeStr = "${startZoned.format(hmFormatter)}–${endZoned.format(hmFormatter)}${if (crossDay) " (+1 ngày)" else ""}"
+        val nextDaySuffix = if (crossDay) locale.tr(" (+1 ngày)", " (+1 day)") else ""
+        val rangeStr = "${startZoned.format(hmFormatter)}–${endZoned.format(hmFormatter)}$nextDaySuffix"
 
         val confState = record.resolveConfirmationStateAt(nowEpochMs)
         val overlapSuffix = when (record.overlapResolution) {
-            OverlapResolution.PENDING -> " · Chờ đối soát (${record.overlapWithTitle ?: "trùng giờ"})"
-            OverlapResolution.BREAK_REJECTED -> " · Cần làm rõ (${record.overlapWithTitle ?: "không phải nghỉ"})"
-            OverlapResolution.PARALLEL_CONFIRMED -> " · Hoạt động song song"
-            OverlapResolution.BREAK_CONFIRMED -> " · Khoảng nghỉ xác nhận"
+            OverlapResolution.PENDING -> locale.tr(
+                " · Chờ đối soát (${record.overlapWithTitle ?: "trùng giờ"})",
+                " · Needs review (${record.overlapWithTitle ?: "overlap"})"
+            )
+            OverlapResolution.BREAK_REJECTED -> locale.tr(
+                " · Cần làm rõ (${record.overlapWithTitle ?: "không phải nghỉ"})",
+                " · Needs clarification (${record.overlapWithTitle ?: "not a break"})"
+            )
+            OverlapResolution.PARALLEL_CONFIRMED -> locale.tr(" · Hoạt động song song", " · Parallel activity")
+            OverlapResolution.BREAK_CONFIRMED -> locale.tr(" · Khoảng nghỉ xác nhận", " · Confirmed break")
             OverlapResolution.NONE -> ""
         }
         if (confState == ConfirmationState.CANCELLED) {
-            return "$rangeStr · Đã hủy (không diễn ra)"
+            return "$rangeStr · ${locale.tr("Đã hủy (không diễn ra)", "Cancelled (did not occur)")}"
         }
         if (record.isNeedsReconciliation) {
             return "$rangeStr$overlapSuffix"
         }
 
         return when (resolvedLayer) {
-            TimeLayer.MEASURED -> "$rangeStr · Đã đo đồng hồ$overlapSuffix"
+            TimeLayer.MEASURED -> "$rangeStr · ${locale.tr("Đã đo đồng hồ", "Timer tracked")}$overlapSuffix"
             TimeLayer.REPORTED_TIMED -> {
                 val stateLabel = when (confState) {
-                    ConfirmationState.ADJUSTED -> "Đã điều chỉnh & xác nhận"
-                    ConfirmationState.INTERRUPTED -> "Gián đoạn / kết thúc sớm"
-                    else -> "Thực tế có giờ"
+                    ConfirmationState.ADJUSTED -> locale.tr("Đã điều chỉnh & xác nhận", "Adjusted & confirmed")
+                    ConfirmationState.INTERRUPTED -> locale.tr("Gián đoạn / kết thúc sớm", "Interrupted / ended early")
+                    else -> locale.tr("Thực tế có giờ", "Logged timed")
                 }
                 "$rangeStr · $stateLabel$overlapSuffix"
             }
             TimeLayer.ACTIVE -> {
                 if (record.requiresCompletionConfirmationAt(nowEpochMs)) {
-                    "$rangeStr · Đã tới giờ dự kiến, chờ bạn xác nhận$overlapSuffix"
+                    "$rangeStr · ${locale.tr("Đã tới giờ dự kiến, chờ bạn xác nhận", "Planned end reached · confirm actual")}$overlapSuffix"
                 } else {
                     val nowHm = Instant.ofEpochMilli(nowEpochMs).atZone(zone).format(hmFormatter)
-                    "$rangeStr · Đang diễn ra (tính tới $nowHm)$overlapSuffix"
+                    "$rangeStr · ${locale.tr("Đang diễn ra (tính tới $nowHm)", "In progress (up to $nowHm)")}$overlapSuffix"
                 }
             }
-            TimeLayer.PLANNED -> "$rangeStr · Dự kiến (chưa tính vào đã dùng)"
-            TimeLayer.REPORTED_UNTIMED -> "$rangeStr · Chưa gắn giờ"
+            TimeLayer.PLANNED -> "$rangeStr · ${locale.tr("Dự kiến (chưa tính vào đã dùng)", "Planned (excluded from actual)")}"
+            TimeLayer.REPORTED_UNTIMED -> "$rangeStr · ${locale.tr("Chưa gắn giờ", "Untimed")}"
         }
     }
 
     return when (resolvedLayer) {
-        TimeLayer.PLANNED -> "Chưa gắn giờ · Dự kiến"
-        else -> "Chưa gắn giờ · Tự khai báo thời lượng"
+        TimeLayer.PLANNED -> locale.tr("Chưa gắn giờ · Dự kiến", "Untimed · Planned")
+        else -> locale.tr("Chưa gắn giờ · Tự khai báo thời lượng", "Untimed · Self-reported duration")
     }
 }
 
@@ -885,6 +910,7 @@ fun CategorySelectorGrid(
     enabled: Boolean = true,
     onSelectCategory: (String) -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -895,6 +921,7 @@ fun CategorySelectorGrid(
             val bg = if (selected) WalletMint else WalletCardBg
             val textColor = if (selected) Color.White else WalletInk
             val borderColor = if (selected) WalletMint else WalletStroke
+            val catName = category.localizedName(appLocale)
 
             Row(
                 modifier = Modifier
@@ -903,7 +930,7 @@ fun CategorySelectorGrid(
                     .background(bg)
                     .border(1.dp, borderColor, RoundedCornerShape(10.dp))
                     .semantics {
-                        contentDescription = "Danh mục ${category.displayName}"
+                        contentDescription = appLocale.tr("Danh mục $catName", "Category $catName")
                         role = Role.RadioButton
                         this.selected = selected
                     }
@@ -918,7 +945,7 @@ fun CategorySelectorGrid(
                     tint = if (selected) Color.White else WalletMint
                 )
                 Text(
-                    text = category.displayName,
+                    text = catName,
                     fontSize = 11.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = textColor
@@ -1036,6 +1063,7 @@ fun EditRecordDialog(
     var markedWaste by remember(record.id) { mutableStateOf(record.isMarkedWaste) }
     var confirmDelete by remember(record.id) { mutableStateOf(false) }
 
+    val appLocale = LocalAppLocale.current
     val nowMs = System.currentTimeMillis()
     val confState = record.resolveConfirmationStateAt(nowMs)
     val canConfirm = !record.isCancelled &&
@@ -1067,7 +1095,7 @@ fun EditRecordDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Chi tiết & Chỉnh sửa",
+                        text = tr("Chi tiết & Chỉnh sửa", "Details & Edit"),
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletInk,
@@ -1079,7 +1107,7 @@ fun EditRecordDialog(
                                 .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(WalletDangerBg)
-                                .semantics { contentDescription = "Xóa ${record.title}"; role = Role.Button }
+                                .semantics { contentDescription = appLocale.tr("Xóa ${record.title}", "Delete ${record.title}"); role = Role.Button }
                                 .clickable { confirmDelete = true }
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
@@ -1102,14 +1130,25 @@ fun EditRecordDialog(
                             .background(WalletMicroBg)
                             .padding(11.dp)
                     ) {
+                        val layerLabel = record.layer.localizedLabel(appLocale)
+                        val minSfx = AppTimeFormat.minuteSuffix(appLocale)
                         Text(
                             text = when {
                                 record.layer == TimeLayer.REPORTED_UNTIMED ->
-                                    "Hoạt động chưa gắn mốc giờ (chỉ thời lượng). Nhập Giờ bắt đầu & Kết thúc nếu muốn đưa lên dòng thời gian."
+                                    tr(
+                                        "Hoạt động chưa gắn mốc giờ (chỉ thời lượng). Nhập Giờ bắt đầu & Kết thúc nếu muốn đưa lên dòng thời gian.",
+                                        "Untimed activity (duration only). Enter Start & End times to place it on the timeline."
+                                    )
                                 record.plannedDurationSeconds != null && record.plannedDurationSeconds != record.durationSeconds ->
-                                    "Trạng thái: ${record.layer.labelVi} · Kế hoạch gốc ${((record.plannedDurationSeconds + 30L) / 60L)}p vs hiện tại ${record.durationMinutes}p."
+                                    tr(
+                                        "Trạng thái: $layerLabel · Kế hoạch gốc ${((record.plannedDurationSeconds + 30L) / 60L)}$minSfx vs hiện tại ${record.durationMinutes}$minSfx.",
+                                        "Status: $layerLabel · Planned ${((record.plannedDurationSeconds + 30L) / 60L)}$minSfx vs actual ${record.durationMinutes}$minSfx."
+                                    )
                                 else ->
-                                    "Trạng thái hiện tại: ${record.layer.labelVi}. Sửa lịch dự kiến không làm thay đổi lịch sử đã ghi nhận."
+                                    tr(
+                                        "Trạng thái hiện tại: $layerLabel. Sửa lịch dự kiến không làm thay đổi lịch sử đã ghi nhận.",
+                                        "Current status: $layerLabel. Editing a planned block never alters logged history."
+                                    )
                             },
                             fontSize = 12.sp,
                             color = WalletMicroText,
@@ -1117,8 +1156,8 @@ fun EditRecordDialog(
                         )
                     }
 
-                    val linkedTaskInfo = remember(record.taskId, linkedTask) {
-                        ConfirmationEngine.buildLinkedTaskDisplay(record, linkedTask)
+                    val linkedTaskInfo = remember(record.taskId, linkedTask, appLocale) {
+                        ConfirmationEngine.buildLinkedTaskDisplay(record, linkedTask, appLocale)
                     }
                     if (linkedTaskInfo != null) {
                         LinkedTaskBadgeCard(info = linkedTaskInfo)
@@ -1131,7 +1170,7 @@ fun EditRecordDialog(
                                 .clip(RoundedCornerShape(11.dp))
                                 .background(WalletMintTint)
                                 .border(1.dp, WalletMintAccent.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
-                                .walletClickable(onClickLabel = "Xác nhận kết quả thực tế") {
+                                .walletClickable(onClickLabel = tr("Xác nhận kết quả thực tế", "Confirm actual result")) {
                                     onDismiss()
                                     onOpenConfirmation()
                                 }
@@ -1141,7 +1180,7 @@ fun EditRecordDialog(
                         ) {
                             GlyphIcon(WalletGlyph.CONFIRM, color = WalletMintAccent, size = 18.dp)
                             Text(
-                                text = "Xác nhận kết quả thực tế / kết thúc sớm / đối soát",
+                                text = tr("Xác nhận kết quả thực tế / kết thúc sớm / đối soát", "Confirm actual result / ended early / resolve"),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = WalletMintAccent
@@ -1152,13 +1191,13 @@ fun EditRecordDialog(
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it.take(110) },
-                        label = { Text("Tên hoạt động") },
+                        label = { Text(tr("Tên hoạt động", "Activity title")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     Text(
-                        text = "Danh mục",
+                        text = tr("Danh mục", "Category"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletMuted
@@ -1176,7 +1215,7 @@ fun EditRecordDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Tag cá nhân",
+                                text = tr("Tag cá nhân", "Personal tag"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = WalletMuted
@@ -1186,7 +1225,7 @@ fun EditRecordDialog(
                                     onClick = { selectedTagId = null },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                 ) {
-                                    Text("Bỏ Tag", fontSize = 11.5.sp, color = WalletDangerText, fontWeight = FontWeight.SemiBold)
+                                    Text(tr("Bỏ Tag", "Remove Tag"), fontSize = 11.5.sp, color = WalletDangerText, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -1210,14 +1249,14 @@ fun EditRecordDialog(
                         OutlinedTextField(
                             value = dateLocal,
                             onValueChange = { dateLocal = it.trim() },
-                            label = { Text("Ngày (YYYY-MM-DD)") },
+                            label = { Text(tr("Ngày (YYYY-MM-DD)", "Date (YYYY-MM-DD)")) },
                             singleLine = true,
                             modifier = Modifier.weight(1.2f)
                         )
                         OutlinedTextField(
                             value = durationMinutesText,
                             onValueChange = { durationMinutesText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Số phút") },
+                            label = { Text(tr("Số phút", "Minutes")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(0.8f)
@@ -1228,7 +1267,7 @@ fun EditRecordDialog(
                         OutlinedTextField(
                             value = startHm,
                             onValueChange = { startHm = it.trim() },
-                            label = { Text("Bắt đầu (HH:mm)") },
+                            label = { Text(tr("Bắt đầu (HH:mm)", "Start (HH:mm)")) },
                             placeholder = { Text("13:00") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -1236,7 +1275,7 @@ fun EditRecordDialog(
                         OutlinedTextField(
                             value = endHm,
                             onValueChange = { endHm = it.trim() },
-                            label = { Text("Kết thúc (HH:mm)") },
+                            label = { Text(tr("Kết thúc (HH:mm)", "End (HH:mm)")) },
                             placeholder = { Text("14:30") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -1249,7 +1288,7 @@ fun EditRecordDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Lưu ở trạng thái Dự kiến",
+                            text = tr("Lưu ở trạng thái Dự kiến", "Save as Planned"),
                             fontSize = 12.5.sp,
                             color = WalletInk,
                             modifier = Modifier.weight(1f)
@@ -1267,13 +1306,16 @@ fun EditRecordDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
-                                    text = "Đánh dấu lãng phí",
+                                    text = tr("Đánh dấu lãng phí", "Mark as waste"),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = WalletInk
                                 )
                                 Text(
-                                    text = "Tắt = giữ ở Phi mục tiêu hoặc Mục tiêu (ngủ/nghỉ/giải trí vừa đủ không phải lãng phí).",
+                                    text = tr(
+                                        "Tắt = giữ ở Phi mục tiêu hoặc Mục tiêu (ngủ/nghỉ/giải trí vừa đủ không phải lãng phí).",
+                                        "Off = counts under Non-goal or Goal (rest & moderate leisure are never marked as waste)."
+                                    ),
                                     fontSize = 11.sp,
                                     color = WalletMuted,
                                     lineHeight = 14.sp
@@ -1292,7 +1334,7 @@ fun EditRecordDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Hủy", color = WalletMuted, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Hủy", "Cancel"), color = WalletMuted, fontWeight = FontWeight.SemiBold)
                     }
                     Button(
                         onClick = {
@@ -1323,7 +1365,7 @@ fun EditRecordDialog(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White)
                     ) {
-                        Text("Lưu thay đổi", fontWeight = FontWeight.Bold)
+                        Text(tr("Lưu thay đổi", "Save changes"), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1353,13 +1395,15 @@ fun RecordDeleteConfirmationDialog(
     onConfirmDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val zone = remember { ZoneId.systemDefault() }
-    val copy = remember(record, todayDateLocal, nowEpochMs, zone) {
+    val copy = remember(record, todayDateLocal, nowEpochMs, zone, appLocale) {
         ConfirmationEngine.buildRecordDeleteCopy(
             record = record,
             nowEpochMs = nowEpochMs,
             todayDateLocal = todayDateLocal,
-            zoneId = zone
+            zoneId = zone,
+            locale = appLocale
         )
     }
     WalletDeleteConfirmDialog(
@@ -1375,7 +1419,8 @@ fun TaskDeleteConfirmationDialog(
     onConfirmDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val copy = remember(task) { ConfirmationEngine.buildTaskDeleteCopy(task) }
+    val appLocale = LocalAppLocale.current
+    val copy = remember(task, appLocale) { ConfirmationEngine.buildTaskDeleteCopy(task, appLocale) }
     WalletDeleteConfirmDialog(
         copy = copy,
         onConfirmDelete = onConfirmDelete,
@@ -1428,12 +1473,13 @@ fun ExportJsonDialog(
     onCopiedToast: () -> Unit
 ) {
     val context = LocalContext.current
+    val shareTitle = tr("Chia sẻ dữ liệu JSON", "Share JSON backup")
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
         title = {
             Text(
-                text = "Xuất dữ liệu Time Wallet (JSON)",
+                text = tr("Xuất dữ liệu Time Wallet (JSON)", "Export Time Wallet Data (JSON)"),
                 fontSize = 16.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = WalletInk
@@ -1442,7 +1488,10 @@ fun ExportJsonDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Lưu thành tệp .json vào thiết bị, chia sẻ hoặc sao chép trực tiếp.",
+                    text = tr(
+                        "Lưu thành tệp .json vào thiết bị, chia sẻ hoặc sao chép trực tiếp.",
+                        "Save as a .json file on this device, share, or copy directly."
+                    ),
                     fontSize = 11.sp,
                     color = WalletMuted,
                     lineHeight = 15.sp
@@ -1459,7 +1508,12 @@ fun ExportJsonDialog(
                 ) {
                     Text(
                         // WALLY F6 giả thuyết 4: chỉ xem trước phần đầu; toàn bộ nội dung vẫn dùng để lưu/sao chép.
-                        text = if (jsonContent.length > 20_000) jsonContent.take(20_000) + "\n… (đã rút gọn phần xem trước; tệp lưu có đầy đủ)" else jsonContent,
+                        text = if (jsonContent.length > 20_000) {
+                            jsonContent.take(20_000) + tr(
+                                "\n… (đã rút gọn phần xem trước; tệp lưu có đầy đủ)",
+                                "\n… (preview truncated; saved file is complete)"
+                            )
+                        } else jsonContent,
                         fontSize = 10.sp,
                         color = WalletInk
                     )
@@ -1482,7 +1536,7 @@ fun ExportJsonDialog(
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Sao chép", fontSize = 12.sp)
+                        Text(tr("Sao chép", "Copy"), fontSize = 12.sp)
                     }
 
                     OutlinedButton(
@@ -1493,14 +1547,14 @@ fun ExportJsonDialog(
                                 putExtra(Intent.EXTRA_TEXT, jsonContent)
                             }
                             try {
-                                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ dữ liệu JSON"))
+                                context.startActivity(Intent.createChooser(sendIntent, shareTitle))
                             } catch (_: Exception) {
                                 // Quá lớn để chia sẻ qua Intent (TransactionTooLarge): hãy dùng "Lưu thành tệp".
                             }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Chia sẻ", fontSize = 12.sp)
+                        Text(tr("Chia sẻ", "Share"), fontSize = 12.sp)
                     }
                 }
             }
@@ -1512,12 +1566,12 @@ fun ExportJsonDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White)
             ) {
-                Text("Lưu tệp .JSON", fontWeight = FontWeight.Bold)
+                Text(tr("Lưu tệp .JSON", "Save .JSON file"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Đóng", color = WalletMuted)
+                Text(tr("Đóng", "Close"), color = WalletMuted)
             }
         }
     )
@@ -1532,6 +1586,7 @@ fun ImportJsonDialog(
     onConfirm: (BackupRestoreMode) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     var selectedMode by remember { mutableStateOf(BackupRestoreMode.MERGE_SAFE) }
     val parsed = state.parsedPayload
 
@@ -1540,7 +1595,7 @@ fun ImportJsonDialog(
         containerColor = WalletCardBg,
         title = {
             Text(
-                text = "Nhập & khôi phục dữ liệu (JSON)",
+                text = tr("Nhập & khôi phục dữ liệu (JSON)", "Import & Restore Data (JSON)"),
                 fontSize = 16.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = WalletInk
@@ -1559,8 +1614,12 @@ fun ImportJsonDialog(
                         .padding(9.dp)
                 ) {
                     Text(
-                        text = "• Chọn tệp .json đã xuất (hoặc dán nội dung JSON) để chuyển dữ liệu sang bản Release mà không mất bản ghi, tag, mục tiêu, ngân sách hay phản tư.\n" +
-                            "• Khóa API AI & cấu hình bảo mật được giữ riêng trên thiết bị, không bị ghi đè.",
+                        text = tr(
+                            "• Chọn tệp .json đã xuất (hoặc dán nội dung JSON) để chuyển dữ liệu sang bản Release mà không mất bản ghi, tag, mục tiêu, ngân sách hay phản tư.\n" +
+                                "• Khóa API AI & cấu hình bảo mật được giữ riêng trên thiết bị, không bị ghi đè.",
+                            "• Choose an exported .json file (or paste JSON) to migrate data cleanly without losing records, tags, goals, budgets, or reviews.\n" +
+                                "• AI API keys and security settings stay local on your device and are never overwritten."
+                        ),
                         fontSize = 10.5.sp,
                         color = WalletMicroText,
                         lineHeight = 14.5.sp
@@ -1572,7 +1631,7 @@ fun ImportJsonDialog(
                     enabled = !state.isRestoring,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
-                    Text("Chọn tệp .JSON từ thiết bị", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("Chọn tệp .JSON từ thiết bị", "Choose .JSON file from device"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                 }
 
                 if (state.rawJson.length > 20_000) {
@@ -1586,8 +1645,10 @@ fun ImportJsonDialog(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "Đã nạp tệp JSON (${state.rawJson.length} ký tự). Xem trước 500 ký tự đầu:\n" +
-                                    state.rawJson.take(500) + "…",
+                                text = tr(
+                                    "Đã nạp tệp JSON (${state.rawJson.length} ký tự). Xem trước 500 ký tự đầu:\n" + state.rawJson.take(500) + "…",
+                                    "Loaded JSON file (${state.rawJson.length} chars). First 500 chars preview:\n" + state.rawJson.take(500) + "…"
+                                ),
                                 fontSize = 10.sp,
                                 color = WalletInk,
                                 lineHeight = 14.sp
@@ -1597,7 +1658,7 @@ fun ImportJsonDialog(
                                 enabled = !state.isRestoring,
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("Xóa nội dung đã nạp", fontSize = 11.5.sp)
+                                Text(tr("Xóa nội dung đã nạp", "Clear loaded content"), fontSize = 11.5.sp)
                             }
                         }
                     }
@@ -1606,7 +1667,7 @@ fun ImportJsonDialog(
                         value = state.rawJson,
                         onValueChange = onJsonChange,
                         enabled = !state.isRestoring,
-                        label = { Text("Nội dung sao lưu JSON") },
+                        label = { Text(tr("Nội dung sao lưu JSON", "JSON backup content")) },
                         placeholder = { Text("{\"schemaVersion\": 1, \"items\": [...]}") },
                         minLines = 3,
                         maxLines = 6,
@@ -1642,9 +1703,10 @@ fun ImportJsonDialog(
                             .padding(9.dp)
                     ) {
                         Text(
-                            text = "Hợp lệ · Phát hiện ${parsed.records.size} bản ghi, ${parsed.tags.size} tag, " +
-                                "${parsed.goals.size} mục tiêu, ${parsed.budgets.size} ngân sách, " +
-                                "${parsed.dailyReviews.size} phản tư ngày.",
+                            text = tr(
+                                "Hợp lệ · Phát hiện ${parsed.records.size} bản ghi, ${parsed.tags.size} tag, ${parsed.goals.size} mục tiêu, ${parsed.budgets.size} ngân sách, ${parsed.dailyReviews.size} phản tư ngày.",
+                                "Valid · Found ${parsed.records.size} records, ${parsed.tags.size} tags, ${parsed.goals.size} goals, ${parsed.budgets.size} budgets, ${parsed.dailyReviews.size} daily reviews."
+                            ),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WalletInk,
@@ -1654,7 +1716,7 @@ fun ImportJsonDialog(
                 }
 
                 Text(
-                    text = "Chế độ khôi phục",
+                    text = tr("Chế độ khôi phục", "Restore mode"),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletInk
@@ -1662,6 +1724,7 @@ fun ImportJsonDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     BackupRestoreMode.entries.forEach { mode ->
                         val active = selectedMode == mode
+                        val modeLabel = mode.localizedLabel(appLocale)
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
@@ -1672,14 +1735,14 @@ fun ImportJsonDialog(
                                     RoundedCornerShape(10.dp)
                                 )
                                 .walletClickable(
-                                    onClickLabel = mode.labelVi,
+                                    onClickLabel = modeLabel,
                                     enabled = !state.isRestoring,
                                     onClick = { selectedMode = mode }
                                 )
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                text = mode.labelVi,
+                                text = modeLabel,
                                 fontSize = 11.5.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 color = if (active && mode == BackupRestoreMode.REPLACE_ALL) WalletDangerText else WalletInk
@@ -1689,9 +1752,15 @@ fun ImportJsonDialog(
                 }
                 Text(
                     text = if (selectedMode == BackupRestoreMode.MERGE_SAFE) {
-                        "Gộp an toàn: Giữ dữ liệu đang có, chỉ thêm bản ghi chưa trùng mã/khóa và không chồng lấn giờ."
+                        tr(
+                            "Gộp an toàn: Giữ dữ liệu đang có, chỉ thêm bản ghi chưa trùng mã/khóa và không chồng lấn giờ.",
+                            "Safe merge: Keeps existing data, adding only non-duplicate items without time overlaps."
+                        )
                     } else {
-                        "Khôi phục toàn bộ: Thay thế toàn bộ sổ cái, tag, mục tiêu, ngân sách và phản tư hiện tại bằng tệp sao lưu (nên dùng khi chuyển máy/Debug → Release)."
+                        tr(
+                            "Khôi phục toàn bộ: Thay thế toàn bộ sổ cái, tag, mục tiêu, ngân sách và phản tư hiện tại bằng tệp sao lưu (nên dùng khi chuyển máy/Debug → Release).",
+                            "Replace all: Replaces current ledger, tags, goals, budgets, and reviews with this backup (ideal when migrating devices)."
+                        )
                     },
                     fontSize = 10.5.sp,
                     color = if (selectedMode == BackupRestoreMode.REPLACE_ALL) WalletDangerText else WalletMuted,
@@ -1708,14 +1777,14 @@ fun ImportJsonDialog(
                 )
             ) {
                 Text(
-                    text = if (state.isRestoring) "Đang khôi phục…" else selectedMode.labelVi,
+                    text = if (state.isRestoring) tr("Đang khôi phục…", "Restoring…") else selectedMode.localizedLabel(appLocale),
                     fontWeight = FontWeight.Bold
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !state.isRestoring) {
-                Text("Hủy", color = WalletMuted)
+                Text(tr("Hủy", "Cancel"), color = WalletMuted)
             }
         }
     )
@@ -1736,6 +1805,7 @@ fun AiSettingsDialog(
     onFetchModels: (baseUrl: String, apiKey: String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val appLocale = LocalAppLocale.current
     var optIn by remember { mutableStateOf(initialPreferences.optInEnabled) }
     var baseUrl by remember { mutableStateOf(initialPreferences.baseUrl) }
     var apiKey by remember { mutableStateOf(initialPreferences.apiKey) }
@@ -1766,7 +1836,7 @@ fun AiSettingsDialog(
             ) {
                 GlyphIcon(WalletGlyph.SETTINGS, color = WalletMint, size = 20.dp)
                 Text(
-                    text = "Cấu hình AI đề xuất (Opt-in)",
+                    text = tr("Cấu hình AI đề xuất (Opt-in)", "AI Assistant Settings (Opt-in)"),
                     fontSize = 16.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletInk
@@ -1785,9 +1855,12 @@ fun AiSettingsDialog(
                         .background(WalletMicroBg)
                         .padding(horizontal = 9.dp, vertical = 7.dp)
                 ) {
-                    val hostDisplay = currentValidatedHost ?: "URL cần https://"
+                    val hostDisplay = currentValidatedHost ?: tr("URL cần https://", "https:// URL required")
                     Text(
-                        text = "HTTPS · Key mã hóa AES-GCM gắn theo host ($hostDisplay) · Không gửi sổ cái.",
+                        text = tr(
+                            "HTTPS · Key mã hóa AES-GCM gắn theo host ($hostDisplay) · Không gửi sổ cái.",
+                            "HTTPS · API key AES-GCM scoped to $hostDisplay · Ledger stays local."
+                        ),
                         fontSize = 10.5.sp,
                         color = WalletMicroText,
                         lineHeight = 14.sp
@@ -1801,9 +1874,9 @@ fun AiSettingsDialog(
                 ) {
                     Text(
                         text = if (currentValidatedHost != null) {
-                            "Bật AI qua $currentValidatedHost"
+                            tr("Bật AI qua $currentValidatedHost", "Enable AI via $currentValidatedHost")
                         } else {
-                            "Bật AI API (Opt-in)"
+                            tr("Bật AI API (Opt-in)", "Enable AI API (Opt-in)")
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -1834,7 +1907,7 @@ fun AiSettingsDialog(
                     label = {
                         Text(
                             if (currentValidatedHost != null && !currentValidatedHost.equals(initialHost, ignoreCase = true)) {
-                                "Nhập lại API Key cho $currentValidatedHost"
+                                tr("Nhập lại API Key cho $currentValidatedHost", "Re-enter API Key for $currentValidatedHost")
                             } else {
                                 "API Key (Bearer Token)"
                             }
@@ -1848,14 +1921,20 @@ fun AiSettingsDialog(
                 )
                 if (keyProblem != null) {
                     Text(
-                        text = "Khóa API có ký tự không hợp lệ ở vị trí ${keyProblem.position} (${keyProblem.kindVi}). Hãy dán lại khóa.",
+                        text = tr(
+                            "Khóa API có ký tự không hợp lệ ở vị trí ${keyProblem.position} (${keyProblem.localizedKind(appLocale)}). Hãy dán lại khóa.",
+                            "API key has an invalid character at position ${keyProblem.position} (${keyProblem.localizedKind(appLocale)}). Please paste again."
+                        ),
                         fontSize = 11.sp, color = WalletDangerText, lineHeight = 15.sp,
-                        modifier = Modifier.semantics { contentDescription = "Lỗi khóa API" }
+                        modifier = Modifier.semantics { contentDescription = appLocale.tr("Lỗi khóa API", "API key error") }
                     )
                 }
                 if (initialPreferences.keyUnavailable && apiKey.isEmpty()) {
                     Text(
-                        text = "Khóa đã lưu không đọc được trên thiết bị này. Hãy nhập lại. Sổ cái và nhập thủ công không bị ảnh hưởng.",
+                        text = tr(
+                            "Khóa đã lưu không đọc được trên thiết bị này. Hãy nhập lại. Sổ cái và nhập thủ công không bị ảnh hưởng.",
+                            "Saved API key could not be unlocked on this device. Please re-enter it. Your ledger and manual logging remain unaffected."
+                        ),
                         fontSize = 10.5.sp, color = WalletWarningText, lineHeight = 15.sp
                     )
                 }
@@ -1870,14 +1949,22 @@ fun AiSettingsDialog(
                         enabled = !connectionTesting && !modelsLoading && currentValidatedHost != null && apiKey.isNotBlank() && keyProblem == null,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     ) {
-                        Text(if (connectionTesting) "Đang kiểm tra…" else "Kiểm tra kết nối", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(
+                            text = if (connectionTesting) tr("Đang kiểm tra…", "Testing…") else tr("Kiểm tra kết nối", "Test connection"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
                 }
                 if (!connectionTestMessage.isNullOrBlank()) {
                     Text(text = connectionTestMessage, fontSize = 11.sp, color = WalletInk, lineHeight = 15.sp)
                     if (connectionTestMessage.startsWith("✗") && (connectionTestMessage.contains("503") || connectionTestMessage.contains("5xx") || connectionTestMessage.contains("403") || connectionTestMessage.contains("404"))) {
                         Text(
-                            text = "Gợi ý: Kiểm tra lại Base URL hoặc đổi model trong Cài đặt nâng cao rồi Thử lại.",
+                            text = tr(
+                                "Gợi ý: Kiểm tra lại Base URL hoặc đổi model trong Cài đặt nâng cao rồi Thử lại.",
+                                "Tip: Verify Base URL or change the model in Advanced settings and retry."
+                            ),
                             fontSize = 10.sp,
                             color = WalletWarningText,
                             lineHeight = 14.sp
@@ -1891,13 +1978,13 @@ fun AiSettingsDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(WalletSoftNeutral)
-                        .walletClickable(onClickLabel = "Bật hoặc ẩn cài đặt AI nâng cao") { showAdvanced = !showAdvanced }
+                        .walletClickable(onClickLabel = tr("Bật hoặc ẩn cài đặt AI nâng cao", "Toggle advanced AI settings")) { showAdvanced = !showAdvanced }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Cài đặt nâng cao (Nhà cung cấp, URL, Model ID)",
+                        text = tr("Cài đặt nâng cao (Nhà cung cấp, URL, Model ID)", "Advanced settings (Provider, URL, Model ID)"),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletInk,
@@ -1912,7 +1999,7 @@ fun AiSettingsDialog(
                 }
 
                 if (showAdvanced) {
-                    Text("Nhà cung cấp", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = WalletMuted)
+                    Text(tr("Nhà cung cấp", "Provider"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = WalletMuted)
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 34.dp) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
@@ -1921,6 +2008,7 @@ fun AiSettingsDialog(
                         ) {
                             AiProviderPreset.entries.forEach { preset ->
                                 val isSel = activeProvider == preset
+                                val presetLabel = preset.localizedLabel(appLocale)
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(100.dp))
@@ -1932,16 +2020,20 @@ fun AiSettingsDialog(
                                         )
                                         .semantics { selected = isSel }
                                         .walletClickable(
-                                            onClickLabel = "Chọn nhà cung cấp ${preset.labelVi}",
+                                            onClickLabel = tr("Chọn nhà cung cấp $presetLabel", "Select provider $presetLabel"),
                                             role = Role.RadioButton
                                         ) {
-                                            if (preset != AiProviderPreset.CUSTOM && preset.baseUrl.isNotEmpty()) {
+                                            if (preset == AiProviderPreset.CUSTOM) {
+                                                if (activeProvider != AiProviderPreset.CUSTOM) {
+                                                    baseUrl = ""
+                                                }
+                                            } else if (activeProvider != preset && preset.baseUrl.isNotEmpty()) {
                                                 val nextHost = AiPreferences.extractValidatedHttpsHost(preset.baseUrl)
                                                 if (nextHost != null && !nextHost.equals(initialHost, ignoreCase = true) && apiKey == initialPreferences.apiKey) {
                                                     apiKey = ""
                                                 }
                                                 baseUrl = preset.baseUrl
-                                                if (preset.suggestedModels.isNotEmpty() && modelName.trim() !in preset.suggestedModels) {
+                                                if (preset.suggestedModels.isNotEmpty() && (modelName.isBlank() || modelName.trim() in activeProvider.suggestedModels)) {
                                                     modelName = preset.suggestedModels.first()
                                                 }
                                             }
@@ -1950,7 +2042,7 @@ fun AiSettingsDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = preset.labelVi,
+                                        text = presetLabel,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isSel) Color.White else WalletInk,
@@ -1980,7 +2072,7 @@ fun AiSettingsDialog(
                     OutlinedTextField(
                         value = modelName,
                         onValueChange = { modelName = it },
-                        label = { Text("Tên model (ID gửi API)") },
+                        label = { Text(tr("Tên model (ID gửi API)", "Model ID (sent to API)")) },
                         placeholder = { Text(activeProvider.suggestedModels.firstOrNull() ?: AiPreferences.DEFAULT_AI_MODEL) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -2001,7 +2093,7 @@ fun AiSettingsDialog(
                                             .border(1.dp, if (isSel) WalletMint else WalletStroke, RoundedCornerShape(8.dp))
                                             .semantics { selected = isSel }
                                             .walletClickable(
-                                                onClickLabel = "Chọn model $id",
+                                                onClickLabel = tr("Chọn model $id", "Select model $id"),
                                                 role = Role.RadioButton
                                             ) { modelName = id }
                                             .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -2025,18 +2117,28 @@ fun AiSettingsDialog(
                         enabled = !modelsLoading && !connectionTesting && currentValidatedHost != null && apiKey.isNotBlank() && keyProblem == null,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
-                        Text(if (modelsLoading) "Đang tải…" else "Tải danh sách model từ host", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(
+                            text = if (modelsLoading) tr("Đang tải…", "Loading…") else tr("Tải danh sách model từ host", "Load models from host"),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
 
                     WallyAiDeveloperRoutingNote()
                 }
                 if (diagnosticsText.isNotBlank() && showAdvanced) {
-                    Text("Chẩn đoán gần đây (không chứa khóa hay nội dung nhật ký)", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = WalletMuted)
+                    Text(
+                        text = tr("Chẩn đoán gần đây (không chứa khóa hay nội dung nhật ký)", "Recent diagnostics (no keys or log content)"),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WalletMuted
+                    )
                     Text(text = diagnosticsText.take(1800), fontSize = 8.5.sp, color = WalletMicroText, lineHeight = 11.sp)
                     TextButton(onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("time-wallet-ai-diagnostics", diagnosticsText))
-                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sao chép chẩn đoán", fontSize = 11.sp) }
+                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Sao chép chẩn đoán", "Copy diagnostics"), fontSize = 11.sp) }
                 }
             }
         },
@@ -2046,12 +2148,12 @@ fun AiSettingsDialog(
                 enabled = (!optIn || currentValidatedHost != null) && keyProblem == null,
                 colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White)
             ) {
-                Text("Xác nhận & Lưu", fontWeight = FontWeight.Bold)
+                Text(tr("Xác nhận & Lưu", "Confirm & Save"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Hủy", color = WalletMuted)
+                Text(tr("Hủy", "Cancel"), color = WalletMuted)
             }
         }
     )
@@ -2101,7 +2203,10 @@ fun ProductInfoDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Trợ lý thời gian cá nhân giúp sinh viên và người đi làm học tập, làm việc có chủ đích hơn — hiểu đúng 24 giờ để chủ động phân bổ mà không phán xét nghỉ ngơi.",
+                    text = tr(
+                        "Trợ lý thời gian cá nhân giúp sinh viên và người đi làm học tập, làm việc có chủ đích hơn — hiểu đúng 24 giờ để chủ động phân bổ mà không phán xét nghỉ ngơi.",
+                        "A personal time assistant that helps students and professionals work and study with intention — seeing a full 24h day clearly without shaming rest."
+                    ),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = WalletMicroText,
@@ -2109,13 +2214,22 @@ fun ProductInfoDialog(
                 )
                 HorizontalDivider(color = WalletStroke)
                 Text(
-                    text = "• 5 trạng thái sổ cái:\n" +
-                        "  1. Đã đo đồng hồ (MEASURED)\n" +
-                        "  2. Thực tế có giờ (REPORTED_TIMED)\n" +
-                        "  3. Thực tế chưa gắn giờ (REPORTED_UNTIMED)\n" +
-                        "  4. Đang diễn ra (ACTIVE — chỉ tính phần đã qua)\n" +
-                        "  5. Dự kiến (PLANNED — không tính vào thời gian đã dùng)\n" +
-                        "• Dashboard tách rõ Quỹ còn lại trong ngày và Thời gian chưa ghi nhận trong quá khứ.",
+                    text = tr(
+                        "• 5 trạng thái sổ cái:\n" +
+                            "  1. Đã đo đồng hồ (MEASURED)\n" +
+                            "  2. Thực tế có giờ (REPORTED_TIMED)\n" +
+                            "  3. Thực tế chưa gắn giờ (REPORTED_UNTIMED)\n" +
+                            "  4. Đang diễn ra (ACTIVE — chỉ tính phần đã qua)\n" +
+                            "  5. Dự kiến (PLANNED — không tính vào thời gian đã dùng)\n" +
+                            "• Dashboard tách rõ Quỹ còn lại trong ngày và Thời gian chưa ghi nhận trong quá khứ.",
+                        "• 5 Ledger states:\n" +
+                            "  1. Measured by timer (MEASURED)\n" +
+                            "  2. Reported with timestamps (REPORTED_TIMED)\n" +
+                            "  3. Untimed duration only (REPORTED_UNTIMED)\n" +
+                            "  4. In progress (ACTIVE — counts elapsed portion only)\n" +
+                            "  5. Planned (PLANNED — excluded from actual time)\n" +
+                            "• Dashboard separates remaining day time and unlogged past hours cleanly."
+                    ),
                     fontSize = 11.sp,
                     color = WalletInk,
                     lineHeight = 16.sp
@@ -2125,9 +2239,13 @@ fun ProductInfoDialog(
                     // tuyệt đối không gán cho bản đang cài. Văn bản thô bên dưới giữ nguyên; không có gì bị xóa hay sửa tự động.
                     val latestHeader = remember(crashReport) { CrashReportInfo.parse(crashReport).header() }
                     val previousReport = remember(crashReport) { CrashRecorder.readPrevious() }
+                    val prevSectionTitle = tr("Bản ghi lỗi trước đó", "Previous error log")
                     HorizontalDivider(color = WalletStroke)
                     Text(
-                        text = "Nhật ký lỗi gần nhất (đã che nội dung riêng tư, không chứa khóa API hay nhật ký của bạn)",
+                        text = tr(
+                            "Nhật ký lỗi gần nhất (đã che nội dung riêng tư, không chứa khóa API hay nhật ký của bạn)",
+                            "Latest error log (privacy-redacted, no API keys or ledger entries)"
+                        ),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletInk
@@ -2147,7 +2265,7 @@ fun ProductInfoDialog(
                     )
                     if (!previousReport.isNullOrBlank()) {
                         Text(
-                            text = "Bản ghi lỗi trước đó (được giữ lại, không bị ghi đè)",
+                            text = tr("Bản ghi lỗi trước đó (được giữ lại, không bị ghi đè)", "Previous error log (retained, never overwritten)"),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletInk
@@ -2170,13 +2288,13 @@ fun ProductInfoDialog(
                         TextButton(onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val copied = latestHeader + "\n" + crashReport + if (!previousReport.isNullOrBlank()) {
-                                "\n\n--- Bản ghi lỗi trước đó ---\n" + CrashReportInfo.parse(previousReport).header() + "\n" + previousReport
+                                "\n\n--- $prevSectionTitle ---\n" + CrashReportInfo.parse(previousReport).header() + "\n" + previousReport
                             } else {
                                 ""
                             }
                             cm.setPrimaryClip(ClipData.newPlainText("time-wallet-error-log", copied))
-                        }) { Text("Sao chép", fontSize = 12.sp) }
-                        TextButton(onClick = onClearCrashReport) { Text("Xóa nhật ký", fontSize = 12.sp) }
+                        }) { Text(tr("Sao chép", "Copy"), fontSize = 12.sp) }
+                        TextButton(onClick = onClearCrashReport) { Text(tr("Xóa nhật ký", "Clear log"), fontSize = 12.sp) }
                     }
                 }
             }
@@ -2186,7 +2304,7 @@ fun ProductInfoDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White)
             ) {
-                Text("Đã hiểu", fontWeight = FontWeight.Bold)
+                Text(tr("Đã hiểu", "Got it"), fontWeight = FontWeight.Bold)
             }
         }
     )
@@ -2225,7 +2343,9 @@ fun TimeBudgetItemCard(
     dragHandleContent: (@Composable () -> Unit)? = null,
     extraFooterContent: (@Composable () -> Unit)? = null
 ) {
+    val appLocale = LocalAppLocale.current
     val cat = progress.category
+    val catName = cat.localizedName(appLocale)
     val catColor = Color(cat.colorHex)
     val barColor = if (progress.combinedIsExceeded) Color(0xFFD97706) else catColor
     val diffBadgeBg = if (progress.combinedIsExceeded) WalletWarningBg else WalletMintSoft
@@ -2259,7 +2379,7 @@ fun TimeBudgetItemCard(
             CategoryBadge(category = cat, size = if (compactMode) 38.dp else 42.dp)
 
             Text(
-                text = cat.displayName,
+                text = catName,
                 fontSize = if (compactMode) 15.sp else 16.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = WalletInk,
@@ -2272,7 +2392,7 @@ fun TimeBudgetItemCard(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
-                    .semantics { contentDescription = "Sửa ngân sách ${cat.displayName}"; role = Role.Button }
+                    .semantics { contentDescription = appLocale.tr("Sửa ngân sách $catName", "Edit $catName budget"); role = Role.Button }
                     .clickable { onEditClick(cat) },
                 contentAlignment = Alignment.Center
             ) {
@@ -2284,7 +2404,7 @@ fun TimeBudgetItemCard(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(10.dp))
-                        .semantics { contentDescription = "Xóa ngân sách ${cat.displayName}"; role = Role.Button }
+                        .semantics { contentDescription = appLocale.tr("Xóa ngân sách $catName", "Delete $catName budget"); role = Role.Button }
                         .clickable { onDeleteClick(cat) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -2307,7 +2427,7 @@ fun TimeBudgetItemCard(
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = progress.period.labelVi,
+                    text = progress.period.localizedLabel(appLocale),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletMuted,
@@ -2323,7 +2443,7 @@ fun TimeBudgetItemCard(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "★ Ưu tiên",
+                        text = tr("★ Ưu tiên", "★ Priority"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = WalletMintAccent,
@@ -2339,7 +2459,7 @@ fun TimeBudgetItemCard(
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = progress.combinedDifferenceLabelVi,
+                    text = progress.combinedDifferenceLabel(appLocale),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = diffBadgeText,
@@ -2351,7 +2471,10 @@ fun TimeBudgetItemCard(
 
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Đã ghi nhận: ${progress.combinedUsedFormatted} / Mục tiêu: ${progress.targetFormatted}",
+            text = tr(
+                "Đã ghi nhận: ${progress.combinedUsedFormatted(appLocale)} / Mục tiêu: ${progress.targetFormatted(appLocale)}",
+                "Logged: ${progress.combinedUsedFormatted(appLocale)} / Target: ${progress.targetFormatted(appLocale)}"
+            ),
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = WalletMuted
@@ -2397,21 +2520,25 @@ fun TimeBudgetItemCard(
             val extraParts = buildList {
                 if (progress.untimedNoteSeconds > 0L) {
                     add(
-                        "Đã gồm chưa gắn giờ: ${
-                            LedgerAnalyticsCalculator.formatCompactDurationSeconds(progress.untimedNoteSeconds)
-                        }"
+                        tr(
+                            "Đã gồm chưa gắn giờ: ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(progress.untimedNoteSeconds, appLocale)}",
+                            "Includes untimed: ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(progress.untimedNoteSeconds, appLocale)}"
+                        )
                     )
                 }
                 if (progress.plannedSeconds > 0L) {
                     add(
-                        "Dự kiến: ${
-                            LedgerAnalyticsCalculator.formatCompactDurationSeconds(progress.plannedSeconds)
-                        }"
+                        tr(
+                            "Dự kiến: ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(progress.plannedSeconds, appLocale)}",
+                            "Planned: ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(progress.plannedSeconds, appLocale)}"
+                        )
                     )
                 }
             }.joinToString(" · ")
             Text(
-                text = extraParts + if (progress.plannedSeconds > 0L) " (dự kiến không tính vào đã ghi nhận)" else "",
+                text = extraParts + if (progress.plannedSeconds > 0L) {
+                    tr(" (dự kiến không tính vào đã ghi nhận)", " (planned excluded from logged)")
+                } else "",
                 fontSize = 11.5.sp,
                 color = Color(0xFF7B8C81)
             )
@@ -2479,12 +2606,14 @@ fun TimeBudgetEditorDialog(
         )
     }
 
+    val appLocale = LocalAppLocale.current
+    val shareMdTitle = tr("Chia sẻ Markdown", "Share Markdown")
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
         title = {
             Text(
-                text = if (matchedBudget != null) "Chỉnh sửa ngân sách thời gian" else "Đặt ngân sách thời gian",
+                text = if (matchedBudget != null) tr("Chỉnh sửa ngân sách thời gian", "Edit Time Budget") else tr("Đặt ngân sách thời gian", "Set Time Budget"),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = WalletInk
@@ -2498,7 +2627,7 @@ fun TimeBudgetEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Chọn danh mục",
+                    text = tr("Chọn danh mục", "Select category"),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletMuted
@@ -2518,7 +2647,7 @@ fun TimeBudgetEditorDialog(
                 )
 
                 Text(
-                    text = "Chu kỳ ngân sách",
+                    text = tr("Chu kỳ ngân sách", "Budget period"),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletMuted
@@ -2546,7 +2675,7 @@ fun TimeBudgetEditorDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = period.labelVi,
+                                text = period.localizedLabel(appLocale),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (selected) Color.White else WalletInk
@@ -2562,8 +2691,9 @@ fun TimeBudgetEditorDialog(
                     listOf(1, 2, 4, 8)
                 }
                 // WALLY F5: nhãn riêng một dòng + FlowRow; chip không lặp "/tuần" và không xuống dòng từng ký tự.
+                val periodLower = selectedPeriod.localizedLabel(appLocale).lowercase()
                 Text(
-                    text = "Chọn nhanh (${selectedPeriod.labelVi.lowercase()})",
+                    text = tr("Chọn nhanh ($periodLower)", "Quick presets ($periodLower)"),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = WalletMuted
@@ -2579,7 +2709,7 @@ fun TimeBudgetEditorDialog(
                                 .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(WalletMintTint)
-                                .semantics { contentDescription = "Đặt ${presetH} giờ ${selectedPeriod.labelVi.lowercase()}"; role = Role.Button }
+                                .semantics { contentDescription = appLocale.tr("Đặt ${presetH} giờ $periodLower", "Set ${presetH}h $periodLower"); role = Role.Button }
                                 .clickable {
                                     hoursText = presetH.toString()
                                     minutesText = "0"
@@ -2606,7 +2736,7 @@ fun TimeBudgetEditorDialog(
                     OutlinedTextField(
                         value = hoursText,
                         onValueChange = { hoursText = it.filter { ch -> ch.isDigit() }.take(3) },
-                        label = { Text("Số giờ") },
+                        label = { Text(tr("Số giờ", "Hours")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -2614,7 +2744,7 @@ fun TimeBudgetEditorDialog(
                     OutlinedTextField(
                         value = minutesText,
                         onValueChange = { minutesText = it.filter { ch -> ch.isDigit() }.take(2) },
-                        label = { Text("Số phút (0–59)") },
+                        label = { Text(tr("Số phút (0–59)", "Minutes (0–59)")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -2632,13 +2762,13 @@ fun TimeBudgetEditorDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Ưu tiên trên Dashboard",
+                            text = tr("Ưu tiên trên Dashboard", "Pin to Home Dashboard"),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletInk
                         )
                         Text(
-                            text = "Dashboard hiển thị tối đa 3 ngân sách ưu tiên.",
+                            text = tr("Dashboard hiển thị tối đa 3 ngân sách ưu tiên.", "Home shows up to 3 priority budgets."),
                             fontSize = 9.5.sp,
                             color = WalletMuted
                         )
@@ -2651,7 +2781,7 @@ fun TimeBudgetEditorDialog(
 
                 if (matchedBudget != null) {
                     DangerOutlineButton(
-                        text = "Xóa ngân sách danh mục này",
+                        text = tr("Xóa ngân sách danh mục này", "Delete this category budget"),
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             val draft = BudgetEditorDraft(
@@ -2684,15 +2814,17 @@ fun TimeBudgetEditorDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White)
             ) {
-                Text("Lưu mục tiêu", fontWeight = FontWeight.Bold)
+                Text(tr("Lưu mục tiêu", "Save goal"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Hủy", color = WalletMuted)
+                Text(tr("Hủy", "Cancel"), color = WalletMuted)
             }
         }
     )
+    @Suppress("UNUSED_VARIABLE")
+    val unusedShareTitle = shareMdTitle
 }
 
 /** v1.0.10: xác nhận ngắn trước khi xóa MỤC TIÊU ngân sách (từ nút × ở Phân tích và từ hộp thoại sửa). Không đụng bản ghi thời gian. */
@@ -2702,14 +2834,18 @@ fun BudgetDeleteConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val name = TimeCategory.fromKeyOrDefault(categoryKey).displayName
+    val appLocale = LocalAppLocale.current
+    val name = TimeCategory.fromKeyOrDefault(categoryKey).localizedName(appLocale)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
-        title = { Text("Xóa ngân sách?", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+        title = { Text(tr("Xóa ngân sách?", "Delete budget?"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
         text = {
             Text(
-                text = "Xóa mục tiêu ngân sách \"$name\"? Các bản ghi thời gian đã lưu không bị ảnh hưởng.",
+                text = tr(
+                    "Xóa mục tiêu ngân sách \"$name\"? Các bản ghi thời gian đã lưu không bị ảnh hưởng.",
+                    "Remove the \"$name\" budget goal? Your logged time records remain safe."
+                ),
                 fontSize = 12.sp,
                 color = WalletMuted
             )
@@ -2719,11 +2855,11 @@ fun BudgetDeleteConfirmDialog(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(containerColor = WalletDangerSolid, contentColor = Color.White)
             ) {
-                Text("Xóa", fontWeight = FontWeight.Bold)
+                Text(tr("Xóa", "Delete"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Hủy", color = WalletMuted) }
+            TextButton(onClick = onDismiss) { Text(tr("Hủy", "Cancel"), color = WalletMuted) }
         }
     )
 }
@@ -2736,6 +2872,8 @@ fun UniversalQuickCaptureDialog(
     onSubmit: (rawInput: String, preferredKind: CaptureIntentKind?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val minSfx = AppTimeFormat.minuteSuffix(appLocale)
     var inputText by remember { mutableStateOf("") }
     var preferredKind by remember { mutableStateOf<CaptureIntentKind?>(null) }
     val preview = remember(inputText, preferredKind, tags, localRules) {
@@ -2752,19 +2890,22 @@ fun UniversalQuickCaptureDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
         title = {
-            Text("Ghi nhanh", fontWeight = FontWeight.ExtraBold, color = WalletInk)
+            Text(tr("Ghi nhanh", "Quick Capture"), fontWeight = FontWeight.ExtraBold, color = WalletInk)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Gõ tự nhiên: ví dụ \"Đọc báo cáo P1 45p\" (tự nhận việc cần làm, khoảng giờ hoặc thời lượng).",
+                    text = tr(
+                        "Gõ tự nhiên: ví dụ \"Đọc báo cáo P1 45p\" (tự nhận việc cần làm, khoảng giờ hoặc thời lượng).",
+                        "Type naturally, e.g. \"Read report P1 45m\" (auto-detects task, time range, or duration)."
+                    ),
                     fontSize = 11.5.sp,
                     color = WalletMuted
                 )
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("VD: Ôn IELTS 19:30-20:30 hoặc Dọn Inbox P1") },
+                    placeholder = { Text(tr("VD: Ôn IELTS 19:30-20:30 hoặc Dọn Inbox P1", "e.g. Study IELTS 19:30-20:30 or Clean Inbox P1")) },
                     minLines = 2,
                     maxLines = 4,
                     shape = RoundedCornerShape(14.dp),
@@ -2772,12 +2913,12 @@ fun UniversalQuickCaptureDialog(
                 )
                 val chipRows = listOf(
                     listOf(
-                        null to "Tự động",
-                        CaptureIntentKind.TASK_INBOX to "Việc Inbox"
+                        null to tr("Tự động", "Auto"),
+                        CaptureIntentKind.TASK_INBOX to tr("Việc Inbox", "Inbox task")
                     ),
                     listOf(
-                        CaptureIntentKind.TIMED_EVENT to "Lên lịch có giờ",
-                        CaptureIntentKind.DURATION_ONLY to "Ghi thời lượng"
+                        CaptureIntentKind.TIMED_EVENT to tr("Lên lịch có giờ", "Timed entry"),
+                        CaptureIntentKind.DURATION_ONLY to tr("Ghi thời lượng", "Duration only")
                     )
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2818,9 +2959,9 @@ fun UniversalQuickCaptureDialog(
                 }
                 if (preview != null) {
                     val kindLabel = when (preview.kind) {
-                        CaptureIntentKind.TASK_INBOX -> "Tạo Việc Inbox (${preview.priority.name})"
-                        CaptureIntentKind.TIMED_EVENT -> "Ghi có giờ (${preview.startHm ?: "?"}–${preview.endHm ?: "?"})"
-                        CaptureIntentKind.DURATION_ONLY -> "Ghi thời lượng (${preview.durationMinutes ?: 30}p)"
+                        CaptureIntentKind.TASK_INBOX -> tr("Tạo Việc Inbox (${preview.priority.name})", "Create Inbox task (${preview.priority.name})")
+                        CaptureIntentKind.TIMED_EVENT -> tr("Ghi có giờ (${preview.startHm ?: "?"}–${preview.endHm ?: "?"})", "Timed entry (${preview.startHm ?: "?"}–${preview.endHm ?: "?"})")
+                        CaptureIntentKind.DURATION_ONLY -> tr("Ghi thời lượng (${preview.durationMinutes ?: 30}$minSfx)", "Duration entry (${preview.durationMinutes ?: 30}$minSfx)")
                     }
                     Column(
                         modifier = Modifier
@@ -2831,7 +2972,7 @@ fun UniversalQuickCaptureDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "$kindLabel · ${preview.category.displayName}",
+                            text = "$kindLabel · ${preview.category.localizedName(appLocale)}",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMintAccent
@@ -2844,7 +2985,7 @@ fun UniversalQuickCaptureDialog(
                         )
                         if (preview.matchedRuleKeyword != null) {
                             Text(
-                                text = "Khớp quy tắc cục bộ: \"${preview.matchedRuleKeyword}\"",
+                                text = tr("Khớp quy tắc cục bộ: \"${preview.matchedRuleKeyword}\"", "Matched local rule: \"${preview.matchedRuleKeyword}\""),
                                 fontSize = 11.sp,
                                 color = WalletMuted
                             )
@@ -2859,11 +3000,11 @@ fun UniversalQuickCaptureDialog(
                 enabled = inputText.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = WalletMintDark, contentColor = Color.White)
             ) {
-                Text("Lưu nhanh", fontWeight = FontWeight.Bold)
+                Text(tr("Lưu nhanh", "Quick save"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Đóng", color = WalletMuted) }
+            TextButton(onClick = onDismiss) { Text(tr("Đóng", "Close"), color = WalletMuted) }
         }
     )
 }
@@ -2874,22 +3015,30 @@ fun TaskCompletionLogPromptDialog(
     onLogToLedger: () -> Unit,
     onSkip: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val minSfx = AppTimeFormat.minuteSuffix(appLocale)
     AlertDialog(
         onDismissRequest = onSkip,
         containerColor = WalletCardBg,
-        title = { Text("Đã xong công việc!", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+        title = { Text(tr("Đã xong công việc!", "Task completed!"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "\"${prompt.task.title}\" chưa có bản ghi thời gian nào trong Sổ cái hôm nay.",
+                    text = tr(
+                        "\"${prompt.task.title}\" chưa có bản ghi thời gian nào trong Sổ cái hôm nay.",
+                        "\"${prompt.task.title}\" has no time log recorded in today's ledger yet."
+                    ),
                     fontSize = 13.sp,
                     color = WalletInk
                 )
                 Text(
-                    text = "Bạn có muốn ghi lại ~${prompt.suggestedMinutes} phút vào Sổ cái để giữ số liệu & mục tiêu chính xác?",
+                    text = tr(
+                        "Bạn có muốn ghi lại ~${prompt.suggestedMinutes} phút vào Sổ cái để giữ số liệu & mục tiêu chính xác?",
+                        "Would you like to log ~${prompt.suggestedMinutes} mins to keep your stats and goals accurate?"
+                    ),
                     fontSize = 12.sp,
                     color = WalletMuted
                 )
@@ -2900,11 +3049,11 @@ fun TaskCompletionLogPromptDialog(
                 onClick = onLogToLedger,
                 colors = ButtonDefaults.buttonColors(containerColor = WalletMintDark, contentColor = Color.White)
             ) {
-                Text("Ghi ~${prompt.suggestedMinutes}p vào Sổ", fontWeight = FontWeight.Bold)
+                Text(tr("Ghi ~${prompt.suggestedMinutes}$minSfx vào Sổ", "Log ~${prompt.suggestedMinutes}$minSfx"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onSkip) { Text("Chỉ đánh dấu xong", color = WalletMuted) }
+            TextButton(onClick = onSkip) { Text(tr("Chỉ đánh dấu xong", "Only mark done"), color = WalletMuted) }
         }
     )
 }
@@ -2916,17 +3065,21 @@ fun MarkdownExportDialog(
     onCopied: () -> Unit
 ) {
     val context = LocalContext.current
+    val shareMdTitle = tr("Chia sẻ Markdown", "Share Markdown")
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalletCardBg,
-        title = { Text("Xuất nhật ký Markdown (Obsidian)", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+        title = { Text(tr("Xuất nhật ký Markdown (Obsidian)", "Export Markdown log (Obsidian)"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Nội dung thuần cục bộ (không chứa khóa API), sẵn sàng dán vào Obsidian hoặc kho ghi chú cá nhân.",
+                    text = tr(
+                        "Nội dung thuần cục bộ (không chứa khóa API), sẵn sàng dán vào Obsidian hoặc kho ghi chú cá nhân.",
+                        "Pure local summary (no API keys included), ready to paste into Obsidian or your personal notes."
+                    ),
                     fontSize = 11.5.sp,
                     color = WalletMuted
                 )
@@ -2950,7 +3103,7 @@ fun MarkdownExportDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = WalletMintDark, contentColor = Color.White)
             ) {
-                Text("Sao chép Markdown", fontWeight = FontWeight.Bold)
+                Text(tr("Sao chép Markdown", "Copy Markdown"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -2960,11 +3113,11 @@ fun MarkdownExportDialog(
                         type = "text/markdown"
                         putExtra(Intent.EXTRA_TEXT, markdownText)
                     }
-                    context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ Markdown"))
+                    context.startActivity(Intent.createChooser(sendIntent, shareMdTitle))
                 }) {
-                    Text("Chia sẻ", color = WalletMintAccent, fontWeight = FontWeight.Bold)
+                    Text(tr("Chia sẻ", "Share"), color = WalletMintAccent, fontWeight = FontWeight.Bold)
                 }
-                TextButton(onClick = onDismiss) { Text("Đóng", color = WalletMuted) }
+                TextButton(onClick = onDismiss) { Text(tr("Đóng", "Close"), color = WalletMuted) }
             }
         }
     )

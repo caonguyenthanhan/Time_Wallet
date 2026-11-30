@@ -14,9 +14,11 @@ import android.view.View
 import android.widget.RemoteViews
 import com.timewallet.mvp.MainActivity
 import com.timewallet.mvp.R
+import com.timewallet.mvp.data.local.TimerAndSettingsStore
 import com.timewallet.mvp.data.local.WallyActionController
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.usecase.CurrentWorkMode
-import com.timewallet.mvp.domain.usecase.TimeRange
 import com.timewallet.mvp.domain.usecase.WallyHubSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -206,6 +208,7 @@ class WallyHomeWidgetProvider : AppWidgetProvider() {
         minWidthDp: Int,
         minHeightDp: Int
     ): RemoteViews {
+        val locale = TimerAndSettingsStore.resolveAppLocale(context)
         val layoutId = when {
             minWidthDp < 210 || minHeightDp < 145 -> R.layout.wally_widget_small
             minHeightDp >= 220 -> R.layout.wally_widget_large
@@ -213,7 +216,28 @@ class WallyHomeWidgetProvider : AppWidgetProvider() {
         }
         val views = RemoteViews(context.packageName, layoutId)
 
-        // Root & Deep links
+        // Root & Deep links + localized static labels
+        views.setTextViewText(
+            R.id.widget_brand_title,
+            if (layoutId == R.layout.wally_widget_large) {
+                locale.tr("Wally · Trợ lý thời gian", "Wally · Time Assistant")
+            } else {
+                "Wally"
+            }
+        )
+        views.setTextViewText(R.id.widget_btn_stop, locale.tr("⏹ Lưu", "⏹ Save"))
+        if (layoutId == R.layout.wally_widget_medium || layoutId == R.layout.wally_widget_large) {
+            views.setTextViewText(R.id.widget_btn_chat, "Chat")
+            views.setContentDescription(R.id.widget_btn_chat, locale.tr("Mở chat Wally", "Open Wally chat"))
+            views.setContentDescription(R.id.widget_btn_refresh, locale.tr("Làm mới dữ liệu", "Refresh data"))
+            views.setTextViewText(R.id.widget_label_upcoming, locale.tr("Sắp tới", "Upcoming"))
+        }
+        if (layoutId == R.layout.wally_widget_large) {
+            views.setTextViewText(R.id.widget_label_schedule, locale.tr("Lịch hôm nay", "Today's schedule"))
+            views.setTextViewText(R.id.widget_btn_add_todo, locale.tr("+ Việc", "+ Task"))
+            views.setTextViewText(R.id.widget_todo_empty, locale.tr("Chưa có To-do nào hôm nay", "No pending to-dos today"))
+        }
+
         views.setOnClickPendingIntent(
             R.id.widget_root,
             openAppPendingIntent(context, requestCode = 1000 + widgetId, tab = "schedule", openChat = false)
@@ -228,10 +252,12 @@ class WallyHomeWidgetProvider : AppWidgetProvider() {
         )
 
         // Header meta
+        val freeTextFmt = AppTimeFormat.compactMinutes(snapshot.freeRemainingMinutes, locale)
+        val actualTextFmt = AppTimeFormat.compactMinutes(snapshot.actualRecordedMinutes, locale)
         val headerMeta = if (layoutId == R.layout.wally_widget_small) {
-            "Trống ${TimeRange.formatDuration(snapshot.freeRemainingMinutes)} · ${snapshot.openTodoCount} việc"
+            locale.tr("Trống $freeTextFmt · ${snapshot.openTodoCount} việc", "$freeTextFmt free · ${snapshot.openTodoCount} tasks")
         } else {
-            "Thực tế ${TimeRange.formatDuration(snapshot.actualRecordedMinutes)} · Trống ${TimeRange.formatDuration(snapshot.freeRemainingMinutes)}"
+            locale.tr("Thực tế $actualTextFmt · Trống $freeTextFmt", "Actual $actualTextFmt · Free $freeTextFmt")
         }
         views.setTextViewText(R.id.widget_header_meta, headerMeta)
 
@@ -239,53 +265,53 @@ class WallyHomeWidgetProvider : AppWidgetProvider() {
         val cur = snapshot.current
         when (cur?.mode) {
             CurrentWorkMode.ACTIVE_TIMER -> {
-                views.setTextViewText(R.id.widget_current_badge, "● ĐANG LÀM")
+                views.setTextViewText(R.id.widget_current_badge, locale.tr("● ĐANG LÀM", "● TRACKING"))
                 views.setTextViewText(R.id.widget_current_title, cur.title)
                 views.setTextViewText(R.id.widget_current_sub, cur.subtitleVi)
                 val base = SystemClock.elapsedRealtime() - (cur.elapsedSeconds.coerceAtLeast(0L) * 1000L)
                 views.setChronometer(R.id.widget_current_chronometer, base, null, true)
                 views.setViewVisibility(R.id.widget_current_chronometer, View.VISIBLE)
-                views.setTextViewText(R.id.widget_btn_primary, "⏸ Tạm dừng")
+                views.setTextViewText(R.id.widget_btn_primary, locale.tr("⏸ Tạm dừng", "⏸ Pause"))
                 views.setViewVisibility(R.id.widget_btn_stop, View.VISIBLE)
             }
 
             CurrentWorkMode.PAUSED_TIMER -> {
-                views.setTextViewText(R.id.widget_current_badge, "⏸ TẠM DỪNG")
+                views.setTextViewText(R.id.widget_current_badge, locale.tr("⏸ TẠM DỪNG", "⏸ PAUSED"))
                 views.setTextViewText(R.id.widget_current_title, cur.title)
                 views.setTextViewText(R.id.widget_current_sub, cur.subtitleVi)
                 views.setChronometer(R.id.widget_current_chronometer, SystemClock.elapsedRealtime(), null, false)
                 views.setViewVisibility(R.id.widget_current_chronometer, View.GONE)
-                views.setTextViewText(R.id.widget_btn_primary, "▶ Tiếp tục")
+                views.setTextViewText(R.id.widget_btn_primary, locale.tr("▶ Tiếp tục", "▶ Resume"))
                 views.setViewVisibility(R.id.widget_btn_stop, View.VISIBLE)
             }
 
             CurrentWorkMode.CURRENT_PLANNED -> {
-                views.setTextViewText(R.id.widget_current_badge, "◷ THEO LỊCH")
+                views.setTextViewText(R.id.widget_current_badge, locale.tr("◷ THEO LỊCH", "◷ SCHEDULED"))
                 views.setTextViewText(R.id.widget_current_title, cur.title)
                 views.setTextViewText(R.id.widget_current_sub, cur.subtitleVi)
                 views.setChronometer(R.id.widget_current_chronometer, SystemClock.elapsedRealtime(), null, false)
                 views.setViewVisibility(R.id.widget_current_chronometer, View.GONE)
-                views.setTextViewText(R.id.widget_btn_primary, "▶ Bắt đầu đo")
+                views.setTextViewText(R.id.widget_btn_primary, locale.tr("▶ Bắt đầu đo", "▶ Start"))
                 views.setViewVisibility(R.id.widget_btn_stop, View.GONE)
             }
 
             else -> {
-                views.setTextViewText(R.id.widget_current_badge, "✓ SẴN SÀNG")
+                views.setTextViewText(R.id.widget_current_badge, locale.tr("✓ SẴN SÀNG", "✓ READY"))
                 val topOpen = snapshot.todoItems.firstOrNull { !it.isDone }
                 views.setTextViewText(
                     R.id.widget_current_title,
-                    topOpen?.title ?: "Chưa có phiên đo"
+                    topOpen?.title ?: locale.tr("Chưa có phiên đo", "No active timer")
                 )
                 views.setTextViewText(
                     R.id.widget_current_sub,
-                    snapshot.nextFreeWindowLabel?.let { "Trống kế: $it" }
-                        ?: "Chạm để mở hoặc bấm đo"
+                    snapshot.nextFreeWindowLabel?.let { locale.tr("Trống kế: $it", "Next free: $it") }
+                        ?: locale.tr("Chạm để mở hoặc bấm đo", "Tap to open or start")
                 )
                 views.setChronometer(R.id.widget_current_chronometer, SystemClock.elapsedRealtime(), null, false)
                 views.setViewVisibility(R.id.widget_current_chronometer, View.GONE)
                 views.setTextViewText(
                     R.id.widget_btn_primary,
-                    if (topOpen != null) "▶ Đo việc đầu" else "▶ Bắt đầu đo"
+                    if (topOpen != null) locale.tr("▶ Đo việc đầu", "▶ Start top") else locale.tr("▶ Bắt đầu đo", "▶ Start")
                 )
                 views.setViewVisibility(R.id.widget_btn_stop, View.GONE)
             }
@@ -304,15 +330,16 @@ class WallyHomeWidgetProvider : AppWidgetProvider() {
         val up = snapshot.upcoming
         if (up != null) {
             views.setTextViewText(R.id.widget_upcoming_title, "${up.startHm} · ${up.title}")
+            val durStr = AppTimeFormat.compactMinutes(up.startsInMinutes, locale)
             views.setTextViewText(
                 R.id.widget_upcoming_meta,
-                if (up.startsInMinutes >= 60) "sau ${TimeRange.formatDuration(up.startsInMinutes)}" else "còn ${up.startsInMinutes}p"
+                if (up.startsInMinutes >= 60) locale.tr("sau $durStr", "in $durStr") else locale.tr("còn $durStr", "in $durStr")
             )
         } else {
-            views.setTextViewText(R.id.widget_upcoming_title, "Không còn lịch cố định")
+            views.setTextViewText(R.id.widget_upcoming_title, locale.tr("Không còn lịch cố định", "No remaining scheduled blocks"))
             views.setTextViewText(
                 R.id.widget_upcoming_meta,
-                snapshot.nextFreeWindowLabel ?: "Trống ${TimeRange.formatDuration(snapshot.freeRemainingMinutes)}"
+                snapshot.nextFreeWindowLabel ?: locale.tr("Trống $freeTextFmt", "$freeTextFmt free")
             )
         }
 
@@ -334,7 +361,7 @@ class WallyHomeWidgetProvider : AppWidgetProvider() {
             )
             views.setTextViewText(
                 R.id.widget_ai_badge,
-                if (snapshot.isCloudAiInsight) "✦ Wally AI" else "⚡ Tổng hợp"
+                if (snapshot.isCloudAiInsight) "✦ Wally AI" else locale.tr("⚡ Tổng hợp", "⚡ Summary")
             )
             views.setTextViewText(R.id.widget_ai_text, snapshot.wallyInsightText)
         }
@@ -342,8 +369,17 @@ class WallyHomeWidgetProvider : AppWidgetProvider() {
         if (layoutId == R.layout.wally_widget_medium) {
             val openTodos = snapshot.todoItems.filter { !it.isDone }
             if (openTodos.isEmpty()) {
-                views.setTextViewText(R.id.widget_medium_todo_title, "Không có To-do tồn đọng (${snapshot.doneTodayTodoCount} đã xong)")
-                views.setTextViewText(R.id.widget_medium_todo_meta, "Chạm để thêm hoặc xem việc")
+                views.setTextViewText(
+                    R.id.widget_medium_todo_title,
+                    locale.tr(
+                        "Không có To-do tồn đọng (${snapshot.doneTodayTodoCount} đã xong)",
+                        "No pending tasks (${snapshot.doneTodayTodoCount} done)"
+                    )
+                )
+                views.setTextViewText(
+                    R.id.widget_medium_todo_meta,
+                    locale.tr("Chạm để thêm hoặc xem việc", "Tap to add or view tasks")
+                )
                 views.setViewVisibility(R.id.widget_btn_toggle_top_todo, View.GONE)
                 views.setViewVisibility(R.id.widget_btn_start_top_todo, View.GONE)
                 views.setViewVisibility(R.id.widget_btn_next_todo, View.GONE)
@@ -356,14 +392,14 @@ class WallyHomeWidgetProvider : AppWidgetProvider() {
                 )
                 val metaParts = buildList {
                     item.dueLabel?.let { add(it) }
-                    item.estimatedMinutes?.let { add("${it}p") }
+                    item.estimatedMinutes?.let { add(AppTimeFormat.compactMinutes(it, locale)) }
                     if (item.hasRiskWarning && !item.riskLabel.isNullOrBlank()) {
                         add("⚠ ${item.riskLabel}")
                     }
                 }
                 views.setTextViewText(
                     R.id.widget_medium_todo_meta,
-                    metaParts.ifEmpty { listOf(item.priority.labelVi) }.joinToString(" · ")
+                    metaParts.ifEmpty { listOf(item.priority.localizedLabel(locale)) }.joinToString(" · ")
                 )
                 views.setViewVisibility(R.id.widget_btn_toggle_top_todo, View.VISIBLE)
                 views.setViewVisibility(R.id.widget_btn_start_top_todo, View.VISIBLE)
@@ -410,12 +446,12 @@ class WallyHomeWidgetProvider : AppWidgetProvider() {
                 openAppPendingIntent(context, requestCode = 1600 + widgetId, tab = "schedule", openChat = false)
             )
             val freeText = snapshot.nextFreeWindowLabel?.let {
-                "Trống ${TimeRange.formatDuration(snapshot.freeRemainingMinutes)} · Kế: $it"
-            } ?: "Trống ${TimeRange.formatDuration(snapshot.freeRemainingMinutes)}"
+                locale.tr("Trống $freeTextFmt · Kế: $it", "$freeTextFmt free · Next: $it")
+            } ?: locale.tr("Trống $freeTextFmt", "$freeTextFmt free")
             views.setTextViewText(R.id.widget_free_summary, freeText)
 
             val timelineSummary = if (snapshot.todayTimeline.isEmpty()) {
-                "Chưa có khối thời gian nào hôm nay — chạm để thêm lịch"
+                locale.tr("Chưa có khối thời gian nào hôm nay — chạm để thêm lịch", "No time blocks today — tap to schedule")
             } else {
                 snapshot.todayTimeline.take(4).joinToString(" • ") { item ->
                     val prefix = if (item.isPlanned) "◷" else "✓"
@@ -426,7 +462,10 @@ class WallyHomeWidgetProvider : AppWidgetProvider() {
 
             views.setTextViewText(
                 R.id.widget_todo_header_count,
-                "To-do hôm nay · ${snapshot.openTodoCount} mở / ${snapshot.doneTodayTodoCount} xong"
+                locale.tr(
+                    "To-do hôm nay · ${snapshot.openTodoCount} mở / ${snapshot.doneTodayTodoCount} xong",
+                    "Today's to-do · ${snapshot.openTodoCount} open / ${snapshot.doneTodayTodoCount} done"
+                )
             )
             views.setOnClickPendingIntent(
                 R.id.widget_btn_add_todo,

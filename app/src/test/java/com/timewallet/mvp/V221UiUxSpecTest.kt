@@ -200,14 +200,14 @@ class V221UiUxSpecTest {
         assertTrue(main.contains("isTimerRunning = state.activeTimer != null && state.currentTab != AppTab.FOCUS"))
 
         val history = File("src/main/java/com/timewallet/mvp/ui/screens/HistoryScreen.kt").readText()
-        assertTrue(history.contains("text = \"Dòng thời gian\""))
+        assertTrue(history.contains("text = tr(\"Dòng thời gian\", \"Timeline\")"))
 
         val sched = File("src/main/java/com/timewallet/mvp/ui/screens/ScheduleCalendarView.kt").readText()
         assertTrue(sched.contains("staticGridCoords"))
         assertFalse(sched.contains("text = \"Trống\""))
 
         val comp = File("src/main/java/com/timewallet/mvp/ui/screens/ComponentsAndDialogs.kt").readText()
-        assertTrue(comp.contains("Text(\"Ghi nhanh\""))
+        assertTrue(comp.contains("Text(tr(\"Ghi nhanh\", \"Quick Capture\")"))
         assertFalse(comp.contains("Thu thập nhanh (Offline)"))
         assertTrue(comp.contains("Cài đặt nâng cao"))
 

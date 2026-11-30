@@ -23,7 +23,8 @@ class V1013DoubleTapContractTest {
         assertTrue(c.contains("delay(CancelArming.DEFAULT_ARM_MS)"))
         assertTrue(c.indexOf("cancelArmed = false") in 0 until c.indexOf("delay(CancelArming.DEFAULT_ARM_MS)"))
         // nút dừng đặt tại chỗ nút Gửi: hiện nhưng khóa trong cửa sổ
-        val stop = c.substring(c.indexOf("contentDescription = \"Hủy yêu cầu đang gửi\"").let { c.lastIndexOf("Button(", it) }, c.indexOf("contentDescription = \"Hủy yêu cầu đang gửi\""))
+        val stopAnchor = "contentDescription = appLocale.tr(\"Hủy yêu cầu đang gửi\""
+        val stop = c.substring(c.indexOf(stopAnchor).let { c.lastIndexOf("Button(", it) }, c.indexOf(stopAnchor))
         assertTrue("nút dừng có enabled = cancelArmed", stop.contains("onClick = onCancelAnalysis") && stop.contains("enabled = cancelArmed"))
         assertTrue("nút dừng khóa vẫn hiện (màu khóa riêng)", stop.contains("disabledContainerColor"))
         // nút "Hủy" trong bong bóng cũng khóa cùng cửa sổ (không có nút im lặng không phản hồi)

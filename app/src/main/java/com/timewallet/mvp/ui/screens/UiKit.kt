@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import com.timewallet.mvp.ui.i18n.tr
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -722,7 +723,7 @@ fun LegendRow(
             if (onClick != null) {
                 Modifier
                     .semantics { selected = isSelected }
-                    .walletClickable(onClickLabel = "Xem chi tiết $label", onClick = onClick)
+                    .walletClickable(onClickLabel = tr("Xem chi tiết $label", "View details for $label"), onClick = onClick)
             } else {
                 Modifier
             }
@@ -774,7 +775,9 @@ fun InfoToggle(label: String, modifier: Modifier = Modifier, content: @Composabl
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
-                .walletClickable(onClickLabel = if (open) "Thu gọn: $label" else "Xem: $label") { open = !open }
+                .walletClickable(
+                    onClickLabel = if (open) tr("Thu gọn: $label", "Collapse: $label") else tr("Xem: $label", "Expand: $label")
+                ) { open = !open }
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)

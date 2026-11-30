@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActivityProposal
 import com.timewallet.mvp.domain.model.Tag
 import com.timewallet.mvp.domain.model.TaskItem
@@ -52,51 +54,95 @@ object WallyConversationEngine {
     private val vi = Locale("vi", "VN")
     private val hmFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
-    private val scheduleVerbs = listOf("xep lich", "sap xep", "dat lich", "bo tri", "len lich", "xep")
+    private val scheduleVerbs = listOf(
+        "xep lich", "sap xep", "dat lich", "bo tri", "len lich", "xep",
+        "schedule", "plan", "book", "arrange", "set up", "slot in", "fit in"
+    )
     private val explicitClearTagPhrases = listOf(
-        "bo tag", "go tag", "xoa tag", "khong gan tag", "khong dung tag", "bo nhan tag"
+        "bo tag", "go tag", "xoa tag", "khong gan tag", "khong dung tag", "bo nhan tag",
+        "remove tag", "clear tag", "delete tag", "no tag", "without tag", "untag", "drop tag"
     )
     private val refinementVerbs = listOf(
         "doi sang", "doi thanh", "chuyen sang", "sua thanh", "sua gio", "doi gio", "lui sang",
-        "day sang", "chon", "ok", "duoc", "nhung", "hay la", "bo tag", "go tag", "gan tag"
+        "day sang", "chon", "ok", "duoc", "nhung", "hay la", "bo tag", "go tag", "gan tag",
+        "change to", "switch to", "move to", "shift to", "push to", "reschedule to",
+        "change time", "pick", "choose", "yes", "sure", "sounds good",
+        "remove tag", "clear tag", "add tag"
     )
     private val genericTitles = setOf(
         "hoat dong", "hoc", "on", "tap", "lam", "lam viec", "choi", "ngu", "nghi", "doc",
-        "buoi hoc", "buoi on", "hoat dong moi"
+        "buoi hoc", "buoi on", "hoat dong moi",
+        "activity", "study", "review", "practice", "work", "play", "sleep", "rest", "read",
+        "study session", "review session", "new activity"
     )
 
     fun extractExplicitClockHm(raw: String): String? {
         val norm = normalizeAscii(raw)
         if (norm.isEmpty()) return null
         val tokens = tokenizeAscii(norm)
+        val periodWords = setOf(
+            "sang", "trua", "chieu", "toi", "dem",
+            "morning", "noon", "afternoon", "evening", "night", "am", "pm"
+        )
+        val clockCuePrevWords = setOf(
+            "luc", "vao", "tu", "den", "toi", "sang", "thanh", "gio",
+            "at", "by", "from", "around", "about", "until", "till", "for"
+        )
         for (i in tokens.indices) {
             val tok = tokens[i]
             val prev = tokens.getOrNull(i - 1).orEmpty()
             val next = tokens.getOrNull(i + 1).orEmpty()
+            val isAmInline = tok.endsWith("am") && tok.length > 2
+            val isPmInline = tok.endsWith("pm") && tok.length > 2
+            val cleanTok = when {
+                isAmInline -> tok.removeSuffix("am")
+                isPmInline -> tok.removeSuffix("pm")
+                else -> tok
+            }
 
-            // Dạng HH:mm
-            val colonIdx = tok.indexOf(':')
-            if (colonIdx in 1..2 && tok.length <= 5) {
-                val h = tok.substring(0, colonIdx).toIntOrNull()
-                val m = tok.substring(colonIdx + 1).toIntOrNull()
+            // Dạng HH:mm hoặc 7:30pm
+            val colonIdx = cleanTok.indexOf(':')
+            if (colonIdx in 1..2 && cleanTok.length <= 5) {
+                val h = cleanTok.substring(0, colonIdx).toIntOrNull()
+                val m = cleanTok.substring(colonIdx + 1).toIntOrNull()
                 if (h != null && m != null && h in 0..23 && m in 0..59) {
-                    val period = if (next in setOf("sang", "trua", "chieu", "toi", "dem")) next else null
+                    val period = when {
+                        isAmInline -> "am"
+                        isPmInline -> "pm"
+                        next in periodWords -> next
+                        else -> null
+                    }
                     val hh = adjustHourForPeriod(h, period)
                     return "%02d:%02d".format(hh, m)
                 }
             }
 
+            // Dạng 7pm / 8am / 7 pm / 8 am
+            if ((isAmInline || isPmInline || next == "am" || next == "pm") && cleanTok.all(Char::isDigit)) {
+                val h = cleanTok.toIntOrNull()
+                if (h != null && h in 1..12) {
+                    val period = if (isAmInline || next == "am") "am" else "pm"
+                    val hh = adjustHourForPeriod(h, period)
+                    return "%02d:00".format(hh)
+                }
+            }
+
             // Dạng 20h, 19h30, 8h tối, 7h30 sáng
-            val hPos = tok.indexOf('h')
+            val hPos = cleanTok.indexOf('h')
             if (hPos in 1..2) {
-                val hPart = tok.substring(0, hPos)
-                val mPartRaw = tok.substring(hPos + 1)
+                val hPart = cleanTok.substring(0, hPos)
+                val mPartRaw = cleanTok.substring(hPos + 1)
                 if (hPart.all(Char::isDigit) && (mPartRaw.isEmpty() || (mPartRaw.length in 1..2 && mPartRaw.all(Char::isDigit)))) {
                     val h = hPart.toIntOrNull() ?: continue
                     val m = if (mPartRaw.isEmpty()) 0 else mPartRaw.toIntOrNull() ?: continue
                     if (h in 0..23 && m in 0..59) {
-                        val period = if (next in setOf("sang", "trua", "chieu", "toi", "dem")) next else null
-                        val hasClockCue = prev in setOf("luc", "vao", "tu", "den", "toi", "sang", "thanh", "gio") ||
+                        val period = when {
+                            isAmInline -> "am"
+                            isPmInline -> "pm"
+                            next in periodWords -> next
+                            else -> null
+                        }
+                        val hasClockCue = prev in clockCuePrevWords ||
                             period != null ||
                             h > 12 ||
                             m > 0 ||
@@ -115,28 +161,42 @@ object WallyConversationEngine {
     }
 
     /**
-     * Tách danh sách thời lượng (phút) mà người dùng nêu rõ, KHÔNG nhầm mốc giờ đồng hồ kiểu "20h", "19h30", "8h tối" hay "8h,".
+     * Tách danh sách thời lượng (phút) mà người dùng nêu rõ, KHÔNG nhầm mốc giờ đồng hồ kiểu "20h", "19h30", "8h tối" hay "7pm".
      */
     private fun extractNonClockDurationMinutesList(raw: String): List<Int> {
         val restored = VietnameseChatParser.restoreUnaccented(Normalizer.normalize(raw, Normalizer.Form.NFC).lowercase(vi))
         val tokens = tokenizeAscii(normalizeAscii(restored))
         val out = mutableListOf<Int>()
+        val minSuffixes = listOf("minutes", "minute", "mins", "min", "phut", "p", "m")
+        val hrSuffixes = listOf("hours", "hour", "hrs", "hr")
+        val periodWords = setOf("sang", "trua", "chieu", "toi", "dem", "morning", "noon", "afternoon", "evening", "night", "am", "pm")
+        val clockCuePrevs = setOf("luc", "vao", "tu", "den", "toi", "sang", "thanh", "at", "by", "from")
         for (i in tokens.indices) {
             val tok = tokens[i]
             val prev = tokens.getOrNull(i - 1).orEmpty()
             val next = tokens.getOrNull(i + 1).orEmpty()
+            if (tok.endsWith("am") || tok.endsWith("pm")) continue
 
-            if ((tok.endsWith("p") || tok.endsWith("phut") || tok.endsWith("m")) && tok.length >= 2) {
-                val numStr = tok.removeSuffix("phut").removeSuffix("p").removeSuffix("m")
+            val minSuf = minSuffixes.firstOrNull { tok.endsWith(it) && tok.length > it.length }
+            if (minSuf != null) {
+                val numStr = tok.removeSuffix(minSuf)
                 val v = numStr.toIntOrNull()
                 if (v != null && v in 1..1440) {
                     out += v
                     continue
                 }
             }
-            if (tok.all(Char::isDigit) && next in setOf("phut", "min", "tieng")) {
+            val hrSuf = hrSuffixes.firstOrNull { tok.endsWith(it) && tok.length > it.length }
+            if (hrSuf != null) {
+                val v = tok.removeSuffix(hrSuf).toIntOrNull()
+                if (v != null && v in 1..24) {
+                    out += v * 60
+                    continue
+                }
+            }
+            if (tok.all(Char::isDigit) && next in setOf("phut", "min", "mins", "minute", "minutes", "tieng", "hr", "hrs", "hour", "hours")) {
                 val v = tok.toIntOrNull() ?: continue
-                val mins = if (next == "tieng") v * 60 else v
+                val mins = if (next in setOf("tieng", "hr", "hrs", "hour", "hours")) v * 60 else v
                 if (mins in 1..1440) {
                     out += mins
                     continue
@@ -145,7 +205,7 @@ object WallyConversationEngine {
             if (tok.all(Char::isDigit) && next == "gio") {
                 val afterNext = tokens.getOrNull(i + 2).orEmpty()
                 if (prev !in setOf("luc", "vao", "tu", "den", "toi") &&
-                    afterNext !in setOf("sang", "trua", "chieu", "toi", "dem")
+                    afterNext !in periodWords
                 ) {
                     val v = tok.toIntOrNull() ?: continue
                     if (v in 1..24) {
@@ -157,8 +217,8 @@ object WallyConversationEngine {
             if (tok.endsWith("h") && tok.length in 2..3) {
                 val nStr = tok.dropLast(1)
                 val v = nStr.toIntOrNull()
-                if (v != null && v in 1..12 && prev !in setOf("luc", "vao", "tu", "den", "toi", "sang", "thanh") &&
-                    next !in setOf("sang", "trua", "chieu", "toi", "dem") && !hasWordBoundarySeparatorAfter(raw, tok)
+                if (v != null && v in 1..12 && prev !in clockCuePrevs &&
+                    next !in periodWords && !hasWordBoundarySeparatorAfter(raw, tok)
                 ) {
                     out += v * 60
                 }
@@ -185,7 +245,10 @@ object WallyConversationEngine {
         val norm = normalizeAscii(raw)
         if (listOf(
                 "hom nay", "toi nay", "sang nay", "chieu nay", "trua nay", "dem nay",
-                "hom qua", "dem qua", "hom kia", "ngay mai", "ngay kia", "ngay mot", "cuoi tuan"
+                "hom qua", "dem qua", "hom kia", "ngay mai", "ngay kia", "ngay mot", "cuoi tuan",
+                "today", "tonight", "this morning", "this afternoon", "this evening", "this noon",
+                "yesterday", "last night", "tomorrow", "day after tomorrow", "day before yesterday",
+                "this weekend", "weekend"
             ).any { hasPhrase(norm, it) }
         ) {
             return true
@@ -212,8 +275,12 @@ object WallyConversationEngine {
         val norm = normalizeAscii(raw)
         if (norm.isEmpty()) return false
         if (CancelCommandParser.parse(raw) != null || WallyTurnPolicy.isStatusQuestion(raw)) return false
-        if (hasPhrase(norm, "hom qua") || hasPhrase(norm, "hom kia") || hasPhrase(norm, "tuan truoc")) return false
-        if (listOf("bao nhieu", "bao lau", "thong ke", "tong ket", "bao cao", "khung gio", "nhieu nhat", "it nhat").any { hasPhrase(norm, it) }) {
+        if (listOf("hom qua", "hom kia", "tuan truoc", "yesterday", "last night", "last week", "day before yesterday").any { hasPhrase(norm, it) }) return false
+        if (listOf(
+                "bao nhieu", "bao lau", "thong ke", "tong ket", "bao cao", "khung gio", "nhieu nhat", "it nhat",
+                "how much", "how many", "how long", "stats", "summary", "report", "breakdown", "most", "least"
+            ).any { hasPhrase(norm, it) }
+        ) {
             return false
         }
 
@@ -248,7 +315,8 @@ object WallyConversationEngine {
         tags: List<Tag>,
         tasks: List<TaskItem> = emptyList(),
         today: LocalDate,
-        reply: String? = null
+        reply: String? = null,
+        locale: AppLocale = AppLocale.VI
     ): PendingProposalContext? {
         val norm = normalizeAscii(userText)
         if (norm.isEmpty()) return null
@@ -282,7 +350,7 @@ object WallyConversationEngine {
             ?: matchedTask?.category?.key
             ?: route.focusCategory?.key
             ?: VietnameseChatParser.classifyCategory(VietnameseChatParser.restoreUnaccented(userText.lowercase(vi)))
-        val cleanTitle = extractCleanActivityTitle(userText, tag, TimeCategory.fromKeyOrDefault(catKey))
+        val cleanTitle = extractCleanActivityTitle(userText, tag, TimeCategory.fromKeyOrDefault(catKey), locale)
         val awaiting = buildSet {
             if (startHm == null) add("startLocal")
             if (dur == null) add("durationMinutes")
@@ -312,7 +380,8 @@ object WallyConversationEngine {
         tags: List<Tag>,
         tasks: List<TaskItem>,
         today: LocalDate,
-        nowTime: LocalTime
+        nowTime: LocalTime,
+        locale: AppLocale = AppLocale.VI
     ): ReconciledChatOutcome {
         if (rawOutcome.fault != null) {
             return ReconciledChatOutcome(outcome = rawOutcome)
@@ -335,11 +404,12 @@ object WallyConversationEngine {
                     tags = activeTags,
                     tasks = tasks,
                     today = today,
-                    reply = rawOutcome.reply
+                    reply = rawOutcome.reply,
+                    locale = locale
                 )
                 val askQuestion = rawOutcome.reply?.takeIf { it.trim().endsWith("?") }
-                    ?: buildScheduleClarifyQuestion(pending, adaptiveContext?.feasibleSlots.orEmpty(), today)
-                val chips = buildClarificationSuggestionChips(pending, adaptiveContext?.feasibleSlots.orEmpty(), askQuestion)
+                    ?: buildScheduleClarifyQuestion(pending, adaptiveContext?.feasibleSlots.orEmpty(), today, locale)
+                val chips = buildClarificationSuggestionChips(pending, adaptiveContext?.feasibleSlots.orEmpty(), askQuestion, locale)
                 return ReconciledChatOutcome(
                     outcome = rawOutcome.copy(
                         proposals = emptyList(),
@@ -367,11 +437,12 @@ object WallyConversationEngine {
                 val nextChips = buildClarificationSuggestionChips(
                     remainingPending,
                     adaptiveContext?.feasibleSlots.orEmpty(),
-                    rawOutcome.reply
+                    rawOutcome.reply,
+                    locale
                 )
                 val replyText = if (remainingPending != null) {
                     rawOutcome.reply?.takeIf { it.trim().endsWith("?") }
-                        ?: buildScheduleClarifyQuestion(remainingPending, adaptiveContext?.feasibleSlots.orEmpty(), today)
+                        ?: buildScheduleClarifyQuestion(remainingPending, adaptiveContext?.feasibleSlots.orEmpty(), today, locale)
                 } else null
                 return ReconciledChatOutcome(
                     outcome = rawOutcome.copy(
@@ -422,13 +493,15 @@ object WallyConversationEngine {
                 tags = activeTags,
                 tasks = tasks,
                 today = today,
-                reply = rawOutcome.reply
+                reply = rawOutcome.reply,
+                locale = locale
             )
         } else null
         val chips = buildClarificationSuggestionChips(
             pendingFromClarify,
             adaptiveContext?.feasibleSlots.orEmpty(),
-            rawOutcome.reply
+            rawOutcome.reply,
+            locale
         )
 
         return ReconciledChatOutcome(
@@ -608,37 +681,54 @@ object WallyConversationEngine {
     private fun buildScheduleClarifyQuestion(
         pending: PendingProposalContext?,
         slots: List<FeasibleSlot>,
-        today: LocalDate
+        today: LocalDate,
+        locale: AppLocale = AppLocale.VI
     ): String {
-        val label = pending?.title?.ifBlank { pending.tagName.orEmpty() } ?: "hoạt động này"
+        val en = locale == AppLocale.EN
+        val label = pending?.title?.ifBlank { pending.tagName.orEmpty() }
+            ?: if (en) "this activity" else "hoạt động này"
         val dayLabel = when (pending?.dateLocal) {
-            today.plusDays(1).toString() -> "ngày mai"
-            today.toString() -> "hôm nay"
+            today.plusDays(1).toString() -> if (en) "tomorrow" else "ngày mai"
+            today.toString() -> if (en) "today" else "hôm nay"
             null -> ""
-            else -> "ngày ${pending.dateLocal}"
+            else -> if (en) "on ${pending.dateLocal}" else "ngày ${pending.dateLocal}"
         }
         val candidateHours = suggestCandidateClockHints(slots)
         val hourHint = if (candidateHours.size >= 2) {
-            "lúc ${candidateHours[0]} hay ${candidateHours[1]}"
+            if (en) "at ${candidateHours[0]} or ${candidateHours[1]}" else "lúc ${candidateHours[0]} hay ${candidateHours[1]}"
         } else {
-            "lúc mấy giờ"
+            if (en) "at what time" else "lúc mấy giờ"
         }
         val needDur = pending?.durationMinutes == null
-        return if (pending?.startLocal == null && needDur) {
-            "Bạn muốn $label $dayLabel $hourHint, và trong bao lâu?"
-        } else if (pending?.startLocal == null) {
-            "Bạn muốn $label $dayLabel $hourHint?"
+        val dayPart = if (dayLabel.isBlank()) "" else " $dayLabel"
+        return if (en) {
+            when {
+                pending?.startLocal == null && needDur ->
+                    "Would you like to schedule $label$dayPart $hourHint, and for how long?"
+                pending?.startLocal == null ->
+                    "Would you like to schedule $label$dayPart $hourHint?"
+                else ->
+                    "How long would you like $label$dayPart to be?"
+            }
         } else {
-            "Bạn muốn $label ${dayLabel} trong bao lâu?"
+            if (pending?.startLocal == null && needDur) {
+                "Bạn muốn $label $dayLabel $hourHint, và trong bao lâu?"
+            } else if (pending?.startLocal == null) {
+                "Bạn muốn $label $dayLabel $hourHint?"
+            } else {
+                "Bạn muốn $label ${dayLabel} trong bao lâu?"
+            }
         }
     }
 
     fun buildClarificationSuggestionChips(
         pending: PendingProposalContext?,
         slots: List<FeasibleSlot>,
-        reply: String?
+        reply: String?,
+        locale: AppLocale = AppLocale.VI
     ): List<String> {
         if (pending == null) return emptyList()
+        val en = locale == AppLocale.EN
         val hours = linkedSetOf<String>()
         if (!reply.isNullOrBlank()) {
             tokenizeAscii(normalizeAscii(reply)).forEach { tok ->
@@ -649,14 +739,14 @@ object WallyConversationEngine {
             hours.addAll(suggestCandidateClockHints(slots))
         }
         if (pending.startLocal != null && pending.durationMinutes == null) {
-            return listOf("30 phút", "45 phút", "60 phút")
+            return if (en) listOf("30 mins", "45 mins", "60 mins") else listOf("30 phút", "45 phút", "60 phút")
         }
         val dur = pending.durationMinutes
         val chosen = hours.take(2)
         return when {
-            chosen.isEmpty() -> listOf("19h, học 45 phút", "20h, học 45 phút")
+            chosen.isEmpty() -> if (en) listOf("19:00, 45 mins", "20:00, 45 mins") else listOf("19h, học 45 phút", "20h, học 45 phút")
             dur != null -> chosen.map { "$it" }
-            else -> chosen.map { "$it, học 45 phút" }
+            else -> chosen.map { if (en) "$it, 45 mins" else "$it, học 45 phút" }
         }
     }
 
@@ -677,7 +767,12 @@ object WallyConversationEngine {
         return if (result.size >= 2) result else listOf("19:00", "20:00")
     }
 
-    private fun extractCleanActivityTitle(raw: String, tag: Tag?, fallbackCat: TimeCategory): String {
+    private fun extractCleanActivityTitle(
+        raw: String,
+        tag: Tag?,
+        fallbackCat: TimeCategory,
+        locale: AppLocale = AppLocale.VI
+    ): String {
         val words = raw.trim().split(' ').filter { it.isNotBlank() }
         val filtered = mutableListOf<String>()
         var skipNextDateWord = false
@@ -688,24 +783,24 @@ object WallyConversationEngine {
                 skipNextDateWord = false
                 continue
             }
-            if (i == 0 && k in setOf("xep", "hay", "giup", "dat", "len", "sap", "bo")) {
+            if (i == 0 && k in setOf("xep", "hay", "giup", "dat", "len", "sap", "bo", "schedule", "plan", "book", "arrange", "please", "add", "put")) {
                 if (k == "dat" || k == "len" || k == "sap" || k == "bo") {
                     val nextK = normalizeAscii(words.getOrNull(i + 1).orEmpty())
                     if (nextK in setOf("lich", "xep", "tri")) skipNextDateWord = true
                 }
                 continue
             }
-            if (k in setOf("giup", "cho", "minh", "toi", "buoi", "lich", "mot") && filtered.isEmpty()) continue
+            if (k in setOf("giup", "cho", "minh", "toi", "buoi", "lich", "mot", "me", "for", "a", "an", "the", "session", "time") && filtered.isEmpty()) continue
             if (k == "ngay" && normalizeAscii(words.getOrNull(i + 1).orEmpty()) in setOf("mai", "nay", "kia", "mot")) {
                 skipNextDateWord = true
                 continue
             }
-            if (k in setOf("mai", "hom", "nhe", "nha", "voi") && i >= words.lastIndex - 1) continue
+            if (k in setOf("mai", "hom", "nhe", "nha", "voi", "today", "tomorrow", "tonight", "please") && i >= words.lastIndex - 1) continue
             filtered += w
         }
         val rawTitle = filtered.joinToString(" ").trim(' ', ',', '.', ':', '-', '?')
         val out = rawTitle.replaceFirstChar { if (it.isLowerCase()) it.titlecase(vi) else it.toString() }
-        return if (out.isNotBlank()) out.take(110) else (tag?.name ?: fallbackCat.displayName)
+        return if (out.isNotBlank()) out.take(110) else (tag?.name ?: fallbackCat.localizedName(locale))
     }
 
     private fun addMinutesToHm(startHm: String, durationMinutes: Int): String {
@@ -716,9 +811,9 @@ object WallyConversationEngine {
     }
 
     private fun adjustHourForPeriod(hour: Int, period: String?): Int = when (period) {
-        "chieu", "toi" -> if (hour in 1..11) hour + 12 else hour
-        "trua" -> if (hour in 1..10) hour + 12 else hour
-        "sang", "dem" -> if (hour == 12) 0 else hour
+        "chieu", "toi", "afternoon", "evening", "night", "pm" -> if (hour in 1..11) hour + 12 else hour
+        "trua", "noon" -> if (hour in 1..10) hour + 12 else hour
+        "sang", "dem", "morning", "am" -> if (hour == 12) 0 else hour
         else -> hour
     }
 

@@ -246,7 +246,7 @@ class V1013GuardsAndRulesTest {
         val card = WallyTurnPolicy.buildCard("Học 2h, à không, 3h", out, emptyList(), 0)!!
         assertEquals("Bạn muốn ghi 2 giờ hay 3 giờ?", card.headline)
         val ui = File("src/main/java/com/timewallet/mvp/ui/screens/ChatScreen.kt").readText()
-        assertTrue(ui.contains("""text = answer.label ?: if (answer.isClarification) "Cần hỏi lại" else "Wally""""))
+        assertTrue(ui.contains("""text = answer.label ?: if (answer.isClarification) tr("Cần hỏi lại", "Clarification") else "Wally","""))
         assertTrue("headline được vẽ trước các dòng", ui.indexOf("text = answer.headline") in 1 until ui.indexOf("answer.lines.forEach"))
         val policy = File("src/main/java/com/timewallet/mvp/domain/usecase/WallyTurnPolicy.kt").readText()
         assertTrue("AI không bao giờ là nguồn của 'đã lưu': chính sách vẫn không có chuỗi 'Đã lưu'", !Regex("""(?i)\bĐã lưu\b""").containsMatchIn(policy.substringAfter("object WallyTurnPolicy")))

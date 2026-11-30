@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -11,18 +12,32 @@ object ChatAnalysisFeedback {
 
     private const val MAX_WARNINGS_SHOWN = 2
 
-    fun toastMessage(draftCount: Int, warnings: List<String>): String {
+    fun toastMessage(draftCount: Int, warnings: List<String>, locale: AppLocale = AppLocale.VI): String {
+        val en = locale == AppLocale.EN
         val distinct = warnings.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (draftCount <= 0) {
             return distinct.firstOrNull()
-                ?: "Chưa nhận diện được thời lượng. Thử: \"Học 45p, đọc sách 30p\" hoặc \"14h-15h làm việc\"."
+                ?: if (en) {
+                    "No duration recognized yet. Try: \"Study 45m, read 30m\" or \"14:00-15:00 work\"."
+                } else {
+                    "Chưa nhận diện được thời lượng. Thử: \"Học 45p, đọc sách 30p\" hoặc \"14h-15h làm việc\"."
+                }
         }
-        val base = "Đã tách $draftCount hoạt động. Bấm \"Xác nhận toàn bộ\" để lưu hàng loạt."
+        val base = if (en) {
+            val noun = if (draftCount == 1) "activity" else "activities"
+            "Extracted $draftCount $noun. Tap \"Confirm all\" to save in batch."
+        } else {
+            "Đã tách $draftCount hoạt động. Bấm \"Xác nhận toàn bộ\" để lưu hàng loạt."
+        }
         if (distinct.isEmpty()) return base
         val shown = distinct.take(MAX_WARNINGS_SHOWN).joinToString(" ")
         val more = distinct.size - MAX_WARNINGS_SHOWN
-        val suffix = if (more > 0) " (+$more lưu ý khác)" else ""
-        return "$base Lưu ý: $shown$suffix"
+        val suffix = when {
+            more <= 0 -> ""
+            en -> " (+$more more)"
+            else -> " (+$more lưu ý khác)"
+        }
+        return if (en) "$base Note: $shown$suffix" else "$base Lưu ý: $shown$suffix"
     }
 }
 
@@ -106,11 +121,29 @@ class CancelArming(
 
 /** WALLY A08: thông báo sau khi xác nhận; phân biệt "đã lưu" với "đã có sẵn, không ghi trùng". */
 object ConfirmFeedback {
-    fun message(saved: Int, skippedDuplicates: Int): String = when {
-        saved > 0 && skippedDuplicates > 0 ->
-            "Đã lưu $saved hoạt động; $skippedDuplicates hoạt động đã có sẵn nên không ghi trùng."
-        saved > 0 -> "Đã lưu nguyên tử $saved hoạt động vào sổ cái."
-        skippedDuplicates > 0 -> "Các hoạt động này đã có trong sổ cái nên không ghi trùng."
-        else -> "Không có hoạt động nào được lưu."
+    fun message(saved: Int, skippedDuplicates: Int, locale: AppLocale = AppLocale.VI): String {
+        val en = locale == AppLocale.EN
+        return when {
+            saved > 0 && skippedDuplicates > 0 ->
+                if (en) {
+                    val savedNoun = if (saved == 1) "activity" else "activities"
+                    val skippedNoun = if (skippedDuplicates == 1) "activity" else "activities"
+                    "Saved $saved $savedNoun; $skippedDuplicates $skippedNoun already existed and were skipped."
+                } else {
+                    "Đã lưu $saved hoạt động; $skippedDuplicates hoạt động đã có sẵn nên không ghi trùng."
+                }
+            saved > 0 ->
+                if (en) {
+                    val noun = if (saved == 1) "activity" else "activities"
+                    "Atomically saved $saved $noun to the ledger."
+                } else {
+                    "Đã lưu nguyên tử $saved hoạt động vào sổ cái."
+                }
+            skippedDuplicates > 0 ->
+                if (en) "These activities already exist in the ledger and were skipped."
+                else "Các hoạt động này đã có trong sổ cái nên không ghi trùng."
+            else ->
+                if (en) "No activities were saved." else "Không có hoạt động nào được lưu."
+        }
     }
 }

@@ -6,6 +6,7 @@ import com.timewallet.mvp.data.local.AiPreferences
 import com.timewallet.mvp.data.local.DbCommitOutcome
 import com.timewallet.mvp.data.local.TimeWalletDatabase
 import com.timewallet.mvp.data.local.TimerAndSettingsStore
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.AiReadPermissions
 import com.timewallet.mvp.domain.model.CategoryTimeBudget
@@ -59,7 +60,8 @@ data class FloatingChatSnapshotData(
     val budgets: List<CategoryTimeBudget>,
     val activeTimer: ActiveTimerSession?,
     val perms: AiReadPermissions,
-    val aiPrefs: AiPreferences
+    val aiPrefs: AiPreferences,
+    val locale: AppLocale = AppLocale.VI
 )
 
 data class FloatingChatTurnResult(
@@ -85,6 +87,7 @@ class WallyFloatingChatSession(
     suspend fun loadContextData(context: Context): FloatingChatSnapshotData = withContext(Dispatchers.IO) {
         val db = TimeWalletDatabase.getInstance(context)
         val store = TimerAndSettingsStore(context)
+        val loc = TimerAndSettingsStore.resolveAppLocale(context)
         FloatingChatSnapshotData(
             records = db.ledgerDao().getAllRecordsSnapshot().map { it.toDomain() },
             tags = db.tagDao().getAllSnapshot().map { it.toDomain() },
@@ -95,7 +98,8 @@ class WallyFloatingChatSession(
             budgets = db.budgetDao().getAllBudgetsSnapshot().map { it.toDomain() },
             activeTimer = store.loadActiveTimer(),
             perms = store.loadAiReadPermissions(),
-            aiPrefs = store.loadAiPreferences()
+            aiPrefs = store.loadAiPreferences(),
+            locale = loc
         )
     }
 
@@ -127,10 +131,12 @@ class WallyFloatingChatSession(
                 lastQuery = lq,
                 adaptiveContext = ac,
                 activeTags = visTags,
-                pendingDraft = pending
+                pendingDraft = pending,
+                locale = data.locale
             )
         }
     ): FloatingChatTurnResult {
+        val locale = data.locale
         val openSnapshots = currentDrafts.map { it.toOpenSnapshot() }
         val capturedEpoch = epoch.current()
         val plan = coordinator.prepareChatTurn(
@@ -147,7 +153,8 @@ class WallyFloatingChatSession(
             habits = data.habits,
             habitLogs = data.habitLogs,
             activeTimer = data.activeTimer,
-            openDrafts = openSnapshots
+            openDrafts = openSnapshots,
+            locale = locale
         )
         val pendingDraft = coordinator.currentConversationSnapshot(data.perms)?.pendingProposal
         val visibleCloudTags = if (data.perms.readLedger || data.perms.readGoals || data.perms.readTasks) {
@@ -167,16 +174,20 @@ class WallyFloatingChatSession(
             zone = zone,
             tags = data.tags,
             tasks = data.tasks,
-            openDrafts = openSnapshots
+            openDrafts = openSnapshots,
+            locale = locale
         )
 
         if (outcome.fault != null) {
             val errMsg = FloatingChatMsg(
                 isUser = false,
                 text = if (outcome.source == OutcomeSource.NOT_CONFIGURED) {
-                    "Chưa bật/cấu hình API key Wally Cloud AI trong Cài đặt. Bạn có thể mở app để nhập API key hoặc dùng To-do nhanh ở Bảng điều khiển."
+                    locale.tr(
+                        "Chưa bật/cấu hình API key Wally Cloud AI trong Cài đặt. Bạn có thể mở app để nhập API key hoặc dùng To-do nhanh ở Bảng điều khiển.",
+                        "Wally Cloud AI is not enabled or missing an API key in Settings. Open the app to configure it or use Quick To-do."
+                    )
                 } else {
-                    outcome.fault.messageVi
+                    outcome.fault.localizedMessage(locale)
                 }
             )
             return FloatingChatTurnResult(errMsg, currentDrafts, outcome)
@@ -206,7 +217,8 @@ class WallyFloatingChatSession(
                         activeTimer = data.activeTimer,
                         budgets = data.budgets,
                         tags = data.tags,
-                        goals = data.goals
+                        goals = data.goals,
+                        locale = locale
                     )
                 }
             }
@@ -223,7 +235,8 @@ class WallyFloatingChatSession(
             outcome = outcome,
             answers = answers,
             pendingDrafts = mergedDrafts.size,
-            allowAdvisoryCard = outcome.usedAdaptiveContext
+            allowAdvisoryCard = outcome.usedAdaptiveContext,
+            locale = locale
         )
 
         val replyText = when {
@@ -233,12 +246,16 @@ class WallyFloatingChatSession(
                 card.notes.forEach { append('\n').append(it) }
             }
             !outcome.reply.isNullOrBlank() -> outcome.reply
-            outcome.tagAssignmentProposals.isNotEmpty() ->
-                "Wally đã đối chiếu phiên cần cập nhật Tag bên dưới — kiểm tra rồi bấm ✓ Duyệt gắn Tag."
-            newDrafts.isNotEmpty() ->
-                "Wally đã chuẩn bị ${newDrafts.size} hoạt động bên dưới — kiểm tra Tag/giờ và bấm ✓ Xác nhận."
+            outcome.tagAssignmentProposals.isNotEmpty() -> locale.tr(
+                "Wally đã đối chiếu phiên cần cập nhật Tag bên dưới — kiểm tra rồi bấm ✓ Duyệt gắn Tag.",
+                "Wally matched the session for a tag update below — review and tap ✓ Apply tag."
+            )
+            newDrafts.isNotEmpty() -> locale.tr(
+                "Wally đã chuẩn bị ${newDrafts.size} hoạt động bên dưới — kiểm tra Tag/giờ và bấm ✓ Xác nhận.",
+                "Wally prepared ${newDrafts.size} entries below — check tag/time and tap ✓ Confirm."
+            )
             outcome.warnings.isNotEmpty() -> outcome.warnings.first()
-            else -> GeminiProposalClient.SAFE_FALLBACK_WARNING_VI
+            else -> GeminiProposalClient.safeFallbackWarning(locale)
         }
 
         val msg = FloatingChatMsg(
@@ -356,6 +373,7 @@ class WallyFloatingChatSession(
         nowEpochMs: Long = System.currentTimeMillis()
     ): FloatingChatMsg {
         val appContext = context.applicationContext
+        val loc = TimerAndSettingsStore.resolveAppLocale(appContext)
         val db = TimeWalletDatabase.getInstance(appContext)
         val res = db.ledgerDao().updateRecordTagTransactionally(
             recordId = proposal.recordId,
@@ -364,7 +382,7 @@ class WallyFloatingChatSession(
         )
         if (res != DbCommitOutcome.Saved) {
             val reason = (res as? DbCommitOutcome.InvalidEntityRejected)?.reason
-                ?: "Không thể cập nhật Tag cho phiên này."
+                ?: loc.tr("Không thể cập nhật Tag cho phiên này.", "Could not update the tag for this entry.")
             return FloatingChatMsg(isUser = false, text = reason)
         }
         val freshData = loadContextData(appContext)
@@ -391,7 +409,8 @@ class WallyFloatingChatSession(
             activeTimer = freshData.activeTimer,
             zone = zone,
             nowEpochMs = nowEpochMs,
-            wasUndone = false
+            wasUndone = false,
+            locale = freshData.locale
         )
         val summaryText = buildString {
             append(ans.headline)
@@ -412,6 +431,7 @@ class WallyFloatingChatSession(
         nowEpochMs: Long = System.currentTimeMillis()
     ): FloatingChatMsg {
         val appContext = context.applicationContext
+        val loc = TimerAndSettingsStore.resolveAppLocale(appContext)
         val db = TimeWalletDatabase.getInstance(appContext)
         val res = db.ledgerDao().updateRecordTagTransactionally(
             recordId = token.recordId,
@@ -420,7 +440,7 @@ class WallyFloatingChatSession(
         )
         if (res != DbCommitOutcome.Saved) {
             val reason = (res as? DbCommitOutcome.InvalidEntityRejected)?.reason
-                ?: "Không thể hoàn tác Tag."
+                ?: loc.tr("Không thể hoàn tác Tag.", "Could not undo tag change.")
             return FloatingChatMsg(isUser = false, text = reason)
         }
         val freshData = loadContextData(appContext)
@@ -433,7 +453,8 @@ class WallyFloatingChatSession(
             activeTimer = freshData.activeTimer,
             zone = zone,
             nowEpochMs = nowEpochMs,
-            wasUndone = true
+            wasUndone = true,
+            locale = freshData.locale
         )
         val summaryText = buildString {
             append(ans.headline)

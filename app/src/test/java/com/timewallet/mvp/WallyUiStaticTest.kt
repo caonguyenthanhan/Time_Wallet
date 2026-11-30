@@ -72,7 +72,7 @@ class WallyUiStaticTest {
         // v1.1.0: chip dùng chung (ChoiceChip) nằm trong PersonalScreens.kt; form dùng nó cho mọi lựa chọn.
         assertTrue(sheet.contains("ChoiceChip(") && src("PersonalScreens.kt").contains("minimumInteractiveComponentSize()"))
         assertTrue(sheet.contains("imePadding()") && sheet.contains("navigationBarsPadding()"))
-        assertTrue(src("OverviewScreen.kt").contains("onClickLabel = \"Thêm giờ thủ công\""))
+        assertTrue(src("OverviewScreen.kt").contains("onClickLabel = tr(\"Thêm giờ thủ công\", \"Log time manually\")"))
     }
 
     @Test

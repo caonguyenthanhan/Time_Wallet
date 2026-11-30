@@ -5,6 +5,7 @@ import com.timewallet.mvp.domain.model.CategoryTimeBudget
 import com.timewallet.mvp.domain.model.Goal
 import com.timewallet.mvp.domain.model.LedgerRecord
 import com.timewallet.mvp.data.ai.GuardUnavailableException
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.usecase.AiFault
 import com.timewallet.mvp.domain.usecase.AnalysisEpoch
 import com.timewallet.mvp.domain.usecase.CancelArming
@@ -175,21 +176,30 @@ class WallyChatRunner(
                         if (outcome.fault == null && (newDrafts.isNotEmpty() || cur.tagAssignmentProposals.isNotEmpty() || producedCard)) {
                             onChatTurnApplied(text, state.value)
                         }
+                        val loc = state.value.resolvedLocale
                         if (outcome.fault == null && newDrafts.isNotEmpty()) {
-                            toast(ChatAnalysisFeedback.toastMessage(newDrafts.size, effective.warnings))
+                            toast(ChatAnalysisFeedback.toastMessage(newDrafts.size, effective.warnings, loc))
                         } else if (outcome.fault == null && cur.tagAssignmentProposals.isNotEmpty()) {
-                            toast("Wally đã chuẩn bị đề xuất gắn Tag — bấm Duyệt để áp dụng.")
+                            toast(
+                                if (loc == AppLocale.EN) "Wally prepared a tag update proposal — tap Apply to confirm."
+                                else "Wally đã chuẩn bị đề xuất gắn Tag — bấm Duyệt để áp dụng."
+                            )
                         } else if (outcome.fault == null && !producedCard) {
-                            toast(ChatAnalysisFeedback.toastMessage(0, effective.warnings))
+                            toast(ChatAnalysisFeedback.toastMessage(0, effective.warnings, loc))
                         }
                         return
                     }
                     Step.RETRY -> {
                         // Sổ cái/timer/ngân sách đổi giữa lúc tính và lúc áp: tính lại (ngoài luồng chính) trên ảnh chụp mới.
                         if (++attempts >= MAX_RECOMPUTE) {
+                            val en = state.value.resolvedLocale == AppLocale.EN
                             effective = outcome.copy(
                                 queries = emptyList(),
-                                warnings = outcome.warnings + "Sổ cái đang thay đổi liên tục nên chưa tính được số liệu. Hãy hỏi lại."
+                                warnings = outcome.warnings + if (en) {
+                                    "The ledger is changing continuously so figures couldn't be computed. Please ask again."
+                                } else {
+                                    "Sổ cái đang thay đổi liên tục nên chưa tính được số liệu. Hãy hỏi lại."
+                                }
                             )
                         }
                     }

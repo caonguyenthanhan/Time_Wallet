@@ -331,8 +331,9 @@ class V200ArchitectureAndFeatureTest {
         val sched = File("src/main/java/com/timewallet/mvp/ui/screens/ScheduleCalendarView.kt").readText()
 
         assertTrue(vm.contains("if (!s.aiReadPermissions.readTasks)"))
-        assertTrue(vm.contains("if (!_uiState.value.aiReadPermissions.readTasks)"))
-        assertTrue(sched.contains("onClickLabel = \"Về hôm nay\""))
+        val planIdx = vm.indexOf("fun analyzeTodoPlanWithWally()")
+        assertTrue(planIdx > 0 && vm.substring(planIdx, minOf(vm.length, planIdx + 600)).contains("aiReadPermissions.readTasks"))
+        assertTrue(sched.contains("onClickLabel = tr(\"Về hôm nay\""))
         assertTrue(sched.contains("＋ Ghi mới hoạt động"))
 
         val comp = File("src/main/java/com/timewallet/mvp/ui/screens/ComponentsAndDialogs.kt").readText()

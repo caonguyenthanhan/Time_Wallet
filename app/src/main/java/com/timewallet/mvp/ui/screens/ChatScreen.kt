@@ -79,6 +79,8 @@ import com.timewallet.mvp.domain.usecase.ChatHistoryEntry
 import com.timewallet.mvp.domain.usecase.LedgerAnalyticsCalculator
 import com.timewallet.mvp.domain.usecase.LedgerValidator
 import com.timewallet.mvp.ui.EditableProposalDraft
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletBg
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletClarificationBg
@@ -184,11 +186,21 @@ fun ChatScreen(
     onDismissTagAssignment: (String) -> Unit = {},
     onUndoTagAssignment: (TagAssignmentUndoToken) -> Unit = {}
 ) {
+    val appLocale = LocalAppLocale.current
     // v1.0.11: ba gợi ý ngắn thay cho năm chip; câu đầy đủ vẫn được điền vào ô nhập để người dùng xem/sửa trước khi gửi.
     val examples = listOf(
-        "Ghi hoạt động" to "Từ 8h đến 9h30 làm dự án, đọc sách 45 phút, chạy bộ 30 phút, ăn trưa 30 phút, nghỉ ngơi 20 phút",
-        "Hôm nay dùng bao nhiêu?" to "Hôm nay tôi đã dùng bao nhiêu giờ?",
-        "So với tuần trước" to "So sánh tuần này với tuần trước"
+        tr("Ghi hoạt động", "Log activities") to tr(
+            "Từ 8h đến 9h30 làm dự án, đọc sách 45 phút, chạy bộ 30 phút, ăn trưa 30 phút, nghỉ ngơi 20 phút",
+            "Work on project 8am to 9:30am, read 45 mins, run 30 mins, lunch 30 mins, rest 20 mins"
+        ),
+        tr("Hôm nay dùng bao nhiêu?", "How much time today?") to tr(
+            "Hôm nay tôi đã dùng bao nhiêu giờ?",
+            "How many hours have I logged today?"
+        ),
+        tr("So với tuần trước", "Compare to last week") to tr(
+            "So sánh tuần này với tuần trước",
+            "Compare this week with last week"
+        )
     )
     val context = LocalContext.current
 
@@ -263,7 +275,7 @@ fun ChatScreen(
                     )
                     Column {
                         Text(text = "Wally", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk, maxLines = 1, softWrap = false)
-                        Text(text = "Trợ lý thời gian", fontSize = 12.sp, color = WalletMuted, maxLines = 1, softWrap = false)
+                        Text(text = tr("Trợ lý thời gian", "Time assistant"), fontSize = 12.sp, color = WalletMuted, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -276,13 +288,13 @@ fun ChatScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
                             .background(WalletDangerBg)
-                            .walletClickable(onClickLabel = "Xóa lịch sử trò chuyện") {
+                            .walletClickable(onClickLabel = tr("Xóa lịch sử trò chuyện", "Clear chat history")) {
                                 showClearHistoryConfirm = true
                             }
                             .padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "Xóa lịch sử",
+                            text = tr("Xóa lịch sử", "Clear chat"),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WalletDangerText,
@@ -292,9 +304,9 @@ fun ChatScreen(
                 }
                 if (!embeddedInOverlay) {
                     val modeText = if (aiPreferences.optInEnabled && aiPreferences.apiKey.isNotBlank()) {
-                        "AI sẵn sàng"
+                        tr("AI sẵn sàng", "AI ready")
                     } else {
-                        "Chưa cấu hình AI"
+                        tr("Chưa cấu hình AI", "AI not configured")
                     }
                     Box(
                         modifier = Modifier
@@ -302,7 +314,7 @@ fun ChatScreen(
                             .clip(RoundedCornerShape(14.dp))
                             .background(WalletSoftNeutral)
                             .border(1.dp, WalletStroke, RoundedCornerShape(14.dp))
-                            .walletClickable(onClickLabel = "Mở cấu hình AI", onClick = onOpenAiSettings)
+                            .walletClickable(onClickLabel = tr("Mở cấu hình AI", "Open AI settings"), onClick = onOpenAiSettings)
                             .padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
                         Row(
@@ -326,11 +338,11 @@ fun ChatScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
                             .background(WalletMintTint)
-                            .walletClickable(onClickLabel = "Xem giới thiệu Time Wallet") { onOpenAppIntro() }
+                            .walletClickable(onClickLabel = tr("Xem giới thiệu Time Wallet", "View Time Wallet guide")) { onOpenAppIntro() }
                             .padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "Hướng dẫn",
+                            text = tr("Hướng dẫn", "Guide"),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WalletMintAccent,
@@ -344,6 +356,8 @@ fun ChatScreen(
             WallyModelModeSelector(
                 currentModelName = aiPreferences.modelName,
                 onSelectPreset = onSelectWallyPreset,
+                baseUrl = aiPreferences.baseUrl,
+                onOpenAiSettings = onOpenAiSettings,
                 compact = true,
                 modifier = Modifier.padding(bottom = 6.dp)
             )
@@ -374,14 +388,17 @@ fun ChatScreen(
                         contentDescription = null
                     )
                     Text(
-                        text = "Hôm nay của bạn thế nào?",
+                        text = tr("Hôm nay của bạn thế nào?", "How is your day going?"),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletInk,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Nhắn tự nhiên để hỏi lịch, nhờ gợi ý hoặc ghi hoạt động — bạn luôn duyệt trước khi lưu.",
+                        text = tr(
+                            "Nhắn tự nhiên để hỏi lịch, nhờ gợi ý hoặc ghi hoạt động — bạn luôn duyệt trước khi lưu.",
+                            "Ask about your time, plan your day, or log activities naturally — you always review before saving."
+                        ),
                         fontSize = 12.5.sp,
                         color = WalletMuted,
                         textAlign = TextAlign.Center,
@@ -401,7 +418,7 @@ fun ChatScreen(
                                     .clip(RoundedCornerShape(100.dp))
                                     .background(WalletMintTint)
                                     .border(1.dp, WalletStroke, RoundedCornerShape(100.dp))
-                                    .walletClickable(onClickLabel = "Dùng mẫu $shortTitle") {
+                                    .walletClickable(onClickLabel = tr("Dùng mẫu $shortTitle", "Use prompt $shortTitle")) {
                                         suppressedInFlightRaw = null
                                         onApplyExample(fullPrompt)
                                     }
@@ -422,11 +439,11 @@ fun ChatScreen(
                                 .clip(RoundedCornerShape(100.dp))
                                 .background(WalletCardBg)
                                 .border(1.dp, WalletStroke, RoundedCornerShape(100.dp))
-                                .walletClickable(onClickLabel = "Ghi thủ công", onClick = onManualEntry)
+                                .walletClickable(onClickLabel = tr("Ghi thủ công", "Manual entry"), onClick = onManualEntry)
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
                             Text(
-                                text = "+ Ghi thủ công",
+                                text = tr("+ Ghi thủ công", "+ Manual log"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = WalletInk,
@@ -450,7 +467,7 @@ fun ChatScreen(
                                 text = entry.headline,
                                 maxWidth = maxBubbleWidth,
                                 timeText = entry.timeText.ifBlank { null },
-                                statusText = entry.label ?: "Wally đã xem ✓✓",
+                                statusText = entry.label ?: tr("Wally đã xem ✓✓", "Seen by Wally ✓✓"),
                                 isRead = true,
                                 canResubmit = !isAnalyzing,
                                 onCopy = { textToCopy ->
@@ -513,10 +530,10 @@ fun ChatScreen(
                 if (showLiveUserBubble) {
                     lastUserMessage?.let { sentText ->
                         val statusLabel = when {
-                            isAnalyzing -> "Đã gửi ✓"
-                            chatAnswer != null || proposals.isNotEmpty() -> "Wally đã xem ✓✓"
-                            chatFault != null -> "Đã gửi"
-                            else -> "Đã gửi ✓"
+                            isAnalyzing -> tr("Đã gửi ✓", "Sent ✓")
+                            chatAnswer != null || proposals.isNotEmpty() -> tr("Wally đã xem ✓✓", "Seen by Wally ✓✓")
+                            chatFault != null -> tr("Đã gửi", "Sent")
+                            else -> tr("Đã gửi ✓", "Sent ✓")
                         }
                         UserBubble(
                             bubbleKey = "live_${sentText.hashCode()}",
@@ -548,13 +565,13 @@ fun ChatScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         WallyTypingDots()
                         Text(
-                            text = "Wally đang soạn…",
+                            text = tr("Wally đang soạn…", "Wally is thinking…"),
                             fontSize = 12.5.sp,
                             color = WalletMuted,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         TextButton(onClick = onCancelAnalysis, enabled = cancelArmed, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("Hủy", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Hủy", "Cancel"), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -580,15 +597,22 @@ fun ChatScreen(
                             size = 16.dp
                         )
                         Text(
-                            text = if (lastAnalysisSource == OutcomeSource.NOT_CONFIGURED) "Wally chưa được cấu hình AI" else "Wally chưa trả lời được",
+                            text = if (lastAnalysisSource == OutcomeSource.NOT_CONFIGURED) {
+                                tr("Wally chưa được cấu hình AI", "Wally AI is not configured")
+                            } else {
+                                tr("Wally chưa trả lời được", "Wally could not reply")
+                            },
                             fontSize = 12.sp, fontWeight = FontWeight.Bold, color = WalletMuted
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = chatFault.messageVi, fontSize = 13.5.sp, color = WalletInk, lineHeight = 19.sp)
+                    Text(text = chatFault.localizedMessage(appLocale), fontSize = 13.5.sp, color = WalletInk, lineHeight = 19.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Nội dung bạn nhập được giữ nguyên; không có bản ghi nào bị thay đổi.",
+                        text = tr(
+                            "Nội dung bạn nhập được giữ nguyên; không có bản ghi nào bị thay đổi.",
+                            "Your input is preserved; no records were modified."
+                        ),
                         fontSize = 12.sp, color = WalletMuted, lineHeight = 17.sp
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -597,11 +621,11 @@ fun ChatScreen(
                                 onClick = onOpenAiSettings,
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
-                                    .semantics { contentDescription = "Mở cấu hình ⚙" }
+                                    .semantics { contentDescription = appLocale.tr("Mở cấu hình AI", "Open AI settings") }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     GlyphIcon(WalletGlyph.SETTINGS, color = WalletMint, size = 14.dp)
-                                    Text("Mở cấu hình", fontSize = 13.sp)
+                                    Text(tr("Mở cấu hình", "Open settings"), fontSize = 13.sp)
                                 }
                             }
                         }
@@ -617,10 +641,10 @@ fun ChatScreen(
                                     onAnalyzeClick()
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp)
-                            ) { Text("Thử lại", fontSize = 13.sp) }
+                            ) { Text(tr("Thử lại", "Retry"), fontSize = 13.sp) }
                         }
-                        TextButton(onClick = onManualEntry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Ghi thủ công", fontSize = 13.sp) }
-                        TextButton(onClick = onDismissError, modifier = Modifier.heightIn(min = 48.dp)) { Text("Đóng", fontSize = 13.sp) }
+                        TextButton(onClick = onManualEntry, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Ghi thủ công", "Manual log"), fontSize = 13.sp) }
+                        TextButton(onClick = onDismissError, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Đóng", "Close"), fontSize = 13.sp) }
                     }
                 }
             }
@@ -631,10 +655,13 @@ fun ChatScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .walletClickable(onClickLabel = "Nhập lại khóa API trong cấu hình", onClick = onOpenAiSettings)
+                            .walletClickable(onClickLabel = tr("Nhập lại khóa API trong cấu hình", "Re-enter API key in settings"), onClick = onOpenAiSettings)
                     ) {
                         Text(
-                            text = "Khóa API đã lưu không đọc được trên thiết bị này. Chạm để nhập lại trong ⚙. Các tính năng còn lại vẫn dùng bình thường.",
+                            text = tr(
+                                "Khóa API đã lưu không đọc được trên thiết bị này. Chạm để nhập lại trong ⚙. Các tính năng còn lại vẫn dùng bình thường.",
+                                "Saved API key could not be unlocked on this device. Tap to re-enter in Settings. Other features still work."
+                            ),
                             fontSize = 12.5.sp, color = WalletMicroText, lineHeight = 18.sp
                         )
                     }
@@ -680,7 +707,7 @@ fun ChatScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "✦ Gắn Tag cho phiên đã lưu · chờ bạn duyệt",
+                                    text = tr("✦ Gắn Tag cho phiên đã lưu · chờ bạn duyệt", "✦ Assign Tag to logged session · needs review"),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = WalletMintAccent
@@ -696,14 +723,16 @@ fun ChatScreen(
                                     fontSize = 12.5.sp,
                                     color = WalletMuted
                                 )
+                                val prevTagLabel = assign.previousTagName ?: tr("Chưa gắn Tag", "Untagged")
+                                val nextTagLabel = assign.newTagName ?: tr("Không gắn Tag", "No tag")
                                 Text(
-                                    text = "Tag: ${assign.previousTagName ?: "Chưa gắn Tag"} → ${assign.newTagName ?: "Không gắn Tag"}",
+                                    text = "Tag: $prevTagLabel → $nextTagLabel",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = WalletInk
                                 )
                                 Text(
-                                    text = "Chưa thay đổi dữ liệu cho tới khi bạn bấm Duyệt.",
+                                    text = tr("Chưa thay đổi dữ liệu cho tới khi bạn bấm Duyệt.", "Nothing changes until you tap Approve."),
                                     fontSize = 11.5.sp,
                                     color = WalletMuted
                                 )
@@ -717,7 +746,7 @@ fun ChatScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.heightIn(min = 44.dp)
                                     ) {
-                                        Text("Bỏ", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = WalletMuted)
+                                        Text(tr("Bỏ", "Dismiss"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = WalletMuted)
                                     }
                                     Spacer(modifier = Modifier.weight(1f))
                                     Button(
@@ -726,7 +755,7 @@ fun ChatScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.heightIn(min = 44.dp)
                                     ) {
-                                        Text("✓ Duyệt gắn Tag", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                        Text(tr("✓ Duyệt gắn Tag", "✓ Apply Tag"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -770,7 +799,7 @@ fun ChatScreen(
                         onApplyExample(fullSentence)
                     }
                 }
-                SuggestionChip(text = "＋ Ghi thủ công", onClick = onManualEntry)
+                SuggestionChip(text = tr("＋ Ghi thủ công", "＋ Manual log"), onClick = onManualEntry)
             }
         }
 
@@ -803,7 +832,7 @@ fun ChatScreen(
                 ) {
                     if (composerText.isEmpty()) {
                         Text(
-                            text = "Kể tiếp ngày của bạn…",
+                            text = tr("Kể tiếp ngày của bạn…", "Share what you did or ask Wally…"),
                             fontSize = 14.sp,
                             color = WalletMuted,
                             maxLines = 1,
@@ -827,8 +856,8 @@ fun ChatScreen(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(CircleShape)
-                            .semantics { contentDescription = "Clean · Xóa nhập liệu"; role = Role.Button }
-                            .clickable(onClickLabel = "Xóa nội dung đang nhập") { showCleanChatConfirm = true },
+                            .semantics { contentDescription = appLocale.tr("Clean · Xóa nhập liệu", "Clear text input"); role = Role.Button }
+                            .clickable(onClickLabel = tr("Xóa nội dung đang nhập", "Clear typed text")) { showCleanChatConfirm = true },
                         contentAlignment = Alignment.Center
                     ) {
                         GlyphIcon(WalletGlyph.ERASER, color = WalletMuted, size = 18.dp)
@@ -848,7 +877,7 @@ fun ChatScreen(
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
                             .size(44.dp)
-                            .semantics { contentDescription = "Hủy yêu cầu đang gửi" }
+                            .semantics { contentDescription = appLocale.tr("Hủy yêu cầu đang gửi", "Cancel active request") }
                     ) {
                         GlyphIcon(WalletGlyph.STOP, color = Color.White, size = 20.dp)
                     }
@@ -876,7 +905,7 @@ fun ChatScreen(
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
                             .size(44.dp)
-                            .semantics { contentDescription = "Gửi cho Wally" }
+                            .semantics { contentDescription = appLocale.tr("Gửi cho Wally", "Send to Wally") }
                     ) {
                         GlyphIcon(
                             glyph = WalletGlyph.SEND,
@@ -891,10 +920,13 @@ fun ChatScreen(
             AlertDialog(
                 onDismissRequest = { showClearHistoryConfirm = false },
                 containerColor = WalletCardBg,
-                title = { Text("Xóa lịch sử trò chuyện?", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+                title = { Text(tr("Xóa lịch sử trò chuyện?", "Clear chat history?"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
                 text = {
                     Text(
-                        "Các bong bóng hội thoại trước đây với Wally sẽ được dọn sạch. Dữ liệu hoạt động đã lưu trong sổ cái không bị ảnh hưởng.",
+                        tr(
+                            "Các bong bóng hội thoại trước đây với Wally sẽ được dọn sạch. Dữ liệu hoạt động đã lưu trong sổ cái không bị ảnh hưởng.",
+                            "Past conversation bubbles with Wally will be cleared. Your saved ledger records remain untouched."
+                        ),
                         fontSize = 12.5.sp,
                         color = WalletMuted
                     )
@@ -907,12 +939,12 @@ fun ChatScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = WalletDangerSolid, contentColor = Color.White)
                     ) {
-                        Text("Xóa lịch sử", fontWeight = FontWeight.Bold)
+                        Text(tr("Xóa lịch sử", "Clear history"), fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showClearHistoryConfirm = false }) {
-                        Text("Giữ lại", color = WalletMuted)
+                        Text(tr("Giữ lại", "Keep"), color = WalletMuted)
                     }
                 }
             )
@@ -921,10 +953,13 @@ fun ChatScreen(
             AlertDialog(
                 onDismissRequest = { showCleanChatConfirm = false },
                 containerColor = WalletCardBg,
-                title = { Text("Xóa nội dung đang nhập?", fontWeight = FontWeight.ExtraBold, color = WalletInk) },
+                title = { Text(tr("Xóa nội dung đang nhập?", "Clear message draft?"), fontWeight = FontWeight.ExtraBold, color = WalletInk) },
                 text = {
                     Text(
-                        "Câu nháp đang gõ ở Wally sẽ bị xóa sạch để bắt đầu nhập mới.",
+                        tr(
+                            "Câu nháp đang gõ ở Wally sẽ bị xóa sạch để bắt đầu nhập mới.",
+                            "Your current typed text will be cleared so you can start fresh."
+                        ),
                         fontSize = 12.5.sp,
                         color = WalletMuted
                     )
@@ -936,11 +971,11 @@ fun ChatScreen(
                             onCleanChatInput()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = WalletDangerSolid, contentColor = Color.White)
-                    ) { Text("Xóa nhập liệu", fontWeight = FontWeight.Bold) }
+                    ) { Text(tr("Xóa nhập liệu", "Clear text"), fontWeight = FontWeight.Bold) }
                 },
                 dismissButton = {
                     TextButton(onClick = { showCleanChatConfirm = false }) {
-                        Text("Giữ lại", color = WalletMuted)
+                        Text(tr("Giữ lại", "Keep"), color = WalletMuted)
                     }
                 }
             )
@@ -977,12 +1012,13 @@ private fun WallyBubble(
 /** Chỉ báo đang gõ: 3 chấm nảy nối tiếp nhau trong bong bóng của Wally. */
 @Composable
 private fun WallyTypingDots(modifier: Modifier = Modifier) {
+    val appLocale = LocalAppLocale.current
     val reduceMotion = com.timewallet.mvp.ui.theme.WalletReduceMotion
     val transition = if (!reduceMotion) rememberInfiniteTransition(label = "wallyTypingDots") else null
     Row(
         modifier = modifier
             .padding(vertical = 4.dp)
-            .semantics { contentDescription = "Wally đang soạn câu trả lời" },
+            .semantics { contentDescription = appLocale.tr("Wally đang soạn câu trả lời", "Wally is composing a reply") },
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1028,6 +1064,7 @@ private fun UserBubble(
     onCopy: (String) -> Unit = {},
     onSubmitEdited: (String) -> Unit = {}
 ) {
+    val appLocale = LocalAppLocale.current
     var editing by remember(bubbleKey, text) { mutableStateOf(false) }
     var draftText by remember(bubbleKey, text) { mutableStateOf(text) }
 
@@ -1060,26 +1097,26 @@ private fun UserBubble(
                     )
                 }
                 Text(
-                    text = "Copy",
+                    text = tr("Chép", "Copy"),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = WalletMuted,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .semantics { contentDescription = "Sao chép prompt" }
-                        .walletClickable(onClickLabel = "Sao chép prompt") { onCopy(text) }
+                        .semantics { contentDescription = appLocale.tr("Sao chép prompt", "Copy prompt") }
+                        .walletClickable(onClickLabel = tr("Sao chép prompt", "Copy prompt")) { onCopy(text) }
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 )
                 if (canResubmit) {
                     Text(
-                        text = "Sửa",
+                        text = tr("Sửa", "Edit"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = WalletMintAccent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .semantics { contentDescription = "Chỉnh sửa prompt" }
-                            .walletClickable(onClickLabel = "Chỉnh sửa prompt") {
+                            .semantics { contentDescription = appLocale.tr("Chỉnh sửa prompt", "Edit prompt") }
+                            .walletClickable(onClickLabel = tr("Chỉnh sửa prompt", "Edit prompt")) {
                                 draftText = text
                                 editing = true
                             }
@@ -1101,7 +1138,7 @@ private fun UserBubble(
                     OutlinedTextField(
                         value = draftText,
                         onValueChange = { draftText = it },
-                        label = { Text("Sửa prompt", fontSize = 11.5.sp) },
+                        label = { Text(tr("Sửa prompt", "Edit prompt"), fontSize = 11.5.sp) },
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
@@ -1117,7 +1154,7 @@ private fun UserBubble(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("Revert changes", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = WalletMuted)
+                                Text(tr("Hoàn tác", "Revert"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = WalletMuted)
                             }
                         }
                         TextButton(
@@ -1127,7 +1164,7 @@ private fun UserBubble(
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Text("Hủy", fontSize = 11.5.sp, color = WalletMuted)
+                            Text(tr("Hủy", "Cancel"), fontSize = 11.5.sp, color = WalletMuted)
                         }
                         Button(
                             onClick = {
@@ -1142,7 +1179,7 @@ private fun UserBubble(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("Phân tích lại", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Phân tích lại", "Analyze again"), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1186,6 +1223,7 @@ private fun CompactProposalBatchCard(
     tags: List<com.timewallet.mvp.domain.model.Tag> = emptyList(),
     tagSuggestions: List<com.timewallet.mvp.domain.model.Tag> = emptyList()
 ) {
+    val appLocale = LocalAppLocale.current
     // Tách rõ thời lượng có mốc giờ, chưa gắn giờ và dự kiến — không gộp thành 1 tổng gây hiểu nhầm
     val timedMinutes = proposals
         .filter { !it.isFuturePlanned && it.startLocal.isNotBlank() && it.endLocal.isNotBlank() }
@@ -1201,7 +1239,7 @@ private fun CompactProposalBatchCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = WalletCardBg),
-        border = BorderStroke(1.dp, WalletStroke),
+        border = BorderStroke(1.2.dp, WalletMint.copy(alpha = 0.45f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(modifier = Modifier.padding(13.dp)) {
@@ -1212,7 +1250,10 @@ private fun CompactProposalBatchCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "✦ ${proposals.size} hoạt động đề xuất · chờ bạn xác nhận",
+                    text = tr(
+                        "✦ ${proposals.size} hoạt động đề xuất · chờ bạn xác nhận",
+                        "✦ ${proposals.size} proposed entries · needs confirmation"
+                    ),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletInk,
@@ -1222,7 +1263,7 @@ private fun CompactProposalBatchCard(
                 )
 
                 Text(
-                    text = "Bỏ hết",
+                    text = tr("Bỏ hết", "Discard all"),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = WalletMuted,
@@ -1230,13 +1271,13 @@ private fun CompactProposalBatchCard(
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(6.dp))
                         .semantics { role = Role.Button }
-                        .clickable(onClickLabel = "Bỏ hết đề xuất đang chờ", onClick = onClearAll)
+                        .clickable(onClickLabel = tr("Bỏ hết đề xuất đang chờ", "Discard all pending proposals"), onClick = onClearAll)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
 
             Text(
-                text = "Chưa lưu vào sổ cho tới khi bạn bấm Xác nhận.",
+                text = tr("Chưa lưu vào sổ cho tới khi bạn bấm Xác nhận.", "Not saved to ledger until you tap Confirm."),
                 fontSize = 12.sp,
                 color = WalletMuted
             )
@@ -1254,7 +1295,7 @@ private fun CompactProposalBatchCard(
                             .padding(horizontal = 7.dp, vertical = 2.5.dp)
                     ) {
                         Text(
-                            text = "Có giờ: ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(timedMinutes * 60L)}",
+                            text = tr("Có giờ", "Timed") + ": ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(timedMinutes * 60L, appLocale)}",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMint
@@ -1269,7 +1310,7 @@ private fun CompactProposalBatchCard(
                             .padding(horizontal = 7.dp, vertical = 2.5.dp)
                     ) {
                         Text(
-                            text = "Chưa gắn giờ: ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(untimedMinutes * 60L)}",
+                            text = tr("Chưa gắn giờ", "Untimed") + ": ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(untimedMinutes * 60L, appLocale)}",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMuted
@@ -1284,7 +1325,7 @@ private fun CompactProposalBatchCard(
                             .padding(horizontal = 7.dp, vertical = 2.5.dp)
                     ) {
                         Text(
-                            text = "Dự kiến: ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(plannedMinutes * 60L)}",
+                            text = tr("Dự kiến", "Planned") + ": ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(plannedMinutes * 60L, appLocale)}",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletWarningText
@@ -1302,12 +1343,12 @@ private fun CompactProposalBatchCard(
                 val isExpanded = expandedProposalId == item.id
                 val cat = TimeCategory.fromKeyOrDefault(item.categoryKey)
                 val hasTime = item.startLocal.isNotBlank() && item.endLocal.isNotBlank()
-                val durationStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(item.durationMinutes * 60L)
+                val durationStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(item.durationMinutes * 60L, appLocale)
                 // Thông tin tĩnh ("thông tin chết") đặt liền sau thời lượng, tách bạch khỏi cụm 3 nút icon hành động.
                 val deadStatusLabel = when {
-                    item.isFuturePlanned -> "Đã nhận dự kiến"
-                    hasTime -> "Đã nhận có giờ"
-                    else -> "Chưa gắn giờ"
+                    item.isFuturePlanned -> tr("Đã nhận dự kiến", "Captured as planned")
+                    hasTime -> tr("Đã nhận có giờ", "Captured timed")
+                    else -> tr("Chưa gắn giờ", "Untimed")
                 }
                 val timeWindowText = when {
                     hasTime -> "${item.startLocal}–${item.endLocal}"
@@ -1355,14 +1396,15 @@ private fun CompactProposalBatchCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val itemTag = item.tagId?.let { id -> tags.firstOrNull { !it.isArchived && it.id == id } }
+                            val wasteLabel = tr("Lãng phí", "Waste")
                             Text(
                                 // v1.1.0: 🏷 = đề xuất đã khớp một Tag của bạn (khớp xác định theo tên, không do AI); nhóm theo Tag.
                                 text = buildString {
-                                    append(cat.displayName)
+                                    append(cat.localizedName(appLocale))
                                     if (itemTag != null) append(" · 🏷 ${itemTag.name}")
                                     else if (item.tagId != null) append(" 🏷")
                                     if (timeWindowText != null) append(" · $timeWindowText")
-                                    if (item.isMarkedWaste) append(" · Lãng phí")
+                                    if (item.isMarkedWaste) append(" · $wasteLabel")
                                 },
                                 fontSize = 11.5.sp,
                                 color = if (hasTime) WalletMintAccent else WalletMuted,
@@ -1380,7 +1422,7 @@ private fun CompactProposalBatchCard(
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(WalletMintSoft)
-                                    .semantics { contentDescription = "Xác nhận đề xuất này"; role = Role.Button }
+                                    .semantics { contentDescription = appLocale.tr("Xác nhận đề xuất này", "Confirm this entry"); role = Role.Button }
                                     .clickable { onConfirmSingle(item.id) }
                                     .padding(7.dp),
                                 contentAlignment = Alignment.Center
@@ -1391,7 +1433,7 @@ private fun CompactProposalBatchCard(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .semantics { contentDescription = "Chỉnh sửa hoặc thu gọn đề xuất"; role = Role.Button }
+                                    .semantics { contentDescription = appLocale.tr("Chỉnh sửa hoặc thu gọn đề xuất", "Edit or collapse entry"); role = Role.Button }
                                     .clickable { onToggleExpand(item.id) }
                                     .padding(7.dp),
                                 contentAlignment = Alignment.Center
@@ -1406,7 +1448,7 @@ private fun CompactProposalBatchCard(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .semantics { contentDescription = "Bỏ đề xuất này"; role = Role.Button }
+                                    .semantics { contentDescription = appLocale.tr("Bỏ đề xuất này", "Discard this entry"); role = Role.Button }
                                     .clickable { onDiscardProposal(item.id) }
                                     .padding(7.dp),
                                 contentAlignment = Alignment.Center
@@ -1425,7 +1467,6 @@ private fun CompactProposalBatchCard(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(11.dp))
                                 .background(WalletSoftNeutral)
-                                .border(1.dp, WalletStroke, RoundedCornerShape(11.dp))
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -1434,7 +1475,7 @@ private fun CompactProposalBatchCard(
                                 onValueChange = { t ->
                                     onUpdateProposal(item.id) { it.copy(title = t.take(110)) }
                                 },
-                                label = { Text("Tên hoạt động") },
+                                label = { Text(tr("Tên hoạt động", "Activity title")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -1453,7 +1494,7 @@ private fun CompactProposalBatchCard(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Tag cá nhân",
+                                        text = tr("Tag cá nhân", "Personal tag"),
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = WalletMuted
@@ -1466,7 +1507,7 @@ private fun CompactProposalBatchCard(
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                         ) {
                                             Text(
-                                                text = "Bỏ Tag",
+                                                text = tr("Bỏ Tag", "Remove Tag"),
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = WalletDangerText
@@ -1502,7 +1543,7 @@ private fun CompactProposalBatchCard(
                                             it.copy(durationMinutesText = v.filter { ch -> ch.isDigit() })
                                         }
                                     },
-                                    label = { Text("Thời lượng (phút)") },
+                                    label = { Text(tr("Thời lượng (phút)", "Duration (mins)")) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier.weight(1f)
@@ -1512,7 +1553,7 @@ private fun CompactProposalBatchCard(
                                     onValueChange = { v ->
                                         onUpdateProposal(item.id) { it.copy(dateLocal = v.trim()) }
                                     },
-                                    label = { Text("Ngày (YYYY-MM-DD)") },
+                                    label = { Text(tr("Ngày (YYYY-MM-DD)", "Date (YYYY-MM-DD)")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1.2f)
                                 )
@@ -1534,8 +1575,8 @@ private fun CompactProposalBatchCard(
                                             )
                                         }
                                     },
-                                    label = { Text("Bắt đầu (HH:mm)") },
-                                    placeholder = { Text("Trống = chưa gắn giờ") },
+                                    label = { Text(tr("Bắt đầu (HH:mm)", "Start (HH:mm)")) },
+                                    placeholder = { Text(tr("Trống = chưa gắn giờ", "Blank = untimed")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -1554,8 +1595,8 @@ private fun CompactProposalBatchCard(
                                             )
                                         }
                                     },
-                                    label = { Text("Kết thúc (HH:mm)") },
-                                    placeholder = { Text("Trống = chưa gắn giờ") },
+                                    label = { Text(tr("Kết thúc (HH:mm)", "End (HH:mm)")) },
+                                    placeholder = { Text(tr("Trống = chưa gắn giờ", "Blank = untimed")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -1567,7 +1608,7 @@ private fun CompactProposalBatchCard(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Đánh dấu là Dự kiến",
+                                    text = tr("Đánh dấu là Dự kiến", "Save as Planned"),
                                     fontSize = 11.sp,
                                     color = WalletInk
                                 )
@@ -1591,7 +1632,7 @@ private fun CompactProposalBatchCard(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Đánh dấu lãng phí (biểu đồ 24h)",
+                                        text = tr("Đánh dấu lãng phí (biểu đồ 24h)", "Mark as waste (24h chart)"),
                                         fontSize = 11.sp,
                                         color = WalletInk
                                     )
@@ -1611,7 +1652,7 @@ private fun CompactProposalBatchCard(
                                 colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                                 contentPadding = PaddingValues(vertical = 8.dp)
                             ) {
-                                Text("✓ Lưu riêng mục này", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(tr("✓ Lưu riêng mục này", "✓ Confirm this entry"), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
@@ -1636,7 +1677,7 @@ private fun CompactProposalBatchCard(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     GlyphIcon(WalletGlyph.CONFIRM, color = Color.White, size = 16.dp)
                     Text(
-                        text = "Xác nhận toàn bộ (${proposals.size} hoạt động)",
+                        text = tr("Xác nhận toàn bộ (${proposals.size} hoạt động)", "Confirm all (${proposals.size} entries)"),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -1677,7 +1718,7 @@ private fun ChatAnswerContent(
                         color = if (answer.isClarification) WalletWarningText else WalletMintAccent
                     )
                     Text(
-                        text = answer.label ?: if (answer.isClarification) "Cần hỏi lại" else "Wally",
+                        text = answer.label ?: if (answer.isClarification) tr("Cần hỏi lại", "Clarification") else "Wally",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (answer.isClarification) WalletWarningText else WalletMintAccent
@@ -1685,13 +1726,13 @@ private fun ChatAnswerContent(
                 }
             }
             Text(
-                text = "Đóng ✕",
+                text = tr("Đóng ✕", "Dismiss ✕"),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = WalletMuted,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .walletClickable(onClickLabel = "Đóng câu trả lời", onClick = onDismiss)
+                    .walletClickable(onClickLabel = tr("Đóng câu trả lời", "Dismiss reply"), onClick = onDismiss)
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             )
         }
@@ -1757,14 +1798,14 @@ private fun ChatAnswerContent(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier.heightIn(min = 42.dp)
                 ) {
-                    Text("↶ Hoàn tác", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
+                    Text(tr("↶ Hoàn tác", "↶ Undo"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
                 }
             }
         }
         if (answer.suggestions.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = "◆ BƯỚC TIẾP THEO",
+                    text = tr("◆ BƯỚC TIẾP THEO", "◆ NEXT STEPS"),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletMintAccent
@@ -1827,12 +1868,13 @@ fun WallyAiOverlay(
     onDismissTagAssignment: (String) -> Unit = {},
     onUndoTagAssignment: (TagAssignmentUndoToken) -> Unit = {}
 ) {
-    val activeScopes = remember(aiReadPermissions) {
+    val appLocale = LocalAppLocale.current
+    val activeScopes = remember(aiReadPermissions, appLocale) {
         buildList {
-            if (aiReadPermissions.readLedger) add("Sổ cái")
-            if (aiReadPermissions.readTasks) add("Việc")
-            if (aiReadPermissions.readHabits) add("Thói quen")
-            if (aiReadPermissions.readGoals) add("Mục tiêu")
+            if (aiReadPermissions.readLedger) add(appLocale.tr("Sổ cái", "Ledger"))
+            if (aiReadPermissions.readTasks) add(appLocale.tr("Việc", "Tasks"))
+            if (aiReadPermissions.readHabits) add(appLocale.tr("Thói quen", "Habits"))
+            if (aiReadPermissions.readGoals) add(appLocale.tr("Mục tiêu", "Goals"))
         }
     }
     Dialog(
@@ -1863,9 +1905,9 @@ fun WallyAiOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        WallyMascotAvatar(size = 30.dp, contentDescription = "Linh vật Wally")
+                        WallyMascotAvatar(size = 30.dp, contentDescription = tr("Linh vật Wally", "Wally mascot"))
                         Text(
-                            text = "Trợ lý Wally",
+                            text = tr("Trợ lý Wally", "Wally Assistant"),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = WalletInk,
@@ -1880,7 +1922,7 @@ fun WallyAiOverlay(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(100.dp))
                                 .background(WalletSoftNeutral)
-                                .walletClickable(onClickLabel = "Mở cấu hình AI", onClick = onOpenAiSettings)
+                                .walletClickable(onClickLabel = tr("Mở cấu hình AI", "Open AI settings"), onClick = onOpenAiSettings)
                                 .padding(horizontal = 9.dp, vertical = 5.dp)
                         ) {
                             Row(
@@ -1888,7 +1930,7 @@ fun WallyAiOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = if (aiReady) "AI bật" else "Chưa bật AI",
+                                    text = if (aiReady) tr("AI bật", "AI on") else tr("Chưa bật AI", "AI off"),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (aiReady) WalletMintAccent else WalletMuted,
@@ -1900,7 +1942,7 @@ fun WallyAiOverlay(
                         }
                         if (inboxTaskCount > 0) {
                             WalletPill(
-                                onClickLabel = "Gợi ý xếp lịch Inbox",
+                                onClickLabel = tr("Gợi ý xếp lịch Inbox", "Schedule Inbox tasks"),
                                 containerColor = WalletMintTint,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 onClick = onRequestReplanInbox
@@ -1920,8 +1962,8 @@ fun WallyAiOverlay(
                                 .size(32.dp)
                                 .clip(CircleShape)
                                 .background(WalletSoftNeutral)
-                                .semantics { contentDescription = "Đóng trợ lý Wally" }
-                                .walletClickable(onClickLabel = "Đóng trợ lý Wally") { onDismiss() },
+                                .semantics { contentDescription = appLocale.tr("Đóng trợ lý Wally", "Close Wally assistant") }
+                                .walletClickable(onClickLabel = tr("Đóng trợ lý Wally", "Close Wally assistant")) { onDismiss() },
                             contentAlignment = Alignment.Center
                         ) {
                             GlyphIcon(WalletGlyph.CLOSE, color = WalletInk, size = 15.dp)
@@ -1931,9 +1973,9 @@ fun WallyAiOverlay(
                 if (activeScopes.size < 4) {
                     Text(
                         text = if (activeScopes.isEmpty()) {
-                            "Quyền đọc AI đang tắt"
+                            tr("Quyền đọc AI đang tắt", "AI read access is off")
                         } else {
-                            "Quyền đọc: ${activeScopes.joinToString(" · ")}"
+                            tr("Quyền đọc: ${activeScopes.joinToString(" · ")}", "AI access: ${activeScopes.joinToString(" · ")}")
                         },
                         fontSize = 10.5.sp,
                         color = if (activeScopes.isEmpty()) WalletDangerText else WalletMuted,
@@ -1945,6 +1987,8 @@ fun WallyAiOverlay(
                 WallyModelModeSelector(
                     currentModelName = aiPreferences.modelName,
                     onSelectPreset = onSelectWallyPreset,
+                    baseUrl = aiPreferences.baseUrl,
+                    onOpenAiSettings = onOpenAiSettings,
                     compact = true
                 )
                 if (!overlayHint.isNullOrBlank()) {
@@ -2019,11 +2063,65 @@ internal fun WallyModelModeSelector(
     currentModelName: String,
     onSelectPreset: (WallyModelPreset) -> Unit,
     modifier: Modifier = Modifier,
+    baseUrl: String = com.timewallet.mvp.data.local.AiPreferences.DEFAULT_AI_BASE_URL,
+    onOpenAiSettings: (() -> Unit)? = null,
     compact: Boolean = false,
     showAutoFutureHint: Boolean = false
 ) {
-    val activePreset = WallyModelPreset.fromModelName(currentModelName)
+    val appLocale = LocalAppLocale.current
+    val provider = com.timewallet.mvp.data.local.AiProviderPreset.detectFromBaseUrl(baseUrl)
     val customModelId = currentModelName.trim().ifEmpty { com.timewallet.mvp.data.local.AiPreferences.DEFAULT_AI_MODEL }
+    if (provider != com.timewallet.mvp.data.local.AiProviderPreset.FOZA) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(if (compact) 12.dp else 10.dp))
+                .background(WalletSoftNeutral)
+                .padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "${provider.localizedLabel(appLocale)} · $customModelId",
+                    fontSize = if (compact) 11.5.sp else 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WalletInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!compact) {
+                    Text(
+                        text = tr("Model được quản lý theo nhà cung cấp đang chọn.", "Model is managed by the selected provider."),
+                        fontSize = 10.sp,
+                        color = WalletMuted
+                    )
+                }
+            }
+            if (onOpenAiSettings != null) {
+                WalletPill(
+                    onClickLabel = tr("Đổi trong Cấu hình AI", "Change in AI Settings"),
+                    containerColor = WalletMintSoft,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    onClick = onOpenAiSettings
+                ) {
+                    Text(
+                        text = tr("Đổi trong Cấu hình AI", "Change in AI Settings"),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WalletMintAccent,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+        return
+    }
+    val activePreset = WallyModelPreset.fromModelName(currentModelName)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
@@ -2038,7 +2136,7 @@ internal fun WallyModelModeSelector(
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
-                    text = "Model đang dùng: $customModelId",
+                    text = tr("Model đang dùng: $customModelId", "Active model: $customModelId"),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletMintAccent,
@@ -2072,7 +2170,10 @@ internal fun WallyModelModeSelector(
                             contentDescription = "${preset.displayTitle} (${preset.actualModelName})"
                         }
                         .walletClickable(
-                            onClickLabel = "Chọn ${preset.displayTitle} (${preset.actualModelName})",
+                            onClickLabel = tr(
+                                "Chọn ${preset.displayTitle} (${preset.actualModelName})",
+                                "Select ${preset.displayTitle} (${preset.actualModelName})"
+                            ),
                             role = Role.RadioButton
                         ) { onSelectPreset(preset) }
                         .padding(
@@ -2100,8 +2201,8 @@ internal fun WallyModelModeSelector(
                         if (!compact) {
                             Text(
                                 text = when (preset) {
-                                    WallyModelPreset.PRO -> "Mặc định · Phân tích sâu & lên kế hoạch"
-                                    WallyModelPreset.FLASH -> "Tốc độ nhanh · Hỏi đáp & ghi chú gọn"
+                                    WallyModelPreset.PRO -> tr("Mặc định · Phân tích sâu & lên kế hoạch", "Default · Deep reasoning & planning")
+                                    WallyModelPreset.FLASH -> tr("Tốc độ nhanh · Hỏi đáp & ghi chú gọn", "Fast speed · Quick Q&A & brief notes")
                                 },
                                 fontSize = 10.sp,
                                 color = WalletMuted,
@@ -2115,7 +2216,7 @@ internal fun WallyModelModeSelector(
         val cleanCustom = currentModelName.trim()
         if (activePreset == null && cleanCustom.isNotEmpty()) {
             Text(
-                text = "Đang dùng model tùy chỉnh: $cleanCustom",
+                text = tr("Đang dùng model tùy chỉnh: $cleanCustom", "Using custom model: $cleanCustom"),
                 fontSize = 10.sp,
                 color = WalletMuted,
                 maxLines = 1,
@@ -2131,7 +2232,10 @@ internal fun WallyModelModeSelector(
 @Composable
 internal fun WallyAiDeveloperRoutingNote() {
     Text(
-        text = "Ghi chú định tuyến kỹ thuật: Wally Pro (${WallyModelPreset.PRO.modelId}) · Wally Flash (${WallyModelPreset.FLASH.modelId}). Auto (Tự chọn Pro/Flash): Tạm khóa, chỉ bật khi bộ định tuyến chứng minh được hiệu quả.",
+        text = tr(
+            "Ghi chú định tuyến kỹ thuật: Wally Pro (${WallyModelPreset.PRO.modelId}) · Wally Flash (${WallyModelPreset.FLASH.modelId}). Auto (Tự chọn Pro/Flash): Tạm khóa, chỉ bật khi bộ định tuyến chứng minh được hiệu quả.",
+            "Routing technical note: Wally Pro (${WallyModelPreset.PRO.modelId}) · Wally Flash (${WallyModelPreset.FLASH.modelId}). Auto routing is locked until verified."
+        ),
         fontSize = 10.sp,
         color = WalletMuted,
         lineHeight = 14.sp

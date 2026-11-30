@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.Tag
 import com.timewallet.mvp.domain.model.TimeCategory
 import java.time.LocalDate
@@ -45,18 +47,21 @@ object ManualEntry {
     /** Các mốc chọn nhanh (phút) theo SPEC: 15m / 30m / 1h / 2h. */
     val PRESET_MINUTES: List<Int> = listOf(15, 30, 60, 120)
 
-    fun presetLabel(minutes: Int): String = when {
-        minutes % 60 == 0 -> "${minutes / 60}h"
-        else -> "${minutes}p"
+    fun presetLabel(minutes: Int, locale: AppLocale = AppLocale.VI): String = when {
+        minutes % 60 == 0 -> "${minutes / 60}${AppTimeFormat.hourSuffix(locale)}"
+        else -> "$minutes${AppTimeFormat.minuteSuffix(locale)}"
     }
 
     /** Chuẩn hóa số phút tổng thành cặp (giờ, phút) để điền vào form. */
     fun split(minutes: Int): Pair<Int, Int> = minutes / 60 to minutes % 60
 
-    private fun parseCount(text: String, label: String): Pair<Int?, String?> {
+    private fun parseCount(text: String, label: String, locale: AppLocale = AppLocale.VI): Pair<Int?, String?> {
         val t = text.trim()
         if (t.isEmpty()) return 0 to null
-        if (!t.all { it.isDigit() } || t.length > 4) return null to "$label phải là số nguyên không âm."
+        if (!t.all { it.isDigit() } || t.length > 4) {
+            return null to if (locale == AppLocale.EN) "$label must be a non-negative integer."
+            else "$label phải là số nguyên không âm."
+        }
         return t.toInt() to null
     }
 
@@ -88,22 +93,35 @@ object ManualEntry {
         note: String,
         today: LocalDate,
         saveAsPlanned: Boolean = false,
-        isMarkedWaste: Boolean = false
+        isMarkedWaste: Boolean = false,
+        locale: AppLocale = AppLocale.VI
     ): Result<List<ManualEntryValidation.Valid>> {
+        val en = locale == AppLocale.EN
         if (slots.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Hãy chọn ít nhất một khung giờ trống."))
+            return Result.failure(
+                IllegalArgumentException(if (en) "Select at least one free time slot." else "Hãy chọn ít nhất một khung giờ trống.")
+            )
         }
         val category = TimeCategory.fromKeyOrNull(categoryKey)
-            ?: return Result.failure(IllegalArgumentException("Hãy chọn hoạt động hoặc một danh mục."))
-        val title = note.trim().take(MAX_NOTE_LENGTH).ifBlank { tagName?.trim().orEmpty().ifBlank { category.displayName } }
+            ?: return Result.failure(
+                IllegalArgumentException(if (en) "Select an activity or category." else "Hãy chọn hoạt động hoặc một danh mục.")
+            )
+        val title = note.trim().take(MAX_NOTE_LENGTH).ifBlank {
+            tagName?.trim().orEmpty().ifBlank { category.localizedName(locale) }
+        }
         val validated = slots.map { slot ->
             val date = try {
                 LocalDate.parse(slot.dateLocal.trim())
             } catch (_: DateTimeParseException) {
-                return Result.failure(IllegalArgumentException("Ngày không hợp lệ."))
+                return Result.failure(IllegalArgumentException(if (en) "Invalid date." else "Ngày không hợp lệ."))
             }
             if (slot.durationMinutes <= 0 || slot.durationMinutes > MAX_MINUTES) {
-                return Result.failure(IllegalArgumentException("Khoảng giờ ${slot.startHm}–${slot.endHm} không hợp lệ."))
+                return Result.failure(
+                    IllegalArgumentException(
+                        if (en) "Invalid time range ${slot.startHm}–${slot.endHm}."
+                        else "Khoảng giờ ${slot.startHm}–${slot.endHm} không hợp lệ."
+                    )
+                )
             }
             ManualEntryValidation.Valid(
                 category = category,
@@ -158,14 +176,18 @@ object ManualEntry {
         today: LocalDate,
         nowHm: String,
         saveAsPlanned: Boolean = false,
-        isMarkedWaste: Boolean = false
+        isMarkedWaste: Boolean = false,
+        locale: AppLocale = AppLocale.VI
     ): ManualEntryValidation {
+        val en = locale == AppLocale.EN
         val category = TimeCategory.fromKeyOrNull(categoryKey)
-            ?: return ManualEntryValidation.Invalid("Hãy chọn hoạt động hoặc một danh mục.")
+            ?: return ManualEntryValidation.Invalid(
+                if (en) "Select an activity or category." else "Hãy chọn hoạt động hoặc một danh mục."
+            )
         val date = try {
             LocalDate.parse(dateLocal.trim())
         } catch (_: DateTimeParseException) {
-            return ManualEntryValidation.Invalid("Ngày không hợp lệ.")
+            return ManualEntryValidation.Invalid(if (en) "Invalid date." else "Ngày không hợp lệ.")
         }
         val isToday = date == today
         val isYesterday = date == today.minusDays(1)
@@ -174,14 +196,21 @@ object ManualEntry {
             if (endIsNow) TimeRange.End.Now else TimeRange.End.At(endText),
             nowHm,
             isToday,
-            allowEndNowFromYesterday = isYesterday
+            allowEndNowFromYesterday = isYesterday,
+            locale = locale
         )
         val ok = when (range) {
             is TimeRange.Result.Invalid -> return ManualEntryValidation.Invalid(range.message)
             is TimeRange.Result.Ok -> range
         }
-        if (ok.minutes > MAX_MINUTES) return ManualEntryValidation.Invalid("Một bản ghi không vượt quá 24 giờ.")
-        val title = note.trim().take(MAX_NOTE_LENGTH).ifBlank { tagName?.trim().orEmpty().ifBlank { category.displayName } }
+        if (ok.minutes > MAX_MINUTES) {
+            return ManualEntryValidation.Invalid(
+                if (en) "A single record cannot exceed 24 hours." else "Một bản ghi không vượt quá 24 giờ."
+            )
+        }
+        val title = note.trim().take(MAX_NOTE_LENGTH).ifBlank {
+            tagName?.trim().orEmpty().ifBlank { category.localizedName(locale) }
+        }
         return ManualEntryValidation.Valid(
             category = category,
             durationMinutes = ok.minutes,
@@ -205,28 +234,38 @@ object ManualEntry {
         tagId: String? = null,
         tagName: String? = null,
         saveAsPlanned: Boolean = false,
-        isMarkedWaste: Boolean = false
+        isMarkedWaste: Boolean = false,
+        locale: AppLocale = AppLocale.VI
     ): ManualEntryValidation {
+        val en = locale == AppLocale.EN
         val category = TimeCategory.fromKeyOrNull(categoryKey)
-            ?: return ManualEntryValidation.Invalid("Hãy chọn một danh mục.")
+            ?: return ManualEntryValidation.Invalid(if (en) "Please select a category." else "Hãy chọn một danh mục.")
 
-        val (hours, hErr) = parseCount(hoursText, "Giờ")
+        val (hours, hErr) = parseCount(hoursText, if (en) "Hours" else "Giờ", locale)
         if (hErr != null) return ManualEntryValidation.Invalid(hErr)
-        val (minutes, mErr) = parseCount(minutesText, "Phút")
+        val (minutes, mErr) = parseCount(minutesText, if (en) "Minutes" else "Phút", locale)
         if (mErr != null) return ManualEntryValidation.Invalid(mErr)
-        if (minutes!! !in 0..59) return ManualEntryValidation.Invalid("Phút phải từ 0 đến 59.")
+        if (minutes!! !in 0..59) {
+            return ManualEntryValidation.Invalid(if (en) "Minutes must be between 0 and 59." else "Phút phải từ 0 đến 59.")
+        }
 
         val total = hours!! * 60 + minutes
-        if (total <= 0) return ManualEntryValidation.Invalid("Hãy nhập thời lượng lớn hơn 0.")
-        if (total > MAX_MINUTES) return ManualEntryValidation.Invalid("Một bản ghi không vượt quá 24 giờ.")
+        if (total <= 0) {
+            return ManualEntryValidation.Invalid(if (en) "Enter a duration greater than 0." else "Hãy nhập thời lượng lớn hơn 0.")
+        }
+        if (total > MAX_MINUTES) {
+            return ManualEntryValidation.Invalid(if (en) "A single record cannot exceed 24 hours." else "Một bản ghi không vượt quá 24 giờ.")
+        }
 
         val date = try {
             LocalDate.parse(dateLocal.trim())
         } catch (_: DateTimeParseException) {
-            return ManualEntryValidation.Invalid("Ngày không hợp lệ.")
+            return ManualEntryValidation.Invalid(if (en) "Invalid date." else "Ngày không hợp lệ.")
         }
 
-        val title = note.trim().take(MAX_NOTE_LENGTH).ifBlank { tagName?.trim().orEmpty().ifBlank { category.displayName } }
+        val title = note.trim().take(MAX_NOTE_LENGTH).ifBlank {
+            tagName?.trim().orEmpty().ifBlank { category.localizedName(locale) }
+        }
         return ManualEntryValidation.Valid(
             category = category,
             durationMinutes = total,

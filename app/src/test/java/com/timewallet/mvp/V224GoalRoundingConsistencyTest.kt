@@ -295,6 +295,6 @@ class V224GoalRoundingConsistencyTest {
         val goalsEnd = tasksSrc.indexOf("TasksHubSection.KANBAN ->")
         assertTrue(goalsStart > 0 && goalsEnd > goalsStart)
         val goalsBody = tasksSrc.substring(goalsStart, goalsEnd)
-        assertTrue("Tab Mục tiêu phải dùng GoalDisplayMath.from", goalsBody.contains("GoalDisplayMath.from(used, goal.targetSeconds)"))
+        assertTrue("Tab Mục tiêu phải dùng GoalDisplayMath.from", goalsBody.contains("GoalDisplayMath.from(used, goal.targetSeconds, appLocale)"))
     }
 }

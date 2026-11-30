@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.ConfirmationState
 import com.timewallet.mvp.domain.model.LedgerRecord
@@ -74,6 +76,8 @@ import com.timewallet.mvp.domain.usecase.TimelineFeedItem
 import com.timewallet.mvp.domain.usecase.TimelineGapSlot
 import com.timewallet.mvp.domain.usecase.TimelineHorizon
 import com.timewallet.mvp.ui.HistoryFilter
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletBg
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletDangerSolid
@@ -108,12 +112,12 @@ internal fun sortTimelineDayRecordsChronological(records: List<LedgerRecord>): L
         )
     )
 
-/** Nhãn bộ lọc ngắn để không xuống dòng; nhãn đầy đủ vẫn nằm trong HistoryFilter.label (đọc cho trình đọc màn hình). */
-private fun HistoryFilter.shortLabel(): String = when (this) {
-    HistoryFilter.ALL -> "Tất cả"
-    HistoryFilter.ACTUAL_TIMED -> "Có giờ"
-    HistoryFilter.UNTIMED -> "Chưa giờ"
-    HistoryFilter.ACTIVE_OR_PLANNED -> "Sắp tới"
+/** Nhãn bộ lọc ngắn để không xuống dòng; nhãn đầy đủ vẫn nằm trong HistoryFilter.localizedLabel (đọc cho trình đọc màn hình). */
+private fun HistoryFilter.shortLabel(locale: AppLocale): String = when (this) {
+    HistoryFilter.ALL -> locale.tr("Tất cả", "All")
+    HistoryFilter.ACTUAL_TIMED -> locale.tr("Có giờ", "Timed")
+    HistoryFilter.UNTIMED -> locale.tr("Chưa giờ", "Untimed")
+    HistoryFilter.ACTIVE_OR_PLANNED -> locale.tr("Sắp tới", "Upcoming")
 }
 
 private fun HistoryFilter.toDomainFeedFilter(): TimelineFeedFilter = when (this) {
@@ -163,6 +167,7 @@ fun HistoryScreen(
     todayStats: DayLedgerStats? = null,
     inboxTasks: List<TaskItem> = emptyList(),
     tasks: List<TaskItem> = emptyList(),
+    onRequestDayPlan: (() -> Unit)? = null,
     onScheduleTaskOnDate: (TaskItem, String) -> Unit = { _, _ -> },
     onOpenDailyReview: () -> Unit = {},
     onOpenTasksTab: () -> Unit = {},
@@ -180,6 +185,7 @@ fun HistoryScreen(
         internalCalendarMode = mode
         onShowCalendarModeChange?.invoke(mode)
     }
+    val appLocale = LocalAppLocale.current
     val nowMs = nowEpochMs
     val tasksById = remember(tasks) { tasks.associateBy { it.id } }
 
@@ -191,7 +197,8 @@ fun HistoryScreen(
         selectedFilter,
         todayDateLocal,
         nowMs,
-        zone
+        zone,
+        appLocale
     ) {
         TimelineFeedEngine.build(
             records = records,
@@ -200,7 +207,8 @@ fun HistoryScreen(
             filter = selectedFilter.toDomainFeedFilter(),
             todayDateLocal = todayDateLocal,
             nowEpochMs = nowMs,
-            zoneId = zone
+            zoneId = zone,
+            locale = appLocale
         )
     }
 
@@ -225,7 +233,7 @@ fun HistoryScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Dòng thời gian",
+                    text = tr("Dòng thời gian", "Timeline"),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletInk,
@@ -240,15 +248,15 @@ fun HistoryScreen(
                         .padding(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    listOf(true to "Lịch ngày", false to "Dòng").forEach { (isCal, label) ->
+                    listOf(true to tr("Lịch ngày", "Schedule"), false to tr("Dòng", "Feed")).forEach { (isCal, label) ->
                         val selected = activeCalendarMode == isCal
-                        val fullLabel = if (isCal) "Lịch ngày" else "Dòng thời gian"
+                        val fullLabel = if (isCal) tr("Lịch ngày", "Schedule") else tr("Dòng thời gian", "Timeline")
                         WalletPill(
-                            onClickLabel = "Chế độ $fullLabel",
+                            onClickLabel = tr("Chế độ $fullLabel", "$fullLabel mode"),
                             containerColor = if (selected) WalletMint else Color.Transparent,
                             selected = selected,
                             role = Role.Tab,
-                            contentDescription = "Chế độ $fullLabel",
+                            contentDescription = tr("Chế độ $fullLabel", "$fullLabel mode"),
                             contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
                             onClick = { setCalendarMode(isCal) }
                         ) {
@@ -303,7 +311,8 @@ fun HistoryScreen(
                     recordedSummaryBadge = todaySummary24Text,
                     onRecordedSummaryClick = if (todayStats != null) ({ showWalletStatsModal = true }) else null,
                     onSwitchToTimelineMode = { setCalendarMode(false) },
-                    nowEpochMs = nowMs
+                    nowEpochMs = nowMs,
+                    onRequestDayPlan = onRequestDayPlan
                 )
             }
         } else {
@@ -318,7 +327,7 @@ fun HistoryScreen(
             timelineFilterDisplayOrder.forEach { filter ->
                 val selected = filter == selectedFilter
                 WalletPill(
-                    onClickLabel = "Lọc ${filter.label}",
+                    onClickLabel = tr("Lọc ${filter.localizedLabel(appLocale)}", "Filter ${filter.localizedLabel(appLocale)}"),
                     containerColor = if (selected) WalletMint else WalletCardBg,
                     borderColor = if (selected) WalletMint else WalletStroke,
                     selected = selected,
@@ -327,7 +336,7 @@ fun HistoryScreen(
                     onClick = { onSelectFilter(filter) }
                 ) {
                     Text(
-                        text = filter.shortLabel(),
+                        text = filter.shortLabel(appLocale),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (selected) Color.White else WalletMuted,
@@ -359,20 +368,21 @@ fun HistoryScreen(
             SoftCard {
                 EmptyState(
                     glyph = WalletGlyph.LIST,
-                    title = "Chưa có hoạt động nào",
-                    hint = "Ghi lại hoạt động đầu tiên của bạn.",
-                    actionLabel = "Ghi hoạt động đầu tiên",
+                    title = tr("Chưa có hoạt động nào", "No activities logged yet"),
+                    hint = tr("Ghi lại hoạt động đầu tiên của bạn.", "Record your first activity."),
+                    actionLabel = tr("Ghi hoạt động đầu tiên", "Log first activity"),
                     onAction = onAddManual
                 )
             }
         } else if (!hasAnyVisibleContent) {
             SoftCard {
-                EmptyState(glyph = WalletGlyph.LIST, title = "Không có hoạt động trong bộ lọc này")
+                EmptyState(glyph = WalletGlyph.LIST, title = tr("Không có hoạt động trong bộ lọc này", "No activities match this filter"))
             }
         } else {
             val hmFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
-            val fmtCompact = LedgerAnalyticsCalculator::formatCompactDurationSeconds
-            val fmtHours = LedgerAnalyticsCalculator::formatHoursMinutesFromSeconds
+            val fmtCompact: (Long) -> String = { secs -> LedgerAnalyticsCalculator.formatCompactDurationSeconds(secs, appLocale) }
+            val fmtHours: (Long) -> String = { secs -> LedgerAnalyticsCalculator.formatHoursMinutesFromSeconds(secs) }
+            val mSfx = AppTimeFormat.minuteSuffix(appLocale)
 
             // 1. SẮP DIỄN RA (Tương lai tách biệt: từ gần hiện tại -> xa hơn; mặc định hiện tối đa 2 mục gần nhất để "Bây giờ" và phiên đang chạy luôn thấy ngay)
             if (timelineFeed.upcomingDays.isNotEmpty()) {
@@ -382,8 +392,8 @@ fun HistoryScreen(
                 var renderedUpcoming = 0
 
                 TimelineHorizonHeader(
-                    title = "Sắp diễn ra",
-                    badgeText = "Dự kiến ${fmtCompact(timelineFeed.upcomingTotalPlannedSeconds)}",
+                    title = tr("Sắp diễn ra", "Upcoming"),
+                    badgeText = tr("Dự kiến ${fmtCompact(timelineFeed.upcomingTotalPlannedSeconds)}", "Planned ${fmtCompact(timelineFeed.upcomingTotalPlannedSeconds)}"),
                     isUpcoming = true
                 )
                 for (upcomingGroup in timelineFeed.upcomingDays) {
@@ -411,9 +421,9 @@ fun HistoryScreen(
                     ) {
                         Text(
                             text = if (upcomingGroup.dateLocal == todayDateLocal) {
-                                "Hôm nay · phần còn lại"
+                                tr("Hôm nay · phần còn lại", "Today · remaining")
                             } else {
-                                formatFriendlyDayHeader(upcomingGroup.dateLocal, todayDateLocal)
+                                formatFriendlyDayHeader(upcomingGroup.dateLocal, todayDateLocal, appLocale)
                             },
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -447,7 +457,10 @@ fun HistoryScreen(
                             onSelectPlannedAdjust = { id ->
                                 selectedPlannedId = if (selectedPlannedId == id) null else id
                                 if (selectedPlannedId == id) {
-                                    liveStatusAnnouncement = "Mở điều chỉnh khung giờ và thời lượng cho \"${feedItem.record.title}\"."
+                                    liveStatusAnnouncement = appLocale.tr(
+                                        "Mở điều chỉnh khung giờ và thời lượng cho \"${feedItem.record.title}\".",
+                                        "Opened time and duration controls for \"${feedItem.record.title}\"."
+                                    )
                                 }
                             },
                             onConfirmRecord = onConfirmPlannedOrActiveRecord,
@@ -455,11 +468,19 @@ fun HistoryScreen(
                             onDeleteRecord = { recordPendingDelete = it },
                             onShiftPlannedRecord = { id, delta ->
                                 onShiftPlannedRecord(id, delta)
-                                liveStatusAnnouncement = "Đã dịch khung giờ \"${feedItem.record.title}\" ${if (delta > 0) "+" else ""}${delta}p."
+                                val deltaText = "${if (delta > 0) "+" else ""}$delta$mSfx"
+                                liveStatusAnnouncement = appLocale.tr(
+                                    "Đã dịch khung giờ \"${feedItem.record.title}\" $deltaText.",
+                                    "Shifted \"${feedItem.record.title}\" by $deltaText."
+                                )
                             },
                             onResizePlannedRecord = { id, delta ->
                                 onResizePlannedRecord(id, delta)
-                                liveStatusAnnouncement = "Đã đổi thời lượng \"${feedItem.record.title}\" ${if (delta > 0) "+" else ""}${delta}p."
+                                val deltaText = "${if (delta > 0) "+" else ""}$delta$mSfx"
+                                liveStatusAnnouncement = appLocale.tr(
+                                    "Đã đổi thời lượng \"${feedItem.record.title}\" $deltaText.",
+                                    "Resized \"${feedItem.record.title}\" by $deltaText."
+                                )
                             }
                         )
                         if (connector != null) {
@@ -505,14 +526,18 @@ fun HistoryScreen(
                         horizontalArrangement = Arrangement.Start
                     ) {
                         WalletPill(
-                            onClickLabel = if (showAllUpcoming) "Thu gọn danh sách việc sắp tới" else "Mở rộng xem thêm $hiddenUpcoming việc sắp tới",
+                            onClickLabel = if (showAllUpcoming) {
+                                tr("Thu gọn danh sách việc sắp tới", "Collapse upcoming activities")
+                            } else {
+                                tr("Mở rộng xem thêm $hiddenUpcoming việc sắp tới", "Show $hiddenUpcoming more upcoming activities")
+                            },
                             containerColor = WalletMintSoft,
                             borderColor = WalletStroke,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             onClick = { showAllUpcoming = !showAllUpcoming }
                         ) {
                             Text(
-                                text = if (showAllUpcoming) "Thu gọn việc sắp tới ▴" else "Còn $hiddenUpcoming việc sắp tới · Mở rộng ▾",
+                                text = if (showAllUpcoming) tr("Thu gọn việc sắp tới ▴", "Show fewer upcoming ▴") else tr("Còn $hiddenUpcoming việc sắp tới · Mở rộng ▾", "$hiddenUpcoming more upcoming · Expand ▾"),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = WalletMintAccent,
@@ -564,11 +589,19 @@ fun HistoryScreen(
                     onDeleteRecord = { recordPendingDelete = it },
                     onShiftPlannedRecord = { id, delta ->
                         onShiftPlannedRecord(id, delta)
-                        liveStatusAnnouncement = "Đã dịch khung giờ \"${feedItem.record.title}\" ${if (delta > 0) "+" else ""}${delta}p."
+                        val deltaText = "${if (delta > 0) "+" else ""}$delta$mSfx"
+                        liveStatusAnnouncement = appLocale.tr(
+                            "Đã dịch khung giờ \"${feedItem.record.title}\" $deltaText.",
+                            "Shifted \"${feedItem.record.title}\" by $deltaText."
+                        )
                     },
                     onResizePlannedRecord = { id, delta ->
                         onResizePlannedRecord(id, delta)
-                        liveStatusAnnouncement = "Đã đổi thời lượng \"${feedItem.record.title}\" ${if (delta > 0) "+" else ""}${delta}p."
+                        val deltaText = "${if (delta > 0) "+" else ""}$delta$mSfx"
+                        liveStatusAnnouncement = appLocale.tr(
+                            "Đã đổi thời lượng \"${feedItem.record.title}\" $deltaText.",
+                            "Resized \"${feedItem.record.title}\" by $deltaText."
+                        )
                     }
                 )
             }
@@ -576,8 +609,8 @@ fun HistoryScreen(
             // 3. ĐÃ DIỄN RA (Nhật ký thực tế: ngày mới nhất lên đầu, trong ngày mới nhất lên đầu)
             if (timelineFeed.pastDays.isNotEmpty()) {
                 TimelineHorizonHeader(
-                    title = "Đã diễn ra",
-                    badgeText = "Mới nhất trước",
+                    title = tr("Đã diễn ra", "Past entries"),
+                    badgeText = tr("Mới nhất trước", "Newest first"),
                     isUpcoming = false
                 )
                 timelineFeed.pastDays.forEach { pastDay ->
@@ -590,7 +623,7 @@ fun HistoryScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = formatFriendlyDayHeader(pastDay.dateLocal, todayDateLocal),
+                                text = formatFriendlyDayHeader(pastDay.dateLocal, todayDateLocal, appLocale),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = WalletInk,
@@ -600,7 +633,7 @@ fun HistoryScreen(
                             )
                             if (pastDay.totalRecordedSeconds > 0L) {
                                 Text(
-                                    text = "Đã ghi ${fmtHours(pastDay.totalRecordedSeconds)}",
+                                    text = tr("Đã ghi ${fmtHours(pastDay.totalRecordedSeconds)}", "Logged ${fmtHours(pastDay.totalRecordedSeconds)}"),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = WalletMint,
@@ -612,7 +645,10 @@ fun HistoryScreen(
 
                         if (pastDay.overnightCarryoverSeconds > 0L) {
                             Text(
-                                text = "Trong ngày ${fmtCompact(pastDay.inDayRecordedSeconds)} · +${fmtCompact(pastDay.overnightCarryoverSeconds)} từ hoạt động qua đêm",
+                                text = tr(
+                                    "Trong ngày ${fmtCompact(pastDay.inDayRecordedSeconds)} · +${fmtCompact(pastDay.overnightCarryoverSeconds)} từ hoạt động qua đêm",
+                                    "In-day ${fmtCompact(pastDay.inDayRecordedSeconds)} · +${fmtCompact(pastDay.overnightCarryoverSeconds)} overnight carryover"
+                                ),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = WalletMuted,
@@ -669,7 +705,7 @@ fun HistoryScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Chưa gắn giờ",
+                                    text = tr("Chưa gắn giờ", "Unplaced"),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = WalletMuted,
@@ -732,7 +768,7 @@ fun HistoryScreen(
             onDismissRequest = { showWalletStatsModal = false },
             containerColor = WalletCardBg,
             title = {
-                Text("Ví 24 giờ hôm nay", fontWeight = FontWeight.ExtraBold, color = WalletInk)
+                Text(tr("Ví 24 giờ hôm nay", "Today's 24h Wallet"), fontWeight = FontWeight.ExtraBold, color = WalletInk)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -744,7 +780,7 @@ fun HistoryScreen(
                         verticalAlignment = Alignment.Bottom
                     ) {
                         Text(
-                            text = "$recLabel24 / ${todayStats.calendarDaySeconds / 3600L}h đã ghi nhận",
+                            text = tr("$recLabel24 / ${todayStats.calendarDaySeconds / 3600L}h đã ghi nhận", "$recLabel24 / ${todayStats.calendarDaySeconds / 3600L}h recorded"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = WalletMintAccent
@@ -794,7 +830,7 @@ fun HistoryScreen(
                                 .background(WalletBg)
                                 .padding(horizontal = 8.dp, vertical = 7.dp)
                         ) {
-                            Text("Có giờ", fontSize = 10.5.sp, color = WalletMuted)
+                            Text(tr("Có giờ", "Timed"), fontSize = 10.5.sp, color = WalletMuted)
                             Text(fmt24(todayStats.timedSeconds), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
                         }
                         Column(
@@ -804,7 +840,7 @@ fun HistoryScreen(
                                 .background(WalletBg)
                                 .padding(horizontal = 8.dp, vertical = 7.dp)
                         ) {
-                            Text("Chưa ghi", fontSize = 10.5.sp, color = WalletMuted)
+                            Text(tr("Chưa ghi", "Untracked"), fontSize = 10.5.sp, color = WalletMuted)
                             Text(fmt24(todayStats.untrackedPastSeconds), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = WalletMuted)
                         }
                         Column(
@@ -814,7 +850,7 @@ fun HistoryScreen(
                                 .background(WalletBg)
                                 .padding(horizontal = 8.dp, vertical = 7.dp)
                         ) {
-                            Text("Còn lại", fontSize = 10.5.sp, color = WalletMuted)
+                            Text(tr("Còn lại", "Remaining"), fontSize = 10.5.sp, color = WalletMuted)
                             Text(fmt24(todayStats.remainingDaySeconds), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = WalletMintAccent)
                         }
                     }
@@ -823,7 +859,7 @@ fun HistoryScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         WalletPill(
-                            onClickLabel = "Phản tư cuối ngày",
+                            onClickLabel = tr("Phản tư cuối ngày", "Daily review"),
                             containerColor = WalletMintDark,
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             onClick = {
@@ -831,11 +867,11 @@ fun HistoryScreen(
                                 onOpenDailyReview()
                             }
                         ) {
-                            Text("Phản tư cuối ngày", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, softWrap = false)
+                            Text(tr("Phản tư cuối ngày", "Daily review"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, softWrap = false)
                         }
                         if (inboxTasks.isNotEmpty()) {
                             WalletPill(
-                                onClickLabel = "Xếp lịch Inbox",
+                                onClickLabel = tr("Xếp lịch Inbox", "Schedule inbox"),
                                 containerColor = WalletMintSoft,
                                 borderColor = WalletStroke,
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -852,7 +888,7 @@ fun HistoryScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showWalletStatsModal = false }) {
-                    Text("Đóng", color = WalletMintDark, fontWeight = FontWeight.Bold)
+                    Text(tr("Đóng", "Close"), color = WalletMintDark, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -864,7 +900,7 @@ fun HistoryScreen(
             onDismissRequest = { showInboxScheduleSheet = false },
             containerColor = WalletCardBg,
             title = {
-                Text("Việc Inbox chờ xếp lịch (${inboxTasks.size})", fontWeight = FontWeight.ExtraBold, color = WalletInk)
+                Text(tr("Việc Inbox chờ xếp lịch (${inboxTasks.size})", "Inbox tasks to schedule (${inboxTasks.size})"), fontWeight = FontWeight.ExtraBold, color = WalletInk)
             },
             text = {
                 Column(
@@ -872,10 +908,13 @@ fun HistoryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (inboxTasks.isEmpty()) {
-                        Text("Tất cả công việc Inbox đều đã có lịch hoặc hoàn thành.", fontSize = 12.sp, color = WalletMuted)
+                        Text(tr("Tất cả công việc Inbox đều đã có lịch hoặc hoàn thành.", "All Inbox tasks are already scheduled or done."), fontSize = 12.sp, color = WalletMuted)
                     } else {
                         Text(
-                            text = "Chạm \"Xếp vào $targetDate\" để gán khung giờ trống, hoặc nhờ Wally tự xếp nhiều việc.",
+                            text = tr(
+                                "Chạm \"Xếp vào $targetDate\" để gán khung giờ trống, hoặc nhờ Wally tự xếp nhiều việc.",
+                                "Tap \"Schedule\" to place on an open slot for $targetDate, or let Wally plan your day."
+                            ),
                             fontSize = 11.5.sp,
                             color = WalletMuted
                         )
@@ -891,21 +930,22 @@ fun HistoryScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(task.title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
+                                    val estStr = AppTimeFormat.compactMinutes(task.estimatedMinutes ?: 30, appLocale)
                                     Text(
-                                        "${task.priority.name} · ${task.category.displayName} · ~${task.estimatedMinutes ?: 30}p",
+                                        "${task.priority.name} · ${task.category.localizedName(appLocale)} · ~$estStr",
                                         fontSize = 11.sp,
                                         color = WalletMuted
                                     )
                                 }
                                 Text(
-                                    text = "Xếp lịch",
+                                    text = tr("Xếp lịch", "Schedule"),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(100.dp))
                                         .background(WalletMintDark)
-                                        .walletClickable(onClickLabel = "Xếp lịch ${task.title}") {
+                                        .walletClickable(onClickLabel = tr("Xếp lịch ${task.title}", "Schedule ${task.title}")) {
                                             showInboxScheduleSheet = false
                                             onScheduleTaskOnDate(task, targetDate)
                                         }
@@ -925,7 +965,7 @@ fun HistoryScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = WalletMintDark, contentColor = Color.White)
                     ) {
-                        Text("✦ Wally gợi ý lịch", fontWeight = FontWeight.Bold)
+                        Text(tr("✦ Wally gợi ý lịch", "✦ Wally day plan"), fontWeight = FontWeight.Bold)
                     }
                 }
             },
@@ -935,10 +975,10 @@ fun HistoryScreen(
                         showInboxScheduleSheet = false
                         onOpenTasksTab()
                     }) {
-                        Text("Mở tab Việc", color = WalletMintAccent, fontWeight = FontWeight.Bold)
+                        Text(tr("Mở tab Việc", "Open Tasks"), color = WalletMintAccent, fontWeight = FontWeight.Bold)
                     }
                     TextButton(onClick = { showInboxScheduleSheet = false }) {
-                        Text("Đóng", color = WalletMuted)
+                        Text(tr("Đóng", "Close"), color = WalletMuted)
                     }
                 }
             }
@@ -1016,7 +1056,7 @@ private fun TimelineNowAnchorBar(
                 .padding(horizontal = 10.dp, vertical = 4.dp)
         ) {
             Text(
-                text = "● Bây giờ · $nowTimeLabel",
+                text = tr("● Bây giờ · $nowTimeLabel", "● Now · $nowTimeLabel"),
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White,
@@ -1030,9 +1070,9 @@ private fun TimelineNowAnchorBar(
             color = WalletMint.copy(alpha = 0.45f)
         )
         val statusText = when {
-            pendingActionCount > 0 -> "$pendingActionCount cần xử lý"
-            hasLiveTimer -> "Đang đo"
-            else -> "Hiện tại"
+            pendingActionCount > 0 -> tr("$pendingActionCount cần xử lý", "$pendingActionCount pending")
+            hasLiveTimer -> tr("Đang đo", "Tracking")
+            else -> tr("Hiện tại", "Current")
         }
         Text(
             text = statusText,
@@ -1054,6 +1094,7 @@ private fun TimelineLiveTimerCard(
     hmFormatter: DateTimeFormatter,
     onNavigateToTimer: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val startHm = remember(activeTimer.startedAtEpochMs, zone) {
         Instant.ofEpochMilli(activeTimer.startedAtEpochMs).atZone(zone).format(hmFormatter)
     }
@@ -1082,7 +1123,7 @@ private fun TimelineLiveTimerCard(
                 .clip(RoundedCornerShape(14.dp))
                 .background(WalletMintTint)
                 .border(1.2.dp, WalletMint, RoundedCornerShape(14.dp))
-                .walletClickable(onClickLabel = "Mở bộ đếm ${activeTimer.title}") { onNavigateToTimer() }
+                .walletClickable(onClickLabel = tr("Mở bộ đếm ${activeTimer.title}", "Open timer ${activeTimer.title}")) { onNavigateToTimer() }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -1102,7 +1143,7 @@ private fun TimelineLiveTimerCard(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = LedgerAnalyticsCalculator.formatCompactDurationSeconds(elapsedSecs.coerceAtLeast(60L)),
+                    text = LedgerAnalyticsCalculator.formatCompactDurationSeconds(elapsedSecs.coerceAtLeast(60L), appLocale),
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WalletMintAccent,
@@ -1116,7 +1157,7 @@ private fun TimelineLiveTimerCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "$startHm–nay · Đang đo trực tiếp",
+                    text = tr("$startHm–nay · Đang đo trực tiếp", "$startHm–now · Live tracking"),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = WalletMintAccent,
@@ -1124,7 +1165,7 @@ private fun TimelineLiveTimerCard(
                     softWrap = false
                 )
                 Text(
-                    text = "Mở bộ đếm ›",
+                    text = tr("Mở bộ đếm ›", "Open timer ›"),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = WalletMint,
@@ -1154,33 +1195,34 @@ private fun TimelineEntryRow(
     onShiftPlannedRecord: (String, Int) -> Unit,
     onResizePlannedRecord: (String, Int) -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val record = item.record
     val isInProgress = item.isRunningNow
     val isPlanned = item.resolvedLayer == TimeLayer.PLANNED && !record.isCancelled
     val isSelectedPlanned = isPlanned && selectedPlannedId == record.id
     var menuExpanded by remember(record.id) { mutableStateOf(false) }
 
-    val timeLabel = remember(record, zone) {
+    val timeLabel = remember(record, zone, appLocale) {
         val recordZone = try { ZoneId.of(record.timezone) } catch (_: Exception) { zone }
         if (record.startedAt != null && record.endedAt != null) {
             val s = Instant.ofEpochMilli(record.startedAt).atZone(recordZone).format(hmFormatter)
             val e = Instant.ofEpochMilli(record.endedAt).atZone(recordZone).format(hmFormatter)
             "$s–$e"
         } else {
-            "Chưa gắn giờ"
+            appLocale.tr("Chưa gắn giờ", "Unplaced")
         }
     }
 
     val statusText = when {
-        record.isNeedsReconciliation -> "Cần đối soát"
-        item.confirmationState == ConfirmationState.PENDING_CONFIRMATION -> "Chờ xác nhận"
-        isInProgress -> "Đang diễn ra"
-        isPlanned -> "Dự kiến"
-        item.confirmationState == ConfirmationState.INTERRUPTED -> "Gián đoạn"
-        item.confirmationState == ConfirmationState.ADJUSTED -> "Đã điều chỉnh"
-        item.resolvedLayer == TimeLayer.MEASURED -> "Đã đo"
-        item.resolvedLayer == TimeLayer.REPORTED_UNTIMED -> "Cả ngày"
-        else -> "Đã ghi"
+        record.isNeedsReconciliation -> tr("Cần đối soát", "Needs review")
+        item.confirmationState == ConfirmationState.PENDING_CONFIRMATION -> tr("Chờ xác nhận", "Pending confirm")
+        isInProgress -> tr("Đang diễn ra", "In progress")
+        isPlanned -> tr("Dự kiến", "Planned")
+        item.confirmationState == ConfirmationState.INTERRUPTED -> tr("Gián đoạn", "Interrupted")
+        item.confirmationState == ConfirmationState.ADJUSTED -> tr("Đã điều chỉnh", "Adjusted")
+        item.resolvedLayer == TimeLayer.MEASURED -> tr("Đã đo", "Measured")
+        item.resolvedLayer == TimeLayer.REPORTED_UNTIMED -> tr("Cả ngày", "Untimed")
+        else -> tr("Đã ghi", "Logged")
     }
 
     val cardBg = when {
@@ -1225,7 +1267,7 @@ private fun TimelineEntryRow(
                 .clip(RoundedCornerShape(14.dp))
                 .background(cardBg)
                 .border(if (isSelectedPlanned || isInProgress) 1.4.dp else 1.dp, cardBorder, RoundedCornerShape(14.dp))
-                .walletClickable(onClickLabel = "Mở chi tiết ${record.title}") { onEditRecord(record) }
+                .walletClickable(onClickLabel = tr("Mở chi tiết ${record.title}", "Open details for ${record.title}")) { onEditRecord(record) }
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -1246,7 +1288,7 @@ private fun TimelineEntryRow(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds),
+                    text = LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds, appLocale),
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isPlanned || isInProgress) WalletMintAccent else WalletInk,
@@ -1294,7 +1336,7 @@ private fun TimelineEntryRow(
                     }
                     if (linkedTask != null && !linkedTask.title.equals(record.title, ignoreCase = true)) {
                         Text(
-                            text = "· Việc: ${linkedTask.title}",
+                            text = tr("· Việc: ${linkedTask.title}", "· Task: ${linkedTask.title}"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WalletMintAccent,
@@ -1306,10 +1348,10 @@ private fun TimelineEntryRow(
 
                 Box {
                     WalletPill(
-                        onClickLabel = "Tùy chọn khác cho ${record.title}",
+                        onClickLabel = tr("Tùy chọn khác cho ${record.title}", "More options for ${record.title}"),
                         shape = RoundedCornerShape(8.dp),
                         containerColor = Color.Transparent,
-                        contentDescription = "Tùy chọn khác cho ${record.title}",
+                        contentDescription = tr("Tùy chọn khác cho ${record.title}", "More options for ${record.title}"),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
                         onClick = { menuExpanded = true }
                     ) {
@@ -1329,7 +1371,7 @@ private fun TimelineEntryRow(
                     ) {
                         if (isPlanned && record.hasTimeBounds) {
                             DropdownMenuItem(
-                                text = { Text("Dịch giờ / đổi thời lượng", fontSize = 13.sp, color = WalletInk) },
+                                text = { Text(tr("Dịch giờ / đổi thời lượng", "Shift time / duration"), fontSize = 13.sp, color = WalletInk) },
                                 onClick = {
                                     menuExpanded = false
                                     onSelectPlannedAdjust(record.id)
@@ -1338,7 +1380,7 @@ private fun TimelineEntryRow(
                         }
                         if (!record.hasTimeBounds && !isPlanned) {
                             DropdownMenuItem(
-                                text = { Text("Gắn mốc giờ cụ thể", fontSize = 13.sp, color = WalletInk) },
+                                text = { Text(tr("Gắn mốc giờ cụ thể", "Assign start & end time"), fontSize = 13.sp, color = WalletInk) },
                                 onClick = {
                                     menuExpanded = false
                                     onEditRecord(record)
@@ -1346,14 +1388,14 @@ private fun TimelineEntryRow(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("Sửa chi tiết", fontSize = 13.sp, color = WalletInk) },
+                            text = { Text(tr("Sửa chi tiết", "Edit details"), fontSize = 13.sp, color = WalletInk) },
                             onClick = {
                                 menuExpanded = false
                                 onEditRecord(record)
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Xóa bản ghi", fontSize = 13.sp, color = WalletDangerText) },
+                            text = { Text(tr("Xóa bản ghi", "Delete entry"), fontSize = 13.sp, color = WalletDangerText) },
                             onClick = {
                                 menuExpanded = false
                                 onDeleteRecord(record)
@@ -1371,7 +1413,7 @@ private fun TimelineEntryRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     WalletPill(
-                        onClickLabel = "Xác nhận ${record.title}",
+                        onClickLabel = tr("Xác nhận ${record.title}", "Confirm ${record.title}"),
                         shape = RoundedCornerShape(9.dp),
                         containerColor = if (item.needsUserAction) WalletMint else WalletMintSoft,
                         borderColor = if (item.needsUserAction) WalletMint else WalletStroke,
@@ -1380,9 +1422,9 @@ private fun TimelineEntryRow(
                     ) {
                         Text(
                             text = when {
-                                item.needsUserAction -> "✓ Xác nhận"
-                                isInProgress -> "Hoàn tất"
-                                else -> "✓ Xác nhận"
+                                item.needsUserAction -> tr("✓ Xác nhận", "✓ Confirm")
+                                isInProgress -> tr("Hoàn tất", "Complete")
+                                else -> tr("✓ Xác nhận", "✓ Confirm")
                             },
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -1393,7 +1435,7 @@ private fun TimelineEntryRow(
                     }
 
                     WalletPill(
-                        onClickLabel = "Điều chỉnh ${record.title}",
+                        onClickLabel = tr("Điều chỉnh ${record.title}", "Adjust ${record.title}"),
                         shape = RoundedCornerShape(9.dp),
                         containerColor = if (isSelectedPlanned) WalletMintSoft else WalletSoftNeutral,
                         borderColor = WalletStroke,
@@ -1407,7 +1449,7 @@ private fun TimelineEntryRow(
                         }
                     ) {
                         Text(
-                            text = if (isSelectedPlanned) "Thu gọn" else "Điều chỉnh",
+                            text = if (isSelectedPlanned) tr("Thu gọn", "Done") else tr("Điều chỉnh", "Adjust"),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletInk,
@@ -1421,6 +1463,7 @@ private fun TimelineEntryRow(
             // Bảng điều chỉnh nhanh phân tách rõ 2 nút từng gây khó hiểu: Dịch khung giờ vs Đổi thời lượng
             if (isPlanned && isSelectedPlanned) {
                 val minsNow = ((record.durationSeconds + 30L) / 60L).toInt()
+                val mSfx = AppTimeFormat.minuteSuffix(appLocale)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1437,7 +1480,7 @@ private fun TimelineEntryRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Dịch khung giờ",
+                            text = tr("Dịch khung giờ", "Shift time"),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMuted,
@@ -1446,14 +1489,14 @@ private fun TimelineEntryRow(
                             softWrap = false
                         )
                         Text(
-                            text = "« Sớm 15p",
+                            text = tr("« Sớm 15p", "« 15m earlier"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletInk,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(WalletCardBg)
-                                .walletClickable(onClickLabel = "Dịch sớm 15 phút cho ${record.title}") {
+                                .walletClickable(onClickLabel = tr("Dịch sớm 15 phút cho ${record.title}", "Shift ${record.title} 15m earlier")) {
                                     onShiftPlannedRecord(record.id, -15)
                                 }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1461,14 +1504,14 @@ private fun TimelineEntryRow(
                             softWrap = false
                         )
                         Text(
-                            text = "Muộn 15p »",
+                            text = tr("Muộn 15p »", "15m later »"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletInk,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(WalletCardBg)
-                                .walletClickable(onClickLabel = "Dịch muộn 15 phút cho ${record.title}") {
+                                .walletClickable(onClickLabel = tr("Dịch muộn 15 phút cho ${record.title}", "Shift ${record.title} 15m later")) {
                                     onShiftPlannedRecord(record.id, 15)
                                 }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1481,8 +1524,9 @@ private fun TimelineEntryRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        val durStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds, appLocale)
                         Text(
-                            text = "Đổi thời lượng (${LedgerAnalyticsCalculator.formatCompactDurationSeconds(record.durationSeconds)})",
+                            text = tr("Đổi thời lượng ($durStr)", "Duration ($durStr)"),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMuted,
@@ -1491,7 +1535,7 @@ private fun TimelineEntryRow(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "−15p",
+                            text = "−15$mSfx",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (minsNow >= 20) WalletInk else WalletMuted,
@@ -1499,7 +1543,7 @@ private fun TimelineEntryRow(
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(WalletCardBg)
                                 .walletClickable(
-                                    onClickLabel = "Giảm 15 phút cho ${record.title}",
+                                    onClickLabel = tr("Giảm 15 phút cho ${record.title}", "Shorten ${record.title} by 15m"),
                                     enabled = minsNow >= 20
                                 ) {
                                     onResizePlannedRecord(record.id, -15)
@@ -1509,14 +1553,14 @@ private fun TimelineEntryRow(
                             softWrap = false
                         )
                         Text(
-                            text = "+15p",
+                            text = "+15$mSfx",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletInk,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(WalletCardBg)
-                                .walletClickable(onClickLabel = "Tăng 15 phút cho ${record.title}") {
+                                .walletClickable(onClickLabel = tr("Tăng 15 phút cho ${record.title}", "Extend ${record.title} by 15m")) {
                                     onResizePlannedRecord(record.id, 15)
                                 }
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
@@ -1530,13 +1574,13 @@ private fun TimelineEntryRow(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Sửa giờ cụ thể…",
+                            text = tr("Sửa giờ cụ thể…", "Edit exact times…"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMintAccent,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .walletClickable(onClickLabel = "Sửa chi tiết ${record.title}") {
+                                .walletClickable(onClickLabel = tr("Sửa chi tiết ${record.title}", "Edit details for ${record.title}")) {
                                     onEditRecord(record)
                                 }
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
@@ -1544,13 +1588,13 @@ private fun TimelineEntryRow(
                             softWrap = false
                         )
                         Text(
-                            text = "Xong",
+                            text = tr("Xong", "Done"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMuted,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .walletClickable(onClickLabel = "Đóng chỉnh nhanh ${record.title}") {
+                                .walletClickable(onClickLabel = tr("Đóng chỉnh nhanh ${record.title}", "Close quick adjust for ${record.title}")) {
                                     onSelectPlannedAdjust(record.id)
                                 }
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -1610,14 +1654,15 @@ private fun TimelineConnectorRow(
                 Instant.ofEpochMilli(connector.endEpochMs).atZone(zone).format(hmFormatter)
             }
             WalletPill(
-                onClickLabel = "${connector.labelVi} — bấm để thêm",
+                onClickLabel = tr("${connector.labelVi} — bấm để thêm", "${connector.labelVi} — tap to add"),
                 containerColor = if (isFutureHorizon) WalletMintTint else WalletSoftNeutral,
                 borderColor = WalletStroke,
                 contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
                 onClick = { onAddForSlot(dateLocal, startHm, endHm, isFutureHorizon) }
             ) {
+                val actionTag = if (isFutureHorizon) tr("+ Xếp", "+ Plan") else tr("+ Ghi", "+ Log")
                 Text(
-                    text = "${connector.labelVi} · ${if (isFutureHorizon) "+ Xếp" else "+ Ghi"}",
+                    text = "${connector.labelVi} · $actionTag",
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isFutureHorizon) WalletMintAccent else WalletMuted,
@@ -1683,14 +1728,14 @@ private fun TimelineGapActionRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         WalletPill(
-            onClickLabel = "${gapSlot.labelVi} — bấm để ghi bù",
+            onClickLabel = tr("${gapSlot.labelVi} — bấm để ghi bù", "${gapSlot.labelVi} — tap to backfill"),
             containerColor = WalletSoftNeutral,
             borderColor = WalletStroke,
             contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
             onClick = { onAddForSlot(gapSlot.dateLocal, startHm, endHm, false) }
         ) {
             Text(
-                text = "${gapSlot.labelVi} · + Ghi",
+                text = tr("${gapSlot.labelVi} · + Ghi", "${gapSlot.labelVi} · + Log"),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = WalletMuted,
@@ -1701,19 +1746,16 @@ private fun TimelineGapActionRow(
     }
 }
 
-private fun formatFriendlyDayHeader(dateStr: String, todayDateLocal: String): String {
+private fun formatFriendlyDayHeader(dateStr: String, todayDateLocal: String, locale: AppLocale = AppLocale.VI): String {
     return try {
         val today = LocalDate.parse(todayDateLocal)
         val date = LocalDate.parse(dateStr)
-        val short = date.format(DateTimeFormatter.ofPattern("dd/MM"))
+        val short = AppTimeFormat.shortMonthDay(date, locale)
         when (date) {
-            today -> "Hôm nay, $short"
-            today.minusDays(1) -> "Hôm qua, $short"
-            today.plusDays(1) -> "Ngày mai, $short · Dự kiến"
-            else -> {
-                val fmt = DateTimeFormatter.ofPattern("dd MMMM, yyyy", Locale("vi", "VN"))
-                date.format(fmt)
-            }
+            today -> locale.tr("Hôm nay, $short", "Today · $short")
+            today.minusDays(1) -> locale.tr("Hôm qua, $short", "Yesterday · $short")
+            today.plusDays(1) -> locale.tr("Ngày mai, $short · Dự kiến", "Tomorrow · $short · Planned")
+            else -> AppTimeFormat.journalDayHeader(date, locale)
         }
     } catch (_: Exception) {
         dateStr

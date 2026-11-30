@@ -1,5 +1,8 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
+
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -27,23 +30,23 @@ object CancelCommandParser {
     // Lệnh hủy phải ĐỨNG ĐẦU câu và theo sau là đối tượng thuộc về đề xuất/bản ghi ("ghi nhận", "đề xuất", "tất cả"...).
     // "Hủy hợp đồng 2h", "Bỏ cuộc họp 1h", "Bỏ ghi chú 20 phút" là mô tả hoạt động, không phải lệnh hủy.
     private val commandRegex = Rx.uni(
-        """^(?:(?:xin|vui lòng|hãy|làm ơn|cho tôi|cho mình|tôi muốn|mình muốn|tôi|mình)\s+)*(?:hủy|huỷ|xóa|xoá|bỏ)(?=\s|$|[.!,])\s*(.*)$"""
+        """^(?:(?:xin|vui lòng|hãy|làm ơn|cho tôi|cho mình|tôi muốn|mình muốn|tôi|mình|please|can you|could you|i want to|i'd like to|kindly)\s+)*(?:hủy|huỷ|xóa|xoá|bỏ|cancel|clear|discard|drop|remove|delete)(?=\s|$|[.!,])\s*(.*)$"""
     )
     private val objectWordRegex = Rx.uni(
-        """^(?:ghi nhận|ghi(?!\s+chú)|đề xuất|bản ghi|bản nháp|nháp|draft|proposal|mục|tất cả|toàn bộ|hết|cái|hoạt động)(?=\s|$|[.!,:])"""
+        """^(?:ghi nhận|ghi(?!\s+chú)|đề xuất|bản ghi|bản nháp|nháp|draft|drafts|proposal|proposals|record|records|entry|entries|item|items|mục|tất cả|toàn bộ|hết|all|everything|cái|hoạt động)(?=\s|$|[.!,:])"""
     )
-    private val allRegex = Rx.uni("""^(?:tất cả|toàn bộ|hết)(?=\s|$|[.!,:])""")
-    private val indexRegex = Rx.uni("""(?:số|thứ|#)\s*(\d{1,2})(?=\s|$|[.!,:])""")
+    private val allRegex = Rx.uni("""^(?:tất cả|toàn bộ|hết|all|everything|all of them)(?=\s|$|[.!,:])""")
+    private val indexRegex = Rx.uni("""(?:số|thứ|number|no\.?|#)\s*(\d{1,2})(?=\s|$|[.!,:])""")
     private val objectFillerRegex = Rx.uni(
-        """(?:^|\s)(?:ghi nhận|ghi|đề xuất|bản ghi|bản nháp|nháp|draft|proposal|mục|cái|hoạt động|việc|về|cho|của|đi|nhé|giúp|giùm)(?=\s|$|[.!,:])"""
+        """(?:^|\s)(?:ghi nhận|ghi|đề xuất|bản ghi|bản nháp|nháp|draft|drafts|proposal|proposals|record|records|entry|entries|item|items|pending|unsaved|this|the|mục|cái|hoạt động|việc|về|cho|của|đi|nhé|giúp|giùm|please)(?=\s|$|[.!,:])"""
     )
 
     // v1.0.13 (C1): dấu hiệu RÕ RÀNG rằng câu nói về dữ liệu của chính ứng dụng (đề xuất, nháp, bản ghi, "ghi nhận", hoạt động đang chờ).
     // "ghi" trần cũng tính, trừ các từ ghép chỉ việc khác: ghi âm, ghi hình, ghi chú, ghi chép, ghi danh, ghi bàn/điểm/tên, ghi nhớ.
     private val appMarkerRegex = Rx.uni(
-        """(?:^|\s)(?:ghi nhận|ghi(?!\s+(?:chú|âm|hình|chép|danh|bàn|điểm|tên|nhớ))|đề xuất|bản ghi|bản nháp|nháp|draft|proposal|hoạt động\s+(?:đang chờ|chờ|chưa lưu))(?=\s|$|[.!,:])"""
+        """(?:^|\s)(?:ghi nhận|ghi(?!\s+(?:chú|âm|hình|chép|danh|bàn|điểm|tên|nhớ))|đề xuất|bản ghi|bản nháp|nháp|draft|drafts|proposal|proposals|pending\s+(?:proposal|proposals|draft|drafts|activity|activities)|unsaved\s+(?:proposal|proposals|draft|drafts|entry|entries)|hoạt động\s+(?:đang chờ|chờ|chưa lưu))(?=\s|$|[.!,:])"""
     )
-    private val quantifierRegex = Rx.uni("""(?:^|\s)(?:tất cả|toàn bộ|hết)(?=\s|$|[.!,:])""")
+    private val quantifierRegex = Rx.uni("""(?:^|\s)(?:tất cả|toàn bộ|hết|all|everything)(?=\s|$|[.!,:])""")
 
     /** [outside] != null: câu "xóa X <thời lượng>" mà X không phải dữ liệu của ứng dụng (một việc ngoài đời); [clear] = !(outside != null). */
     private class Analysis(val command: CancelCommand, val clear: Boolean, val outside: CancelCommand.Targeted?)
@@ -125,8 +128,13 @@ object ProposalLifecycle {
     const val STORED_NOTE = "Bản ghi đã lưu không bị thay đổi."
     const val MAX_DRAFTS = 15
 
-    private fun describe(drafts: List<DraftRef>): String =
-        drafts.mapIndexed { i, d -> "${i + 1}. ${d.title} (${d.durationMinutes}p)" }.joinToString("; ")
+    fun storedNote(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) "Saved records were not changed." else STORED_NOTE
+
+    private fun describe(drafts: List<DraftRef>, locale: AppLocale = AppLocale.VI): String {
+        val minUnit = AppTimeFormat.minuteSuffix(locale)
+        return drafts.mapIndexed { i, d -> "${i + 1}. ${d.title} (${d.durationMinutes}$minUnit)" }.joinToString("; ")
+    }
 
     /**
      * Các draft khớp một lệnh hủy có mô tả. v1.0.6 (K1): các draft tách từ CÙNG một câu dùng chung rawInput, nên đối chiếu theo rawInput khiến "hủy học"
@@ -144,52 +152,109 @@ object ProposalLifecycle {
         return if (tokens.isNotEmpty() && byTitle.isNotEmpty()) byTitle else candidates { (it.title + " " + it.rawInput).lowercase(vi) }
     }
 
-    fun resolve(command: CancelCommand, drafts: List<DraftRef>, analysisInFlight: Boolean): CancelOutcome {
+    fun resolve(
+        command: CancelCommand,
+        drafts: List<DraftRef>,
+        analysisInFlight: Boolean,
+        locale: AppLocale = AppLocale.VI
+    ): CancelOutcome {
+        val en = locale == AppLocale.EN
+        val stored = storedNote(locale)
+        val minUnit = AppTimeFormat.minuteSuffix(locale)
         fun nothing(msg: String, invalidate: Boolean = false) =
             CancelOutcome(emptySet(), msg, askBack = false, invalidateInFlight = invalidate)
         fun ask(msg: String) = CancelOutcome(emptySet(), msg, askBack = true, invalidateInFlight = false)
         fun cancel(ids: Set<String>, msg: String) =
             CancelOutcome(ids, msg, askBack = false, invalidateInFlight = analysisInFlight)
 
-        val inFlightNote = if (analysisInFlight) " Kết quả phân tích đang chạy cũng được bỏ, hãy nhập lại nếu cần." else ""
+        val inFlightNote = if (analysisInFlight) {
+            if (en) " In-flight analysis was also discarded — send again if needed."
+            else " Kết quả phân tích đang chạy cũng được bỏ, hãy nhập lại nếu cần."
+        } else ""
 
         return when (command) {
             CancelCommand.All -> when {
-                drafts.isNotEmpty() -> cancel(drafts.map { it.id }.toSet(), "Đã hủy ${drafts.size} đề xuất chưa lưu. $STORED_NOTE$inFlightNote")
-                analysisInFlight -> nothing("Đã hủy kết quả phân tích đang chạy. $STORED_NOTE", invalidate = true)
-                else -> nothing("Không có đề xuất nào đang chờ để hủy. $STORED_NOTE")
+                drafts.isNotEmpty() -> cancel(
+                    drafts.map { it.id }.toSet(),
+                    if (en) "Cancelled ${drafts.size} unsaved proposal${if (drafts.size == 1) "" else "s"}. $stored$inFlightNote"
+                    else "Đã hủy ${drafts.size} đề xuất chưa lưu. $stored$inFlightNote"
+                )
+                analysisInFlight -> nothing(
+                    if (en) "Cancelled in-flight analysis. $stored" else "Đã hủy kết quả phân tích đang chạy. $stored",
+                    invalidate = true
+                )
+                else -> nothing(
+                    if (en) "No pending proposals to cancel. $stored" else "Không có đề xuất nào đang chờ để hủy. $stored"
+                )
             }
 
             CancelCommand.Unspecified -> when {
-                drafts.size == 1 -> cancel(setOf(drafts[0].id), "Đã hủy đề xuất \"${drafts[0].title}\". $STORED_NOTE$inFlightNote")
-                drafts.isEmpty() && analysisInFlight -> nothing("Đã hủy kết quả phân tích đang chạy. $STORED_NOTE", invalidate = true)
-                drafts.isEmpty() -> nothing("Không có đề xuất nào đang chờ để hủy. $STORED_NOTE")
-                else -> ask("Đang có ${drafts.size} đề xuất chờ: ${describe(drafts)}. Bạn muốn hủy đề xuất nào? Ví dụ \"hủy đề xuất số 2\" hoặc \"hủy tất cả đề xuất\".")
+                drafts.size == 1 -> cancel(
+                    setOf(drafts[0].id),
+                    if (en) "Cancelled proposal \"${drafts[0].title}\". $stored$inFlightNote"
+                    else "Đã hủy đề xuất \"${drafts[0].title}\". $stored$inFlightNote"
+                )
+                drafts.isEmpty() && analysisInFlight -> nothing(
+                    if (en) "Cancelled in-flight analysis. $stored" else "Đã hủy kết quả phân tích đang chạy. $stored",
+                    invalidate = true
+                )
+                drafts.isEmpty() -> nothing(
+                    if (en) "No pending proposals to cancel. $stored" else "Không có đề xuất nào đang chờ để hủy. $stored"
+                )
+                else -> ask(
+                    if (en) "${drafts.size} pending proposals: ${describe(drafts, locale)}. Which one do you want to cancel? E.g., \"cancel proposal #2\" or \"cancel all proposals\"."
+                    else "Đang có ${drafts.size} đề xuất chờ: ${describe(drafts, locale)}. Bạn muốn hủy đề xuất nào? Ví dụ \"hủy đề xuất số 2\" hoặc \"hủy tất cả đề xuất\"."
+                )
             }
 
             is CancelCommand.Targeted -> {
                 if (command.index != null) {
                     val picked = drafts.getOrNull(command.index - 1)
                     return if (picked != null) {
-                        cancel(setOf(picked.id), "Đã hủy đề xuất số ${command.index}: \"${picked.title}\". $STORED_NOTE$inFlightNote")
+                        cancel(
+                            setOf(picked.id),
+                            if (en) "Cancelled proposal #${command.index}: \"${picked.title}\". $stored$inFlightNote"
+                            else "Đã hủy đề xuất số ${command.index}: \"${picked.title}\". $stored$inFlightNote"
+                        )
                     } else if (drafts.isEmpty()) {
-                        nothing("Không có đề xuất nào đang chờ để hủy. $STORED_NOTE")
+                        nothing(
+                            if (en) "No pending proposals to cancel. $stored" else "Không có đề xuất nào đang chờ để hủy. $stored"
+                        )
                     } else {
-                        ask("Không có đề xuất số ${command.index}. Đang có: ${describe(drafts)}.")
+                        ask(
+                            if (en) "No proposal #${command.index}. Currently pending: ${describe(drafts, locale)}."
+                            else "Không có đề xuất số ${command.index}. Đang có: ${describe(drafts, locale)}."
+                        )
                     }
                 }
                 val matches = matchTargeted(command, drafts)
                 when {
                     matches.size == 1 ->
-                        cancel(setOf(matches[0].id), "Đã hủy đề xuất \"${matches[0].title}\" (${matches[0].durationMinutes}p). $STORED_NOTE$inFlightNote")
+                        cancel(
+                            setOf(matches[0].id),
+                            if (en) "Cancelled proposal \"${matches[0].title}\" (${matches[0].durationMinutes}$minUnit). $stored$inFlightNote"
+                            else "Đã hủy đề xuất \"${matches[0].title}\" (${matches[0].durationMinutes}$minUnit). $stored$inFlightNote"
+                        )
                     matches.size > 1 ->
-                        ask("Có ${matches.size} đề xuất khớp: ${describe(matches)}. Hãy nói rõ hơn, ví dụ \"hủy đề xuất số 1\".")
+                        ask(
+                            if (en) "${matches.size} proposals match: ${describe(matches, locale)}. Please specify, e.g., \"cancel proposal #1\"."
+                            else "Có ${matches.size} đề xuất khớp: ${describe(matches, locale)}. Hãy nói rõ hơn, ví dụ \"hủy đề xuất số 1\"."
+                        )
                     drafts.isEmpty() && !analysisInFlight ->
-                        nothing("Không có đề xuất nào đang chờ để hủy. $STORED_NOTE Xóa bản ghi đã lưu không hỗ trợ qua chat.")
+                        nothing(
+                            if (en) "No pending proposals to cancel. $stored Deleting saved records isn't supported via chat."
+                            else "Không có đề xuất nào đang chờ để hủy. $stored Xóa bản ghi đã lưu không hỗ trợ qua chat."
+                        )
                     analysisInFlight ->
-                        ask("Đang phân tích nên chưa thấy đề xuất khớp. Nói \"hủy tất cả đề xuất\" để bỏ cả kết quả đang chạy.")
+                        ask(
+                            if (en) "Still analyzing so no matching draft is visible yet. Say \"cancel all proposals\" to abort."
+                            else "Đang phân tích nên chưa thấy đề xuất khớp. Nói \"hủy tất cả đề xuất\" để bỏ cả kết quả đang chạy."
+                        )
                     else ->
-                        ask("Không thấy đề xuất chờ nào khớp. Đang có: ${describe(drafts)}. $STORED_NOTE")
+                        ask(
+                            if (en) "No matching pending proposal found. Pending: ${describe(drafts, locale)}. $stored"
+                            else "Không thấy đề xuất chờ nào khớp. Đang có: ${describe(drafts, locale)}. $stored"
+                        )
                 }
             }
         }
@@ -204,9 +269,10 @@ object ProposalLifecycle {
         toRef: (T) -> DraftRef,
         command: CancelCommand,
         analysisInFlight: Boolean,
-        epoch: AnalysisEpoch
+        epoch: AnalysisEpoch,
+        locale: AppLocale = AppLocale.VI
     ): Pair<CancelOutcome, List<T>> {
-        val outcome = resolve(command, drafts.map(toRef), analysisInFlight)
+        val outcome = resolve(command, drafts.map(toRef), analysisInFlight, locale)
         if (outcome.invalidateInFlight) epoch.invalidate()
         val remaining = drafts.filterNot { toRef(it).id in outcome.cancelIds }
         return outcome to remaining

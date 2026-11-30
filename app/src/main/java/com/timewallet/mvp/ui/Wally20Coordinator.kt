@@ -2,6 +2,8 @@ package com.timewallet.mvp.ui
 
 import com.timewallet.mvp.data.local.SubtaskEntity
 import com.timewallet.mvp.data.local.TaskEntity
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.AiReadPermissions
 import com.timewallet.mvp.domain.model.BudgetPeriod
@@ -67,7 +69,8 @@ object Wally20Coordinator {
         today: LocalDate,
         nowEpochMs: Long,
         zone: ZoneId,
-        activeTimer: ActiveTimerSession? = null
+        activeTimer: ActiveTimerSession? = null,
+        locale: AppLocale = AppLocale.VI
     ): List<GoalRules.Summary> {
         val goalSummaries = GoalRules.summaries(
             goals = goals,
@@ -90,7 +93,11 @@ object Wally20Coordinator {
             .filter { b -> b.period != BudgetPeriod.WEEKLY || b.category.key !in coveredWeeklyMaxCategories }
             .map { b ->
                 val mappedPeriod = if (b.period == BudgetPeriod.DAILY) GoalPeriod.DAY else GoalPeriod.WEEK
-                val periodLabel = if (b.period == BudgetPeriod.DAILY) "Ngân sách ngày" else "Ngân sách tuần"
+                val periodLabel = if (b.period == BudgetPeriod.DAILY) {
+                    locale.tr("Ngân sách ngày", "Daily budget")
+                } else {
+                    locale.tr("Ngân sách tuần", "Weekly budget")
+                }
                 val suffix = if (b.period == BudgetPeriod.DAILY) "_daily" else ""
                 val syntheticGoal = Goal(
                     id = "budget_view_${b.category.key}$suffix",
@@ -111,7 +118,7 @@ object Wally20Coordinator {
                 val prog = GoalRules.progress(syntheticGoal, records, today, nowEpochMs, zone, activeTimer = activeTimer)
                 GoalRules.Summary(
                     groupId = syntheticGoal.groupId,
-                    name = "${b.category.displayName} ($periodLabel)",
+                    name = "${b.category.localizedName(locale)} ($periodLabel)",
                     state = com.timewallet.mvp.domain.model.GoalGroupState.ACTIVE,
                     latest = syntheticGoal,
                     progress = prog
@@ -124,10 +131,11 @@ object Wally20Coordinator {
     fun computeAnalyticsExtras(
         records: List<LedgerRecord>,
         todayDateLocal: String,
-        zone: ZoneId
+        zone: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): Pair<PeakFocusWindow?, PlanAccuracySummary> {
         val peak = TaskHabitEngine.computePeakFocusWindow(records, todayDateLocal, zone)
-        val acc = TaskHabitEngine.computePlanVsActualDelta(records)
+        val acc = TaskHabitEngine.computePlanVsActualDelta(records, locale)
         return peak to acc
     }
 
@@ -141,7 +149,8 @@ object Wally20Coordinator {
         habitLogs: List<HabitLog>,
         days: Int,
         nowMs: Long,
-        zone: ZoneId
+        zone: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ) = WallyContextEngine.buildFilteredCoachDigest(
         perms = perms,
         records = records,
@@ -152,17 +161,23 @@ object Wally20Coordinator {
         habitLogs = habitLogs,
         days = days,
         nowMs = nowMs,
-        zone = zone
+        zone = zone,
+        locale = locale
     )
 
-    fun proposeSubtasksOffline(task: TaskItem): List<String> {
+    fun proposeSubtasksOffline(
+        task: TaskItem,
+        locale: AppLocale = AppLocale.VI
+    ): List<String> {
         val clean = task.title.trim()
         val est = task.estimatedMinutes ?: 45
         val stepMins = (est / 3).coerceAtLeast(10)
+        val sfx = AppTimeFormat.minuteSuffix(locale)
+        val remMins = (est - 2 * stepMins).coerceAtLeast(10)
         return listOf(
-            "Xác định mục tiêu đầu ra cho \"$clean\" (~${stepMins}p)",
-            "Thực hiện phần lõi không xao nhãng (~${stepMins}p)",
-            "Kiểm tra & chốt kết quả (~${(est - 2 * stepMins).coerceAtLeast(10)}p)"
+            locale.tr("Xác định mục tiêu đầu ra cho \"$clean\" (~${stepMins}$sfx)", "Define clear output for \"$clean\" (~${stepMins}$sfx)"),
+            locale.tr("Thực hiện phần lõi không xao nhãng (~${stepMins}$sfx)", "Execute core block distraction-free (~${stepMins}$sfx)"),
+            locale.tr("Kiểm tra & chốt kết quả (~${remMins}$sfx)", "Review & wrap up deliverables (~${remMins}$sfx)")
         )
     }
 
@@ -171,7 +186,8 @@ object Wally20Coordinator {
         records: List<LedgerRecord>,
         todayLocal: String,
         nowEpochMs: Long,
-        zone: ZoneId
+        zone: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): List<EditableProposalDraft> {
         val unscheduled = tasks
             .filter { !it.isDone && it.status != TaskStatus.ARCHIVED && it.dueDateLocal == null && it.dueTimeLocal == null }
@@ -204,7 +220,7 @@ object Wally20Coordinator {
             if (endMin - startMin < 15) continue
             drafts += EditableProposalDraft(
                 id = "replan_${task.id}_${UUID.randomUUID().toString().take(6)}",
-                rawInput = "Wally xếp lịch từ Inbox: ${task.title}",
+                rawInput = locale.tr("Wally xếp lịch từ Inbox: ${task.title}", "Wally scheduled from Inbox: ${task.title}"),
                 title = task.title,
                 categoryKey = task.category.key,
                 durationMinutesText = (endMin - startMin).toString(),
@@ -233,7 +249,8 @@ object Wally20Coordinator {
         habitLogs: List<HabitLog>,
         dailyReviews: List<DailyReviewRecord>,
         weeklyEfficiency: WeeklyEfficiencySummary,
-        zone: ZoneId
+        zone: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): String {
         val dayEff = weeklyEfficiency.days.firstOrNull { it.dateLocal == dateLocal }
         val dr = dailyReviews.firstOrNull { it.dateLocal == dateLocal }
@@ -245,7 +262,8 @@ object Wally20Coordinator {
             habitLogs = habitLogs,
             dailyReview = dr,
             efficiency = dayEff,
-            zoneId = zone
+            zoneId = zone,
+            locale = locale
         )
     }
 

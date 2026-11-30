@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.TimeCategory
 import java.text.Normalizer
 import java.time.DayOfWeek
@@ -29,26 +31,70 @@ data class QueryPeriod(
 ) {
     val dayCount: Long get() = ChronoUnit.DAYS.between(start, end) + 1
 
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String {
+        if (locale == AppLocale.VI) return label
+        val low = label.trim().lowercase(Locale.ROOT)
+        return when (low) {
+            "hôm nay" -> "today"
+            "hôm qua" -> "yesterday"
+            "tuần này" -> "this week"
+            "tuần trước" -> "last week"
+            "tháng này" -> "this month"
+            "tháng trước" -> "last month"
+            "7 ngày qua" -> "last 7 days"
+            "14 ngày qua" -> "last 14 days"
+            "30 ngày qua" -> "last 30 days"
+            else -> when {
+                low.startsWith("ngày ") -> "on ${AppTimeFormat.shortDate(start, AppLocale.EN)}"
+                low.startsWith("tuần trước đó") -> "previous week (${AppTimeFormat.shortDate(start, AppLocale.EN)}–${AppTimeFormat.shortDate(end, AppLocale.EN)})"
+                low.startsWith("tháng trước đó") -> "previous month (${start.monthValue}/${start.year})"
+                low.contains("ngày trước đó") -> "previous $dayCount days (${AppTimeFormat.shortDate(start, AppLocale.EN)}–${AppTimeFormat.shortDate(end, AppLocale.EN)})"
+                low.startsWith("tuần ") -> "week ${AppTimeFormat.shortDate(start, AppLocale.EN)}–${AppTimeFormat.shortDate(end, AppLocale.EN)}"
+                low.endsWith(" ngày qua") -> "last $dayCount days"
+                else -> label
+            }
+        }
+    }
+
     /** Kỳ liền trước có cùng độ dài / cùng loại (tuần -> tuần trước, tháng -> tháng trước...). */
-    fun previousEquivalent(): QueryPeriod = when (kind) {
+    fun previousEquivalent(locale: AppLocale = AppLocale.VI): QueryPeriod = when (kind) {
         QueryPeriodKind.DAY -> {
             val d = start.minusDays(1)
-            QueryPeriod(d, d, "ngày ${fmt(d)}", QueryPeriodKind.DATE)
+            QueryPeriod(
+                d, d,
+                if (locale == AppLocale.EN) "on ${AppTimeFormat.shortDate(d, AppLocale.EN)}" else "ngày ${fmt(d)}",
+                QueryPeriodKind.DATE
+            )
         }
         QueryPeriodKind.WEEK -> {
             val s = start.minusWeeks(1)
-            QueryPeriod(s, s.plusDays(6), "tuần trước đó (${fmt(s)}–${fmt(s.plusDays(6))})", QueryPeriodKind.WEEK)
+            val e = s.plusDays(6)
+            QueryPeriod(
+                s, e,
+                if (locale == AppLocale.EN) "previous week (${AppTimeFormat.shortDate(s, AppLocale.EN)}–${AppTimeFormat.shortDate(e, AppLocale.EN)})"
+                else "tuần trước đó (${fmt(s)}–${fmt(e)})",
+                QueryPeriodKind.WEEK
+            )
         }
         QueryPeriodKind.MONTH -> {
             val s = start.minusMonths(1).withDayOfMonth(1)
             val e = s.withDayOfMonth(s.lengthOfMonth())
-            QueryPeriod(s, e, "tháng trước đó (${s.monthValue}/${s.year})", QueryPeriodKind.MONTH)
+            QueryPeriod(
+                s, e,
+                if (locale == AppLocale.EN) "previous month (${s.monthValue}/${s.year})" else "tháng trước đó (${s.monthValue}/${s.year})",
+                QueryPeriodKind.MONTH
+            )
         }
         QueryPeriodKind.ROLLING, QueryPeriodKind.DATE -> {
             val n = dayCount
             val s = start.minusDays(n)
             val e = start.minusDays(1)
-            QueryPeriod(s, e, "$n ngày trước đó (${fmt(s)}–${fmt(e)})", QueryPeriodKind.ROLLING)
+            QueryPeriod(
+                s, e,
+                if (locale == AppLocale.EN) "previous $n days (${AppTimeFormat.shortDate(s, AppLocale.EN)}–${AppTimeFormat.shortDate(e, AppLocale.EN)})"
+                else "$n ngày trước đó (${fmt(s)}–${fmt(e)})",
+                QueryPeriodKind.ROLLING
+            )
         }
     }
 
@@ -102,10 +148,11 @@ object ChatRouter {
         text: String,
         today: LocalDate,
         context: QueryContext? = null,
-        queryEnabled: Boolean = QUERY_ENABLED
+        queryEnabled: Boolean = QUERY_ENABLED,
+        locale: AppLocale = AppLocale.VI
     ): ChatRoute {
         if (!queryEnabled) return ChatRoute.Write
-        return QueryIntentParser.parse(text, today, context)
+        return QueryIntentParser.parse(text, today, context, locale)
     }
 }
 
@@ -115,23 +162,27 @@ object QueryIntentParser {
     private const val MAX_PERIOD_DAYS = 93L
 
     private val questionMarkerRegex = Rx.ascii(
-        """\?|bao nhiêu|bao lâu|mấy\s+(?:giờ|tiếng|phút)|so với|so sánh|nhiều nhất|ít nhất|lâu nhất"""
+        """\?|bao nhiêu|bao lâu|mấy\s+(?:giờ|tiếng|phút)|so với|so sánh|nhiều nhất|ít nhất|lâu nhất|how much|how long|how many|compare|vs\.?|versus|most\s+time|least\s+time|breakdown"""
     )
     private val reportStartRegex = Rx.ascii(
-        """^(?:cho (?:tôi|mình) )?(?:xem )?(?:báo cáo|tổng kết|thống kê|tóm tắt)\s+(?:hôm nay|hôm qua|hôm kia|tuần|tháng|ngày)|""" +
-            """^(?:cho (?:tôi|mình) )?xem\s+(?:hôm nay|hôm qua|hôm kia|tuần (?:này|trước|rồi)|tháng (?:này|trước|rồi)|\d{1,3} ngày)"""
+        """^(?:cho (?:tôi|mình) )?(?:xem )?(?:báo cáo|tổng kết|thống kê|tóm tắt)\s+(?:hôm nay|hôm qua|hôm kia|tuần|tháng|ngày)|^(?:cho (?:tôi|mình) )?xem\s+(?:hôm nay|hôm qua|hôm kia|tuần (?:này|trước|rồi)|tháng (?:này|trước|rồi)|\d{1,3} ngày)|^(?:show\s+me\s+|give\s+me\s+)?(?:report|summary|stats|breakdown)\s+(?:for\s+)?(?:today|yesterday|this\s+week|last\s+week|this\s+month|last\s+month|past\s+\d{1,3}\s+days|\d{1,3}\s+days)"""
     )
-    private val followUpRegex = Rx.ascii("""^(?:thế |vậy )?còn (?!lại)|thì sao""")
-    private val compareWordRegex = Rx.ascii("""so với|so sánh|\bhơn\b|ít hơn|nhiều hơn""")
-    private val previousPeriodWordRegex = Rx.ascii("""kỳ trước|kì trước|trước đó|lần trước""")
+    private val followUpRegex = Rx.ascii("""^(?:thế |vậy )?còn (?!lại)|thì sao|^(?:and\s+)?(?:how|what)\s+about\b""")
+    private val compareWordRegex = Rx.ascii("""so với|so sánh|\bhơn\b|ít hơn|nhiều hơn|\bcompare\b|\bversus\b|\bvs\.?\b|\bmore\s+than\b|\bless\s+than\b""")
+    private val previousPeriodWordRegex = Rx.ascii("""kỳ trước|kì trước|trước đó|lần trước|previous\s+period|prior\s+(?:week|month|period)""")
     private val unsupportedRegex = Rx.ascii(
-        """thứ (?:hai|ba|tư|năm|sáu|bảy)|chủ nhật|năm nay|năm ngoái|ngân sách|mục tiêu"""
+        """thứ (?:hai|ba|tư|năm|sáu|bảy)|chủ nhật|năm nay|năm ngoái|ngân sách|mục tiêu|\bthis\s+year\b|\blast\s+year\b"""
     )
-    private val reportWordsRegex = Rx.ascii("""báo cáo|tổng kết|thống kê|tóm tắt""")
+    private val reportWordsRegex = Rx.ascii("""báo cáo|tổng kết|thống kê|tóm tắt|report|summary|stats|breakdown""")
 
     private data class PeriodHit(val range: IntRange, val period: QueryPeriod)
 
-    fun parse(text: String, today: LocalDate, context: QueryContext? = null): ChatRoute {
+    fun parse(
+        text: String,
+        today: LocalDate,
+        context: QueryContext? = null,
+        locale: AppLocale = AppLocale.VI
+    ): ChatRoute {
         val n = normalize(text)
         if (n.isEmpty()) return ChatRoute.Write
 
@@ -146,18 +197,23 @@ object QueryIntentParser {
                 VietnameseChatParser.extractTimeRange(stripped) != null
         if (hasLoggableContent) {
             return ChatRoute.Clarify(
-                "Câu này vừa có nội dung ghi nhận vừa có câu hỏi. Hãy gửi riêng: ghi nhận trước, rồi hỏi số liệu sau. Chưa có gì được ghi."
+                locale.tr(
+                    "Câu này vừa có nội dung ghi nhận vừa có câu hỏi. Hãy gửi riêng: ghi nhận trước, rồi hỏi số liệu sau. Chưa có gì được ghi.",
+                    "This message mixes logging and a question. Send them separately: log first, then ask for metrics. Nothing was saved."
+                )
             )
         }
 
         if (unsupportedRegex.containsMatchIn(n)) {
             return ChatRoute.Clarify(
-                "Chat hiện hỗ trợ hỏi theo ngày, tuần, tháng, N ngày qua hoặc một ngày cụ thể (dd/MM). " +
-                    "Hỏi theo thứ trong tuần, theo năm hoặc ngân sách thì xem ở tab Phân tích."
+                locale.tr(
+                    "Chat hiện hỗ trợ hỏi theo ngày, tuần, tháng, N ngày qua hoặc một ngày cụ thể (dd/MM). Hỏi theo thứ trong tuần, theo năm hoặc ngân sách thì xem ở tab Phân tích.",
+                    "Chat supports queries by day, week, month, past N days, or a specific date (dd/MM). Check Insights for weekday/yearly trends or detailed budgets."
+                )
             )
         }
 
-        val periodScan = findPeriods(n, today)
+        val periodScan = findPeriods(n, today, locale)
         periodScan.error?.let { return ChatRoute.Clarify(it) }
         val periods = periodScan.hits.map { it.period }.distinctBy { it.start to it.end }
 
@@ -180,7 +236,10 @@ object QueryIntentParser {
                 periods.isEmpty() && hasPreviousWord && context != null ->
                     ChatRoute.Query(QueryIntent(metric, context.period, cat, compareTo = context.period.previousEquivalent()))
                 else -> ChatRoute.Clarify(
-                    "Bạn muốn so sánh khoảng thời gian nào với khoảng nào? Ví dụ: \"So sánh tuần này với tuần trước\"."
+                    locale.tr(
+                        "Bạn muốn so sánh khoảng thời gian nào với khoảng nào? Ví dụ: \"So sánh tuần này với tuần trước\".",
+                        "Which two timeframes would you like to compare? e.g., \"Compare this week vs. last week\"."
+                    )
                 )
             }
         }
@@ -200,18 +259,21 @@ object QueryIntentParser {
         // ---- Câu hỏi đơn ----
         if (periods.size >= 2) {
             return ChatRoute.Clarify(
-                "Bạn muốn xem riêng từng khoảng hay so sánh? Hãy hỏi một khoảng, hoặc nói rõ \"so sánh A với B\"."
+                locale.tr(
+                    "Bạn muốn xem riêng từng khoảng hay so sánh? Hãy hỏi một khoảng, hoặc nói rõ \"so sánh A với B\".",
+                    "Do you want each timeframe separately or a comparison? Ask one period, or say \"compare A vs B\"."
+                )
             )
         }
         val period = periods.firstOrNull()
             ?: return ChatRoute.Clarify(
-                "Bạn muốn xem khoảng thời gian nào? Ví dụ: hôm nay, hôm qua, tuần này, tuần trước, tháng này, 7 ngày qua."
+                locale.tr(
+                    "Bạn muốn xem khoảng thời gian nào? Ví dụ: hôm nay, hôm qua, tuần này, tuần trước, tháng này, 7 ngày qua.",
+                    "Which timeframe would you like to inspect? e.g., today, yesterday, this week, last week, this month, past 7 days."
+                )
             )
 
-        val metric = when {
-            explicitMetric != null -> explicitMetric
-            else -> QueryMetric.TOTAL
-        }
+        val metric = explicitMetric ?: QueryMetric.TOTAL
         return ChatRoute.Query(QueryIntent(metric, period, category))
     }
 
@@ -223,21 +285,22 @@ object QueryIntentParser {
             .replace(Rx.ascii("""\s+"""), " ")
 
     private fun startsWithCompare(n: String): Boolean =
-        Rx.ascii("""^(?:thế |vậy )?(?:còn )?(?:so với|so sánh)""").containsMatchIn(n)
+        Rx.ascii("""^(?:thế |vậy )?(?:còn )?(?:so với|so sánh|compare|vs\.?|versus)""").containsMatchIn(n)
 
     private fun stripPeriodPhrases(n: String): String =
         n.replace(Rx.ascii("""\d{1,3}\s*ngày\s*(?:qua|gần nhất|gần đây|vừa qua|vừa rồi|trở lại đây)"""), " ")
+            .replace(Rx.ascii("""(?:past|last)\s+\d{1,3}\s+days?"""), " ")
             .replace(Rx.ascii("""\d{1,2}\s*/\s*\d{1,2}(?:\s*/\s*\d{4})?"""), " ")
             .replace(Rx.ascii("""\d{4}-\d{2}-\d{2}"""), " ")
             .replace(Rx.ascii("""ngày \d{1,2} tháng \d{1,2}"""), " ")
 
     private fun detectExplicitMetric(n: String): QueryMetric? = when {
-        Rx.ascii("""chưa gắn giờ|chưa có giờ|không có giờ|không gắn giờ|chưa có mốc giờ|tự khai báo""").containsMatchIn(n) ->
+        Rx.ascii("""chưa gắn giờ|chưa có giờ|không có giờ|không gắn giờ|chưa có mốc giờ|tự khai báo|untimed|unplaced""").containsMatchIn(n) ->
             QueryMetric.UNTIMED
-        Rx.ascii("""dự kiến|đã lên lịch|lên kế hoạch|sắp tới""").containsMatchIn(n) -> QueryMetric.PLANNED
-        Rx.ascii("""nhiều nhất|lâu nhất""").containsMatchIn(n) -> QueryMetric.TOP_CATEGORY
-        Rx.ascii("""ít nhất""").containsMatchIn(n) -> QueryMetric.LEAST_CATEGORY
-        reportWordsRegex.containsMatchIn(n) || Rx.ascii("""phân bổ|chia theo|theo danh mục|chi tiết""").containsMatchIn(n) ->
+        Rx.ascii("""dự kiến|đã lên lịch|lên kế hoạch|sắp tới|planned|scheduled|upcoming""").containsMatchIn(n) -> QueryMetric.PLANNED
+        Rx.ascii("""nhiều nhất|lâu nhất|most\s+time|highest|top\s+category""").containsMatchIn(n) -> QueryMetric.TOP_CATEGORY
+        Rx.ascii("""ít nhất|least\s+time|lowest""").containsMatchIn(n) -> QueryMetric.LEAST_CATEGORY
+        reportWordsRegex.containsMatchIn(n) || Rx.ascii("""phân bổ|chia theo|theo danh mục|chi tiết|by\s+category|details""").containsMatchIn(n) ->
             QueryMetric.BREAKDOWN
         else -> null
     }
@@ -245,13 +308,22 @@ object QueryIntentParser {
     private val explicitCategoryWords: List<Pair<String, TimeCategory>> = listOf(
         "công việc" to TimeCategory.WORK,
         "làm việc" to TimeCategory.WORK,
+        "work" to TimeCategory.WORK,
         "học tập" to TimeCategory.LEARN,
+        "learning" to TimeCategory.LEARN,
+        "study" to TimeCategory.LEARN,
         "vận động" to TimeCategory.HEALTH,
         "sức khỏe" to TimeCategory.HEALTH,
+        "exercise" to TimeCategory.HEALTH,
+        "fitness" to TimeCategory.HEALTH,
         "sinh hoạt" to TimeCategory.LIFE,
+        "daily life" to TimeCategory.LIFE,
         "nghỉ ngơi" to TimeCategory.REST,
+        "rest" to TimeCategory.REST,
         "kết nối" to TimeCategory.SOCIAL,
-        "giải trí" to TimeCategory.FUN
+        "social" to TimeCategory.SOCIAL,
+        "giải trí" to TimeCategory.FUN,
+        "entertainment" to TimeCategory.FUN
     )
 
     private fun detectCategory(n: String): TimeCategory? {
@@ -266,7 +338,7 @@ object QueryIntentParser {
 
     private data class PeriodScan(val hits: List<PeriodHit>, val error: String? = null)
 
-    private fun findPeriods(n: String, today: LocalDate): PeriodScan {
+    private fun findPeriods(n: String, today: LocalDate, locale: AppLocale = AppLocale.VI): PeriodScan {
         val hits = mutableListOf<PeriodHit>()
         val monday = today.with(DayOfWeek.MONDAY)
 
@@ -274,47 +346,56 @@ object QueryIntentParser {
             regex.findAll(n).forEach { hits.add(PeriodHit(it.range, build(it))) }
         }
 
-        add(Rx.ascii("""(?<!\p{L})hôm nay(?!\p{L})""")) {
-            QueryPeriod(today, today, "hôm nay", QueryPeriodKind.DAY)
+        add(Rx.ascii("""(?<!\p{L})(?:hôm nay|today)(?!\p{L})""")) {
+            QueryPeriod(today, today, locale.tr("hôm nay", "today"), QueryPeriodKind.DAY)
         }
-        add(Rx.ascii("""(?<!\p{L})hôm qua(?!\p{L})""")) {
-            val d = today.minusDays(1); QueryPeriod(d, d, "hôm qua", QueryPeriodKind.DAY)
+        add(Rx.ascii("""(?<!\p{L})(?:hôm qua|yesterday)(?!\p{L})""")) {
+            val d = today.minusDays(1); QueryPeriod(d, d, locale.tr("hôm qua", "yesterday"), QueryPeriodKind.DAY)
         }
-        add(Rx.ascii("""(?<!\p{L})hôm kia(?!\p{L})""")) {
-            val d = today.minusDays(2); QueryPeriod(d, d, "hôm kia", QueryPeriodKind.DAY)
+        add(Rx.ascii("""(?<!\p{L})(?:hôm kia|day before yesterday)(?!\p{L})""")) {
+            val d = today.minusDays(2); QueryPeriod(d, d, locale.tr("hôm kia", "2 days ago"), QueryPeriodKind.DAY)
         }
-        add(Rx.ascii("""(?<!\p{L})tuần này(?!\p{L})""")) {
-            QueryPeriod(monday, monday.plusDays(6), "tuần này (${QueryPeriod.fmt(monday)}–${QueryPeriod.fmt(monday.plusDays(6))})", QueryPeriodKind.WEEK)
+        add(Rx.ascii("""(?<!\p{L})(?:tuần này|this week)(?!\p{L})""")) {
+            val s = AppTimeFormat.shortMonthDay(monday, locale)
+            val e = AppTimeFormat.shortMonthDay(monday.plusDays(6), locale)
+            QueryPeriod(monday, monday.plusDays(6), locale.tr("tuần này ($s–$e)", "this week ($s–$e)"), QueryPeriodKind.WEEK)
         }
-        add(Rx.ascii("""(?<!\p{L})tuần (?:trước|rồi|vừa rồi)(?!\p{L})""")) {
+        add(Rx.ascii("""(?<!\p{L})(?:tuần (?:trước|rồi|vừa rồi)|last week)(?!\p{L})""")) {
             val s = monday.minusWeeks(1)
-            QueryPeriod(s, s.plusDays(6), "tuần trước (${QueryPeriod.fmt(s)}–${QueryPeriod.fmt(s.plusDays(6))})", QueryPeriodKind.WEEK)
+            val ss = AppTimeFormat.shortMonthDay(s, locale)
+            val es = AppTimeFormat.shortMonthDay(s.plusDays(6), locale)
+            QueryPeriod(s, s.plusDays(6), locale.tr("tuần trước ($ss–$es)", "last week ($ss–$es)"), QueryPeriodKind.WEEK)
         }
-        add(Rx.ascii("""(?<!\p{L})tháng này(?!\p{L})""")) {
+        add(Rx.ascii("""(?<!\p{L})(?:tháng này|this month)(?!\p{L})""")) {
             val s = today.withDayOfMonth(1)
-            QueryPeriod(s, s.withDayOfMonth(s.lengthOfMonth()), "tháng này (${s.monthValue}/${s.year})", QueryPeriodKind.MONTH)
+            QueryPeriod(s, s.withDayOfMonth(s.lengthOfMonth()), locale.tr("tháng này (${s.monthValue}/${s.year})", "this month (${s.monthValue}/${s.year})"), QueryPeriodKind.MONTH)
         }
-        add(Rx.ascii("""(?<!\p{L})tháng (?:trước|rồi|vừa rồi)(?!\p{L})""")) {
+        add(Rx.ascii("""(?<!\p{L})(?:tháng (?:trước|rồi|vừa rồi)|last month)(?!\p{L})""")) {
             val s = today.minusMonths(1).withDayOfMonth(1)
-            QueryPeriod(s, s.withDayOfMonth(s.lengthOfMonth()), "tháng trước (${s.monthValue}/${s.year})", QueryPeriodKind.MONTH)
+            QueryPeriod(s, s.withDayOfMonth(s.lengthOfMonth()), locale.tr("tháng trước (${s.monthValue}/${s.year})", "last month (${s.monthValue}/${s.year})"), QueryPeriodKind.MONTH)
         }
-        add(Rx.ascii("""(?<!\p{L})tuần qua(?!\p{L})""")) {
-            QueryPeriod(today.minusDays(6), today, "7 ngày qua", QueryPeriodKind.ROLLING)
+        add(Rx.ascii("""(?<!\p{L})(?:tuần qua|past week)(?!\p{L})""")) {
+            QueryPeriod(today.minusDays(6), today, locale.tr("7 ngày qua", "past 7 days"), QueryPeriodKind.ROLLING)
         }
-        add(Rx.ascii("""(?<!\p{L})tháng qua(?!\p{L})""")) {
-            QueryPeriod(today.minusDays(29), today, "30 ngày qua", QueryPeriodKind.ROLLING)
+        add(Rx.ascii("""(?<!\p{L})(?:tháng qua|past month)(?!\p{L})""")) {
+            QueryPeriod(today.minusDays(29), today, locale.tr("30 ngày qua", "past 30 days"), QueryPeriodKind.ROLLING)
         }
 
         var error: String? = null
-        Rx.ascii("""(?<!\d)(\d{1,3})\s*ngày\s*(?:qua|gần nhất|gần đây|vừa qua|vừa rồi|trở lại đây)""").findAll(n).forEach {
-            val days = it.groupValues[1].toLong()
+        fun handleRollingDays(m: MatchResult, days: Long) {
             if (days < 1 || days > MAX_PERIOD_DAYS) {
-                error = "Chat hỗ trợ tối đa $MAX_PERIOD_DAYS ngày mỗi lần hỏi."
+                error = locale.tr("Chat hỗ trợ tối đa $MAX_PERIOD_DAYS ngày mỗi lần hỏi.", "Chat supports up to $MAX_PERIOD_DAYS days per query.")
             } else {
                 hits.add(
-                    PeriodHit(it.range, QueryPeriod(today.minusDays(days - 1), today, "$days ngày qua", QueryPeriodKind.ROLLING))
+                    PeriodHit(m.range, QueryPeriod(today.minusDays(days - 1), today, locale.tr("$days ngày qua", "past $days days"), QueryPeriodKind.ROLLING))
                 )
             }
+        }
+        Rx.ascii("""(?<!\d)(\d{1,3})\s*ngày\s*(?:qua|gần nhất|gần đây|vừa qua|vừa rồi|trở lại đây)""").findAll(n).forEach {
+            handleRollingDays(it, it.groupValues[1].toLong())
+        }
+        Rx.ascii("""(?:past|last)\s+(\d{1,3})\s+days?""").findAll(n).forEach {
+            handleRollingDays(it, it.groupValues[1].toLong())
         }
 
         fun dateHit(range: IntRange, y: Int?, m: Int, d: Int) {
@@ -322,10 +403,10 @@ object QueryIntentParser {
             val date = try {
                 LocalDate.of(year, m, d)
             } catch (_: Exception) {
-                error = "Ngày không hợp lệ: $d/$m. Hãy hỏi lại theo dạng dd/MM."
+                error = locale.tr("Ngày không hợp lệ: $d/$m. Hãy hỏi lại theo dạng dd/MM.", "Invalid date: $d/$m. Use dd/MM.")
                 return
             }
-            hits.add(PeriodHit(range, QueryPeriod(date, date, "ngày ${QueryPeriod.fmt(date)}", QueryPeriodKind.DATE)))
+            hits.add(PeriodHit(range, QueryPeriod(date, date, locale.tr("ngày ${QueryPeriod.fmt(date)}", AppTimeFormat.shortMonthDay(date, locale)), QueryPeriodKind.DATE)))
         }
         Rx.ascii("""(\d{4})-(\d{2})-(\d{2})""").findAll(n).forEach {
             dateHit(it.range, it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[3].toInt())
@@ -345,7 +426,7 @@ object QueryIntentParser {
         }
         if (error == null) {
             kept.firstOrNull { it.period.dayCount > MAX_PERIOD_DAYS }?.let {
-                error = "Chat hỗ trợ tối đa $MAX_PERIOD_DAYS ngày mỗi lần hỏi."
+                error = locale.tr("Chat hỗ trợ tối đa $MAX_PERIOD_DAYS ngày mỗi lần hỏi.", "Chat supports up to $MAX_PERIOD_DAYS days per query.")
             }
         }
         return PeriodScan(kept, error)

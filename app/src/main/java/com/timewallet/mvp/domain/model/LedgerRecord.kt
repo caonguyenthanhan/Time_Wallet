@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.model
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import kotlin.math.max
 import kotlin.math.min
 
@@ -16,15 +17,23 @@ import kotlin.math.min
 enum class ConfirmationState(
     val labelVi: String,
     val badgeShortVi: String,
-    val isConfirmedFinalActual: Boolean
+    val isConfirmedFinalActual: Boolean,
+    val labelEn: String = labelVi,
+    val badgeShortEn: String = badgeShortVi
 ) {
-    PLANNED("Dự kiến · Chưa bắt đầu", "Dự kiến", false),
-    DOING("Đang diễn ra", "Đang làm", false),
-    PENDING_CONFIRMATION("Đã tới giờ kết thúc · Chờ xác nhận", "Chờ xác nhận", false),
-    COMPLETED("Đã xác nhận hoàn thành", "Hoàn thành", true),
-    ADJUSTED("Đã điều chỉnh kết quả thực tế", "Đã điều chỉnh", true),
-    INTERRUPTED("Bị gián đoạn / Kết thúc sớm", "Gián đoạn", true),
-    CANCELLED("Đã hủy · Không diễn ra", "Đã hủy", false);
+    PLANNED("Dự kiến · Chưa bắt đầu", "Dự kiến", false, "Planned · Not started", "Planned"),
+    DOING("Đang diễn ra", "Đang làm", false, "In progress", "Active"),
+    PENDING_CONFIRMATION("Đã tới giờ kết thúc · Chờ xác nhận", "Chờ xác nhận", false, "Ended · Needs confirmation", "Confirm"),
+    COMPLETED("Đã xác nhận hoàn thành", "Hoàn thành", true, "Confirmed completed", "Completed"),
+    ADJUSTED("Đã điều chỉnh kết quả thực tế", "Đã điều chỉnh", true, "Adjusted actual outcome", "Adjusted"),
+    INTERRUPTED("Bị gián đoạn / Kết thúc sớm", "Gián đoạn", true, "Interrupted / Ended early", "Interrupted"),
+    CANCELLED("Đã hủy · Không diễn ra", "Đã hủy", false, "Cancelled · Did not occur", "Cancelled");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) labelEn else labelVi
+
+    fun localizedBadgeShort(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) badgeShortEn else badgeShortVi
 
     companion object {
         fun fromStorageOrNull(raw: String?): ConfirmationState? =
@@ -37,13 +46,17 @@ enum class ConfirmationState(
  */
 enum class OverlapResolution(
     val labelVi: String,
-    val isUnresolvedReconciliation: Boolean
+    val isUnresolvedReconciliation: Boolean,
+    val labelEn: String = labelVi
 ) {
-    NONE("Bình thường", false),
-    BREAK_CONFIRMED("Khoảng nghỉ xen giữa", false),
-    PARALLEL_CONFIRMED("Diễn ra song song", false),
-    BREAK_REJECTED("Không phải khoảng nghỉ · Cần làm rõ", true),
-    PENDING("Chưa xác nhận · Cần đối soát", true);
+    NONE("Bình thường", false, "Normal"),
+    BREAK_CONFIRMED("Khoảng nghỉ xen giữa", false, "Inserted break"),
+    PARALLEL_CONFIRMED("Diễn ra song song", false, "Parallel session"),
+    BREAK_REJECTED("Không phải khoảng nghỉ · Cần làm rõ", true, "Not a break · Needs review"),
+    PENDING("Chưa xác nhận · Cần đối soát", true, "Unconfirmed · Needs review");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) labelEn else labelVi
 
     companion object {
         fun fromStorage(raw: String?): OverlapResolution =

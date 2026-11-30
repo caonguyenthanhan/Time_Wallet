@@ -95,7 +95,7 @@ class V106BudgetConsistencyTest {
         val insights = java.io.File("src/main/java/com/timewallet/mvp/ui/screens/InsightsScreen.kt").readText()
         assertFalse(insights.contains("Chỉ thời gian thực tế hợp lệ có mốc giờ mới được tính vào mức đã sử dụng"))
         val card = java.io.File("src/main/java/com/timewallet/mvp/ui/screens/ComponentsAndDialogs.kt").readText()
-        assertTrue(card.contains("Đã ghi nhận: \${progress.combinedUsedFormatted}"))
+        assertTrue(card.contains("Đã ghi nhận: \${progress.combinedUsedFormatted(appLocale)}"))
     }
 
     // ---------------------------------------------------------------- R02: câu hỏi ngân sách do AI yêu cầu

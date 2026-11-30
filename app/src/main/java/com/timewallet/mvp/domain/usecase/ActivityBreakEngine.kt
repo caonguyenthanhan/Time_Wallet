@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.ConfirmationState
 import com.timewallet.mvp.domain.model.LedgerRecord
@@ -38,7 +39,8 @@ object ActivityBreakEngine {
         activeTimer: ActiveTimerSession? = null,
         nowEpochMs: Long = System.currentTimeMillis(),
         excludeRecordIds: Set<String> = emptySet(),
-        ignoreParallelGroupId: String? = null
+        ignoreParallelGroupId: String? = null,
+        locale: AppLocale = AppLocale.VI
     ): List<LedgerRecord> {
         val hits = existingRecords.filter { record ->
             val sameParallelGroup = !ignoreParallelGroupId.isNullOrBlank() &&
@@ -62,7 +64,7 @@ object ActivityBreakEngine {
                 createdAt = activeTimer.startedAtEpochMs,
                 userConfirmedAt = nowEpochMs,
                 category = com.timewallet.mvp.domain.model.TimeCategory.fromKeyOrDefault(activeTimer.categoryKey),
-                title = "Bộ đếm đang chạy (${activeTimer.title})",
+                title = locale.tr("Bộ đếm đang chạy (${activeTimer.title})", "Running timer (${activeTimer.title})"),
                 date = today,
                 durationSeconds = ((nowEpochMs - activeTimer.startedAtEpochMs) / 1000L).coerceAtLeast(1L),
                 startedAt = activeTimer.startedAtEpochMs,
@@ -81,17 +83,28 @@ object ActivityBreakEngine {
         decision: BreakDecision,
         nowEpochMs: Long,
         zoneId: ZoneId,
-        groupIdSeed: String? = null
+        groupIdSeed: String? = null,
+        locale: AppLocale = AppLocale.VI
     ): Result<OverlapResolutionPlan> {
+        val en = locale == AppLocale.EN
         val inStart = incoming.startedAt
-            ?: return Result.failure(IllegalArgumentException("Bản ghi mới không có mốc giờ bắt đầu."))
+            ?: return Result.failure(
+                IllegalArgumentException(if (en) "New record has no start time." else "Bản ghi mới không có mốc giờ bắt đầu.")
+            )
         val inEnd = incoming.endedAt
-            ?: return Result.failure(IllegalArgumentException("Bản ghi mới không có mốc giờ kết thúc."))
+            ?: return Result.failure(
+                IllegalArgumentException(if (en) "New record has no end time." else "Bản ghi mới không có mốc giờ kết thúc.")
+            )
         val realConflicts = conflicts.filterNot { it.id == ACTIVE_TIMER_CONFLICT_ID }
         if (conflicts.any { it.id == ACTIVE_TIMER_CONFLICT_ID } &&
             (decision == BreakDecision.BREAK_CONFIRMED || decision == BreakDecision.PARALLEL_CONFIRMED)
         ) {
-            return Result.failure(IllegalStateException("Hãy dừng và lưu Bộ đếm đang chạy trước khi tách khoảng nghỉ hoặc ghép song song với nó."))
+            return Result.failure(
+                IllegalStateException(
+                    if (en) "Stop and save the running timer before splitting a break or merging in parallel with it."
+                    else "Hãy dừng và lưu Bộ đếm đang chạy trước khi tách khoảng nghỉ hoặc ghép song song với nó."
+                )
+            )
         }
 
         return when (decision) {
@@ -164,7 +177,7 @@ object ActivityBreakEngine {
                     overlapWithTitle = null
                 )
                 out += finalIncoming
-                val msg = previewBreakSummaryVi(incoming, realConflicts)
+                val msg = previewBreakSummaryVi(incoming, realConflicts, locale)
                 Result.success(OverlapResolutionPlan(updatedRecords = out, summaryVi = msg))
             }
 
@@ -187,13 +200,17 @@ object ActivityBreakEngine {
                 Result.success(
                     OverlapResolutionPlan(
                         updatedRecords = out,
-                        summaryVi = "Đã xác nhận song song (mỗi hoạt động giữ nguyên thời lượng riêng, không cộng trùng quỹ ngày)."
+                        summaryVi = if (en) {
+                            "Confirmed parallel sessions (each keeps its own duration without double-counting the day)."
+                        } else {
+                            "Đã xác nhận song song (mỗi hoạt động giữ nguyên thời lượng riêng, không cộng trùng quỹ ngày)."
+                        }
                     )
                 )
             }
 
             BreakDecision.BREAK_REJECTED -> {
-                val firstTitle = conflicts.firstOrNull()?.title ?: "hoạt động khác"
+                val firstTitle = conflicts.firstOrNull()?.title ?: if (en) "another activity" else "hoạt động khác"
                 val flagged = incoming.copy(
                     overlapResolutionRaw = OverlapResolution.BREAK_REJECTED.name,
                     overlapWithTitle = firstTitle
@@ -201,13 +218,17 @@ object ActivityBreakEngine {
                 Result.success(
                     OverlapResolutionPlan(
                         updatedRecords = listOf(flagged),
-                        summaryVi = "Đã đánh dấu \"${incoming.title}\" không phải khoảng nghỉ — chờ làm rõ chồng lấn với \"$firstTitle\" (chưa tính vào thực tế)."
+                        summaryVi = if (en) {
+                            "Marked \"${incoming.title}\" as not a break — awaiting overlap resolution with \"$firstTitle\" (not yet counted)."
+                        } else {
+                            "Đã đánh dấu \"${incoming.title}\" không phải khoảng nghỉ — chờ làm rõ chồng lấn với \"$firstTitle\" (chưa tính vào thực tế)."
+                        }
                     )
                 )
             }
 
             BreakDecision.PENDING -> {
-                val firstTitle = conflicts.firstOrNull()?.title ?: "hoạt động khác"
+                val firstTitle = conflicts.firstOrNull()?.title ?: if (en) "another activity" else "hoạt động khác"
                 val pending = incoming.copy(
                     overlapResolutionRaw = OverlapResolution.PENDING.name,
                     overlapWithTitle = firstTitle
@@ -215,13 +236,22 @@ object ActivityBreakEngine {
                 Result.success(
                     OverlapResolutionPlan(
                         updatedRecords = listOf(pending),
-                        summaryVi = "Đã giữ \"${incoming.title}\" ở trạng thái chờ đối soát với \"$firstTitle\" (chưa tính vào thực tế)."
+                        summaryVi = if (en) {
+                            "Kept \"${incoming.title}\" pending reconciliation with \"$firstTitle\" (not yet counted)."
+                        } else {
+                            "Đã giữ \"${incoming.title}\" ở trạng thái chờ đối soát với \"$firstTitle\" (chưa tính vào thực tế)."
+                        }
                     )
                 )
             }
 
             BreakDecision.TIME_ADJUSTED -> {
-                Result.failure(IllegalArgumentException("TIME_ADJUSTED yêu cầu thời gian mới từ form chỉnh sửa."))
+                Result.failure(
+                    IllegalArgumentException(
+                        if (en) "TIME_ADJUSTED requires an updated time range from the editor."
+                        else "TIME_ADJUSTED yêu cầu thời gian mới từ form chỉnh sửa."
+                    )
+                )
             }
         }
     }
@@ -290,18 +320,27 @@ object ActivityBreakEngine {
         )
     }
 
-    fun previewBreakSummaryVi(incoming: LedgerRecord, conflicts: List<LedgerRecord>): String {
-        val inStart = incoming.startedAt ?: return "Đã tách khoảng nghỉ xen giữa."
-        val inEnd = incoming.endedAt ?: return "Đã tách khoảng nghỉ xen giữa."
+    fun previewBreakSummaryVi(
+        incoming: LedgerRecord,
+        conflicts: List<LedgerRecord>,
+        locale: AppLocale = AppLocale.VI
+    ): String {
+        val en = locale == AppLocale.EN
+        val inStart = incoming.startedAt ?: return if (en) "Split inserted break." else "Đã tách khoảng nghỉ xen giữa."
+        val inEnd = incoming.endedAt ?: return if (en) "Split inserted break." else "Đã tách khoảng nghỉ xen giữa."
         val inSecs = ((inEnd - inStart) / 1000L).coerceAtLeast(0L)
         val base = conflicts.firstOrNull { it.id != ACTIVE_TIMER_CONFLICT_ID }
-            ?: return "Đã lưu khoảng nghỉ \"${incoming.title}\"."
-        val bStart = base.startedAt ?: return "Đã tách khoảng nghỉ."
-        val bEnd = base.endedAt ?: return "Đã tách khoảng nghỉ."
+            ?: return if (en) "Saved break \"${incoming.title}\"." else "Đã lưu khoảng nghỉ \"${incoming.title}\"."
+        val bStart = base.startedAt ?: return if (en) "Split inserted break." else "Đã tách khoảng nghỉ."
+        val bEnd = base.endedAt ?: return if (en) "Split inserted break." else "Đã tách khoảng nghỉ."
         val remSecs = (((inStart - bStart).coerceAtLeast(0L) + (bEnd - inEnd).coerceAtLeast(0L)) / 1000L)
-        val baseFmt = LedgerAnalyticsCalculator.formatCompactDurationSeconds(remSecs)
-        val inFmt = LedgerAnalyticsCalculator.formatCompactDurationSeconds(inSecs)
-        val totalFmt = LedgerAnalyticsCalculator.formatCompactDurationSeconds(remSecs + inSecs)
-        return "Tạm dừng \"${base.title}\" khi \"${incoming.title}\" xen giữa → ${base.title} $baseFmt + ${incoming.title} $inFmt = $totalFmt thực tế."
+        val baseFmt = LedgerAnalyticsCalculator.formatCompactDurationSeconds(remSecs, locale)
+        val inFmt = LedgerAnalyticsCalculator.formatCompactDurationSeconds(inSecs, locale)
+        val totalFmt = LedgerAnalyticsCalculator.formatCompactDurationSeconds(remSecs + inSecs, locale)
+        return if (en) {
+            "Paused \"${base.title}\" for \"${incoming.title}\" → ${base.title} $baseFmt + ${incoming.title} $inFmt = $totalFmt actual."
+        } else {
+            "Tạm dừng \"${base.title}\" khi \"${incoming.title}\" xen giữa → ${base.title} $baseFmt + ${incoming.title} $inFmt = $totalFmt thực tế."
+        }
     }
 }

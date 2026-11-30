@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+
 /**
  * WALLY v1.0.8 (V106-N1, V107-F1/F2): kiến trúc "trạng thái giao dịch do ỨNG DỤNG phát ngôn".
  *
@@ -26,25 +28,25 @@ object WallyTurnPolicy {
 
     // "Ghi chưa?", "đã lưu chưa", "xong chưa", "lưu rồi à", "có ghi không"...
     private val statusQuestion = Rx.uni(
-        """$B(?:đã\s+|được\s+|có\s+)?(?:ghi(?:\s*nhận)?|lưu|thêm|cập\s*nhật|xác\s*nhận|hoàn\s*tất|xong|vào\s+sổ)\s+(?:rồi\s+)?(?:chưa|không|à|hả|nhỉ|phải\s+không)$E""",
+        """$B(?:đã\s+|được\s+|có\s+)?(?:ghi(?:\s*nhận)?|lưu|thêm|cập\s*nhật|xác\s*nhận|hoàn\s*tất|xong|vào\s+sổ)\s+(?:rồi\s+)?(?:chưa|không|à|hả|nhỉ|phải\s+không)$E|(?:have\s+you|did\s+you|is\s+(?:it|that)|was\s+(?:it|that))\s+(?:already\s+)?(?:log(?:ged)?|record(?:ed)?|sav(?:e|ed)|add(?:ed)?|updat(?:e|ed)|confirm(?:ed)?)|$B(?:already\s+)?(?:logged|recorded|saved|added|confirmed)\s*(?:yet|\?)$E""",
         RegexOption.IGNORE_CASE
     )
 
     // Động từ ghi nhận (loại "ghi chú").
     private val recordVerb = Rx.uni(
-        """$B(?:ghi\s*nhận|ghi\s*lại|ghi(?!\s+chú)|lưu|thêm|nhập)$E""",
+        """$B(?:ghi\s*nhận|ghi\s*lại|ghi(?!\s+chú)|lưu|thêm|nhập|log|record|save|add|track|enter)$E""",
         RegexOption.IGNORE_CASE
     )
 
     // Câu hỏi thông tin thuần ("bao nhiêu", "nên làm gì"): có số giờ nhưng không phải yêu cầu ghi.
     private val informationQuestion = Rx.uni(
-        """bao\s+nhiêu|như\s+thế\s+nào|thế\s+nào|làm\s+sao|vì\s+sao|tại\s+sao|là\s+gì|ở\s+đâu|${B}nên\s+(?!ghi|lưu)""",
+        """bao\s+nhiêu|như\s+thế\s+nào|thế\s+nào|làm\s+sao|vì\s+sao|tại\s+sao|là\s+gì|ở\s+đâu|${B}nên\s+(?!ghi|lưu)|$B(?:how\s+much|how\s+many|how\s+long|why|what\s+is|what's|where|when|which|how\s+(?:do|to|did|was|is|about))$E|${B}should\s+i\s+(?!log|save|record|add)""",
         RegexOption.IGNORE_CASE
     )
 
     // Cách nói "hoàn tất" mềm trong lời đáp (dùng để bỏ lời đáp khi đang có đề xuất chờ).
     private val weakCompletion = Rx.uni(
-        """$B(?:xong|hoàn\s*tất|ổn\s*thỏa|đâu\s+vào\s+đấy)$E|${B}rồi\s+(?:nhé|nha|đó|nè)$E""",
+        """$B(?:xong|hoàn\s*tất|ổn\s*thỏa|đâu\s+vào\s+đấy|done|finished|all\s+set|all\s+good|sorted)$E|${B}rồi\s+(?:nhé|nha|đó|nè)$E""",
         RegexOption.IGNORE_CASE
     )
 
@@ -71,40 +73,81 @@ object WallyTurnPolicy {
     const val MIXED_LEAD_LINE =
         "Số liệu bên dưới tính từ các bản ghi đã lưu tại thời điểm hỏi; các đề xuất đang chờ xác nhận chưa được tính và chưa được lưu."
 
+    fun mixedLeadLine(locale: AppLocale = AppLocale.VI): String = if (locale == AppLocale.EN) {
+        "Numbers below use saved records at the time you asked; pending proposals are not included or saved yet."
+    } else MIXED_LEAD_LINE
+
     const val STATUS_LABEL = "Trạng thái ghi nhận"
+
+    fun statusLabel(locale: AppLocale = AppLocale.VI): String =
+        if (locale == AppLocale.EN) "Recording status" else STATUS_LABEL
 
     /**
      * Thẻ trạng thái do ứng dụng tạo (TRANSACTION_CHAT). Là nội dung chính (headline), không phải chú thích.
      * Đánh dấu [ChatAnswer.isTransactionStatus] để ViewModel xóa thẻ khi danh sách đề xuất đổi (tránh số "đang chờ" bị cũ).
      */
-    fun statusCard(question: String, pendingDrafts: Int, notes: List<String>, askBack: String? = null): ChatAnswer {
+    fun statusCard(
+        question: String,
+        pendingDrafts: Int,
+        notes: List<String>,
+        askBack: String? = null,
+        locale: AppLocale = AppLocale.VI
+    ): ChatAnswer {
+        val en = locale == AppLocale.EN
         val statusQ = isStatusQuestion(question)
         val headline = if (pendingDrafts > 0) {
-            "Chưa có gì được lưu. Còn $pendingDrafts đề xuất đang chờ bạn xác nhận."
+            if (en) {
+                val noun = if (pendingDrafts == 1) "proposal is" else "proposals are"
+                "Nothing saved yet. $pendingDrafts $noun waiting for your confirmation."
+            } else {
+                "Chưa có gì được lưu. Còn $pendingDrafts đề xuất đang chờ bạn xác nhận."
+            }
         } else {
-            "Chưa có gì được lưu: Wally chưa tạo được đề xuất ghi nhận nào từ câu này."
+            if (en) {
+                "Nothing saved yet: Wally couldn't create a recording proposal from this message."
+            } else {
+                "Chưa có gì được lưu: Wally chưa tạo được đề xuất ghi nhận nào từ câu này."
+            }
         }
         val lines = buildList {
             if (pendingDrafts > 0) {
-                add("Bấm Xác nhận ở thẻ đề xuất để lưu vào sổ cái, hoặc Bỏ hết.")
-                if (!statusQ && isTransactionRelated(question)) add("Câu vừa rồi chưa tạo thêm đề xuất mới.")
+                add(
+                    if (en) "Tap Confirm on a proposal card to save to the ledger, or Clear all."
+                    else "Bấm Xác nhận ở thẻ đề xuất để lưu vào sổ cái, hoặc Bỏ hết."
+                )
+                if (!statusQ && isTransactionRelated(question)) {
+                    add(
+                        if (en) "That message didn't create any new proposals."
+                        else "Câu vừa rồi chưa tạo thêm đề xuất mới."
+                    )
+                }
             } else if (statusQ) {
-                add("Hiện không có đề xuất nào đang chờ. Bản ghi chỉ được lưu sau khi bạn bấm Xác nhận; xem Nhật ký để biết các bản ghi đã lưu.")
+                add(
+                    if (en) "No pending proposals right now. Records are saved only after you tap Confirm; check History for saved entries."
+                    else "Hiện không có đề xuất nào đang chờ. Bản ghi chỉ được lưu sau khi bạn bấm Xác nhận; xem Nhật ký để biết các bản ghi đã lưu."
+                )
             } else {
-                add("Hãy nêu rõ hoạt động và thời lượng, ví dụ \"Học 45p\", hoặc dùng Ghi thủ công.")
+                add(
+                    if (en) "Specify an activity and duration, e.g. \"Study 45m\", or use Manual Entry."
+                    else "Hãy nêu rõ hoạt động và thời lượng, ví dụ \"Học 45p\", hoặc dùng Ghi thủ công."
+                )
             }
         }
         if (askBack != null) {
             // Câu hỏi của AI là nội dung chính (nhãn mặc định "Cần hỏi lại"); trạng thái "chưa lưu" do ứng dụng nói ở dòng dưới.
             val below = if (pendingDrafts > 0) listOf(headline) + lines
-            else listOf("Chưa có gì được lưu. Hãy nhập lại cả câu cho rõ (hoạt động và thời lượng), hoặc dùng Ghi thủ công.")
+            else listOf(
+                if (en) "Nothing saved yet. Please re-enter the full request (activity and duration), or use Manual Entry."
+                else "Chưa có gì được lưu. Hãy nhập lại cả câu cho rõ (hoạt động và thời lượng), hoặc dùng Ghi thủ công."
+            )
             return ChatAnswer(
                 question = question,
                 headline = askBack,
                 lines = below,
                 notes = notes.distinct(),
                 isClarification = true,
-                isTransactionStatus = true
+                isTransactionStatus = true,
+                label = null
             )
         }
         return ChatAnswer(
@@ -113,7 +156,7 @@ object WallyTurnPolicy {
             lines = lines,
             notes = notes.distinct(),
             isClarification = true,
-            label = STATUS_LABEL,
+            label = statusLabel(locale),
             isTransactionStatus = true
         )
     }
@@ -132,19 +175,25 @@ object WallyTurnPolicy {
         outcome: ParseChatOutcome,
         answers: List<QueryAnswer>,
         pendingDrafts: Int,
-        allowAdvisoryCard: Boolean = false
+        allowAdvisoryCard: Boolean = false,
+        locale: AppLocale = AppLocale.VI
     ): ChatAnswer? {
+        val en = locale == AppLocale.EN
         if (outcome.tagAssignmentProposals.isNotEmpty() && outcome.proposals.isEmpty() && outcome.queries.isEmpty()) {
             return ChatAnswer(
                 question = question,
-                headline = "Đã đối chiếu phiên cần cập nhật Tag — kiểm tra rồi bấm ✓ Duyệt gắn Tag bên dưới.",
+                headline = if (en) {
+                    "Matched session(s) for tag update — review and tap ✓ Apply tag below."
+                } else {
+                    "Đã đối chiếu phiên cần cập nhật Tag — kiểm tra rồi bấm ✓ Duyệt gắn Tag bên dưới."
+                },
                 lines = outcome.tagAssignmentProposals.map { p ->
-                    val target = p.newTagName?.let { "Tag $it" } ?: "Bỏ Tag"
+                    val target = p.newTagName?.let { "Tag $it" } ?: if (en) "Remove tag" else "Bỏ Tag"
                     "${p.recordTitle} (${p.recordDateLocal} ${p.recordTimeLabel}) → $target"
                 },
                 notes = outcome.warnings.distinct(),
                 isClarification = false,
-                label = "Chờ duyệt gắn Tag"
+                label = if (en) "Pending tag review" else "Chờ duyệt gắn Tag"
             )
         }
         if (outcome.proposals.isEmpty() &&
@@ -159,7 +208,7 @@ object WallyTurnPolicy {
                 lines = listOfNotNull(
                     outcome.pendingClarification?.let { p ->
                         buildString {
-                            append("Đang chuẩn bị: ")
+                            append(if (en) "Preparing: " else "Đang chuẩn bị: ")
                             append(p.title)
                             append(" · ")
                             append(p.dateLocal)
@@ -170,7 +219,11 @@ object WallyTurnPolicy {
                 notes = outcome.warnings.distinct(),
                 isClarification = true,
                 suggestions = outcome.clarificationSuggestions,
-                label = if (outcome.pendingClarification != null) "Cần làm rõ lịch" else "Chọn phiên cần gắn Tag"
+                label = if (outcome.pendingClarification != null) {
+                    if (en) "Schedule clarification" else "Cần làm rõ lịch"
+                } else {
+                    if (en) "Choose session to tag" else "Chọn phiên cần gắn Tag"
+                }
             )
         }
         val kind = classify(question, outcome.proposals.size, outcome.queries.size, pendingDrafts)
@@ -181,19 +234,38 @@ object WallyTurnPolicy {
                         question = question,
                         reply = outcome.reply,
                         answers = emptyList(),
-                        notes = (outcome.warnings + "Các đề xuất bên dưới chỉ là bản nháp chờ bạn bấm Xác nhận.").distinct(),
-                        proposalCount = 0
+                        notes = (outcome.warnings + if (en) {
+                            "The proposals below are drafts waiting for your confirmation."
+                        } else {
+                            "Các đề xuất bên dưới chỉ là bản nháp chờ bạn bấm Xác nhận."
+                        }).distinct(),
+                        proposalCount = 0,
+                        locale = locale
                     )
                 } else null
             }
-            Kind.MIXED -> WallyAnswerBuilder.build(question, null, answers, outcome.warnings, proposalCount = 0, leadLines = listOf(MIXED_LEAD_LINE))
+            Kind.MIXED -> WallyAnswerBuilder.build(
+                question = question,
+                reply = null,
+                answers = answers,
+                notes = outcome.warnings,
+                proposalCount = 0,
+                leadLines = listOf(mixedLeadLine(locale)),
+                locale = locale
+            )
             Kind.QUERY -> {
                 val reply = outcome.reply?.takeUnless { pendingDrafts > 0 && hasCompletionSemantics(it) }
-                WallyAnswerBuilder.build(question, reply, answers, outcome.warnings, proposalCount = 0)
+                WallyAnswerBuilder.build(question, reply, answers, outcome.warnings, proposalCount = 0, locale = locale)
             }
-            Kind.TRANSACTION_CHAT -> statusCard(question, pendingDrafts, outcome.warnings, askBack = askBackOf(question, outcome.reply))
+            Kind.TRANSACTION_CHAT -> statusCard(
+                question = question,
+                pendingDrafts = pendingDrafts,
+                notes = outcome.warnings,
+                askBack = askBackOf(question, outcome.reply),
+                locale = locale
+            )
             Kind.PLAIN_CHAT -> {
-                val base = WallyAnswerBuilder.build(question, outcome.reply, answers, outcome.warnings, proposalCount = 0)
+                val base = WallyAnswerBuilder.build(question, outcome.reply, answers, outcome.warnings, proposalCount = 0, locale = locale)
                 val pending = outcome.pendingClarification
                 val isAskClarify = base != null &&
                     outcome.proposals.isEmpty() &&
@@ -203,7 +275,7 @@ object WallyTurnPolicy {
                 if (isAskClarify) {
                     val contextLine = pending?.let { p ->
                         buildString {
-                            append("Đang chuẩn bị: ")
+                            append(if (en) "Preparing: " else "Đang chuẩn bị: ")
                             append(p.title)
                             append(" · ")
                             append(p.dateLocal)
@@ -212,7 +284,7 @@ object WallyTurnPolicy {
                     }
                     base.copy(
                         isClarification = true,
-                        label = "Cần làm rõ lịch",
+                        label = if (en) "Schedule clarification" else "Cần làm rõ lịch",
                         lines = listOfNotNull(contextLine) + base.lines,
                         suggestions = outcome.clarificationSuggestions.ifEmpty { base.suggestions }
                     )

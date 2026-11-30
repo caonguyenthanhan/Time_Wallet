@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActivityProposal
 import com.timewallet.mvp.domain.model.Tag
 import com.timewallet.mvp.domain.model.TimeCategory
@@ -32,15 +34,15 @@ object AiQueryValidator {
         null
     }
 
-    fun label(start: LocalDate, end: LocalDate, today: LocalDate): String = when {
-        start == end && start == today -> "hôm nay"
-        start == end && start == today.minusDays(1) -> "hôm qua"
-        start == end -> "ngày ${QueryPeriod.fmt(start)}"
-        else -> "${QueryPeriod.fmt(start)}–${QueryPeriod.fmt(end)}"
+    fun label(start: LocalDate, end: LocalDate, today: LocalDate, locale: AppLocale = AppLocale.VI): String = when {
+        start == end && start == today -> locale.tr("hôm nay", "today")
+        start == end && start == today.minusDays(1) -> locale.tr("hôm qua", "yesterday")
+        start == end -> locale.tr("ngày ${QueryPeriod.fmt(start)}", AppTimeFormat.shortMonthDay(start, locale))
+        else -> "${AppTimeFormat.shortMonthDay(start, locale)}–${AppTimeFormat.shortMonthDay(end, locale)}"
     }
 
-    private fun period(start: LocalDate, end: LocalDate, today: LocalDate) = QueryPeriod(
-        start, end, label(start, end, today),
+    private fun period(start: LocalDate, end: LocalDate, today: LocalDate, locale: AppLocale = AppLocale.VI) = QueryPeriod(
+        start, end, label(start, end, today, locale),
         if (start == end) QueryPeriodKind.DATE else QueryPeriodKind.ROLLING
     )
 
@@ -54,17 +56,20 @@ object AiQueryValidator {
         today: LocalDate,
         tag: String? = null,
         tags: List<Tag> = emptyList(),
-        userText: String = ""
+        userText: String = "",
+        locale: AppLocale = AppLocale.VI
     ): Result {
         val m = QueryMetric.entries.firstOrNull { it.name.equals(metric?.trim(), ignoreCase = true) }
-            ?: return Result.Rejected("Loại số liệu không hợp lệ.")
-        val s = parseDate(startDate) ?: return Result.Rejected("Ngày bắt đầu không hợp lệ.")
-        val e = parseDate(endDate) ?: return Result.Rejected("Ngày kết thúc không hợp lệ.")
-        if (e.isBefore(s)) return Result.Rejected("Khoảng ngày bị ngược.")
-        if (ChronoUnit.DAYS.between(s, e) + 1 > MAX_SPAN_DAYS) return Result.Rejected("Khoảng ngày quá dài (tối đa $MAX_SPAN_DAYS ngày).")
+            ?: return Result.Rejected(locale.tr("Loại số liệu không hợp lệ.", "Invalid metric type."))
+        val s = parseDate(startDate) ?: return Result.Rejected(locale.tr("Ngày bắt đầu không hợp lệ.", "Invalid start date."))
+        val e = parseDate(endDate) ?: return Result.Rejected(locale.tr("Ngày kết thúc không hợp lệ.", "Invalid end date."))
+        if (e.isBefore(s)) return Result.Rejected(locale.tr("Khoảng ngày bị ngược.", "End date is before start date."))
+        if (ChronoUnit.DAYS.between(s, e) + 1 > MAX_SPAN_DAYS) {
+            return Result.Rejected(locale.tr("Khoảng ngày quá dài (tối đa $MAX_SPAN_DAYS ngày).", "Date range exceeds $MAX_SPAN_DAYS days."))
+        }
 
         val cat = category?.trim()?.takeIf { it.isNotEmpty() && it != "null" }?.let {
-            TimeCategory.fromKeyOrNull(it) ?: return Result.Rejected("Danh mục không hợp lệ.")
+            TimeCategory.fromKeyOrNull(it) ?: return Result.Rejected(locale.tr("Danh mục không hợp lệ.", "Invalid category."))
         }
 
         val activeTags = tags.filter { !it.isArchived }
@@ -82,17 +87,17 @@ object AiQueryValidator {
         val cs = parseDate(compareStart)
         val ce = parseDate(compareEnd)
         val compare = if (cs != null && ce != null) {
-            if (ce.isBefore(cs)) return Result.Rejected("Khoảng so sánh bị ngược.")
-            if (ChronoUnit.DAYS.between(cs, ce) + 1 > MAX_SPAN_DAYS) return Result.Rejected("Khoảng so sánh quá dài.")
-            period(cs, ce, today)
+            if (ce.isBefore(cs)) return Result.Rejected(locale.tr("Khoảng so sánh bị ngược.", "Comparison range is reversed."))
+            if (ChronoUnit.DAYS.between(cs, ce) + 1 > MAX_SPAN_DAYS) return Result.Rejected(locale.tr("Khoảng so sánh quá dài.", "Comparison range is too long."))
+            period(cs, ce, today, locale)
         } else if (cs != null || ce != null) {
-            return Result.Rejected("Khoảng so sánh thiếu một đầu.")
+            return Result.Rejected(locale.tr("Khoảng so sánh thiếu một đầu.", "Comparison range is missing an endpoint."))
         } else null
 
         return Result.Ok(
             QueryIntent(
                 metric = m,
-                period = period(s, e, today),
+                period = period(s, e, today, locale),
                 category = cat ?: resolvedTag?.category,
                 compareTo = compare,
                 tagId = resolvedTag?.id,
@@ -121,18 +126,32 @@ object AiProposalGuard {
         userText: String,
         proposals: List<ActivityProposal>,
         today: LocalDate? = null,
-        nowTime: LocalTime? = null
+        nowTime: LocalTime? = null,
+        locale: AppLocale = AppLocale.VI
     ): Result {
         if (proposals.isEmpty()) return Result(proposals, emptyList())
         val text = userText.trim()
 
         if (CancelCommandParser.parse(text) != null) {
-            return Result(emptyList(), listOf("Đây là lệnh hủy đề xuất, không phải hoạt động mới nên không tạo bản ghi."))
+            return Result(
+                emptyList(),
+                listOf(
+                    locale.tr(
+                        "Đây là lệnh hủy đề xuất, không phải hoạt động mới nên không tạo bản ghi.",
+                        "This is a cancel command, not a new activity, so no record was proposed."
+                    )
+                )
+            )
         }
         if (VietnameseChatParser.isCorrectionWithDuration(text)) {
             return Result(
                 emptyList(),
-                listOf("Câu có vẻ đang sửa lại thời lượng hoặc hoạt động trước đó nên chưa tạo bản ghi nào. Hãy nhập lại một câu rõ ràng, ví dụ \"Học 3h\".")
+                listOf(
+                    locale.tr(
+                        "Câu có vẻ đang sửa lại thời lượng hoặc hoạt động trước đó nên chưa tạo bản ghi nào. Hãy nhập lại một câu rõ ràng, ví dụ \"Học 3h\".",
+                        "This looks like a correction to a previous entry, so nothing was proposed. Please enter it clearly, e.g. \"Study 3h\"."
+                    )
+                )
             )
         }
         VietnameseChatParser.unresolvableNegationReason(text)?.let { reason ->
@@ -141,7 +160,12 @@ object AiProposalGuard {
         VietnameseChatParser.findAmbiguousCrossDayClock(text)?.let { ambiguous ->
             return Result(
                 emptyList(),
-                listOf("Mốc giờ \"$ambiguous\" trong khoảng xuyên ngày chưa rõ sáng hay tối nên Wally chưa tự suy đoán. Hãy nói rõ buổi (ví dụ \"20h tối\" hoặc \"8h sáng\").")
+                listOf(
+                    locale.tr(
+                        "Mốc giờ \"$ambiguous\" trong khoảng xuyên ngày chưa rõ sáng hay tối nên Wally chưa tự suy đoán. Hãy nói rõ buổi (ví dụ \"20h tối\" hoặc \"8h sáng\").",
+                        "Time \"$ambiguous\" across midnight is ambiguous (AM/PM unclear). Please specify AM or PM (e.g. \"8pm\" or \"8am\")."
+                    )
+                )
             )
         }
 
@@ -152,17 +176,30 @@ object AiProposalGuard {
         if (crossDayMatches.any { it.exceeds24Hours }) {
             return Result(
                 emptyList(),
-                listOf("Khoảng thời gian xuyên ngày vượt quá 24 giờ nên không thể ghi trong một hoạt động thủ công hoặc chat.")
+                listOf(
+                    locale.tr(
+                        "Khoảng thời gian xuyên ngày vượt quá 24 giờ nên không thể ghi trong một hoạt động thủ công hoặc chat.",
+                        "An overnight range cannot exceed 24 hours in a single entry."
+                    )
+                )
             )
         }
 
         val clauses = VietnameseChatParser.durationClauses(text)
         if (clauses.any { it.negated }) {
-            val validLocal = VietnameseChatParser.parse(text).proposals
+            val validLocal = VietnameseChatParser.parse(text, locale = locale).proposals
             if (validLocal.isEmpty()) {
-                return Result(emptyList(), listOf("Câu có từ phủ định / yêu cầu không ghi nên không tạo bản ghi nào."))
+                return Result(
+                    emptyList(),
+                    listOf(
+                        locale.tr(
+                            "Câu có từ phủ định / yêu cầu không ghi nên không tạo bản ghi nào.",
+                            "Negated or do-not-log phrasing detected, so no record was proposed."
+                        )
+                    )
+                )
             }
-            val screened = screenNegation(clauses, proposals)
+            val screened = screenNegation(clauses, proposals, locale)
             kept = screened.kept
             warnings += screened.warnings
         }
@@ -182,12 +219,16 @@ object AiProposalGuard {
                         isExplicitClockEndpointRange(it, clockPoints)
                 }
                 if (kept.size < before) {
-                    warnings += "Đã bỏ ${before - kept.size} đề xuất của AI có thời lượng không khớp với câu bạn nhập."
+                    val dropped = before - kept.size
+                    warnings += locale.tr(
+                        "Đã bỏ $dropped đề xuất của AI có thời lượng không khớp với câu bạn nhập.",
+                        "Dropped $dropped AI proposal(s) whose duration didn't match your message."
+                    )
                 }
             }
         }
-        kept = reconcileOpenEnded(text, kept, today, nowTime, warnings)
-        kept = reconcileCrossDayAnchors(crossDayMatches, kept, today, warnings)
+        kept = reconcileOpenEnded(text, kept, today, nowTime, warnings, locale)
+        kept = reconcileCrossDayAnchors(crossDayMatches, kept, today, warnings, locale)
         return Result(kept, warnings)
     }
 
@@ -195,7 +236,8 @@ object AiProposalGuard {
         matches: List<VietnameseChatParser.CrossDayRangeMatch>,
         proposals: List<ActivityProposal>,
         today: LocalDate?,
-        warnings: MutableList<String>
+        warnings: MutableList<String>,
+        locale: AppLocale = AppLocale.VI
     ): List<ActivityProposal> {
         if (today == null || matches.isEmpty()) return proposals
         val yest = matches.firstOrNull { !it.exceeds24Hours && it.startDayOffset < 0 } ?: return proposals
@@ -214,18 +256,21 @@ object AiProposalGuard {
             }
         }
         if (shifted) {
-            warnings += "Đã neo ngày bắt đầu về $expectedDate cho hoạt động xuyên qua nửa đêm."
+            warnings += locale.tr(
+                "Đã neo ngày bắt đầu về $expectedDate cho hoạt động xuyên qua nửa đêm.",
+                "Anchored overnight start date to $expectedDate."
+            )
         }
         return out
     }
 
-    private val OPEN_END_PHRASE = Rx.uni("(?:đến|tới)\\s+(?:bây\\s+giờ|giờ|nay|lúc\\s+này)")
+    private val OPEN_END_PHRASE = Rx.uni("(?:đến|tới)\\s+(?:bây\\s+giờ|giờ|nay|lúc\\s+này)|until\\s+now|til\\s+now|till\\s+now|up\\s+to\\s+now|so\\s+far")
     private val OPEN_END_FILLER = setOf("rồi", "này", "nè", "luôn", "đấy", "hiện", "tại")
     private val CLAUSE_CLOCK = Rx.ascii("(\\d{1,2})\\s*(?:h|:)\\s*(\\d{0,2})")
     private val PUNCT = setOf(',', ';', '.', '!', '?', '…')
 
     private val OPEN_END_TRAILING_CLOCK = Rx.uni(
-        """(?:^|\s)\d{1,2}\s*(?:h|:)\s*\d{0,2}(?:\s*(?:giờ\s*)?(?:sáng|trưa|chiều|tối|đêm|khuya|am|pm))?(?:\s*(?:hôm\s+qua|đêm\s+qua|hôm\s+nay))?\s*$"""
+        """(?:^|\s)\d{1,2}\s*(?:h|:)\s*\d{0,2}(?:\s*(?:giờ\s*)?(?:sáng|trưa|chiều|tối|đêm|khuya|am|pm|morning|afternoon|evening|night))?(?:\s*(?:hôm\s+qua|đêm\s+qua|hôm\s+nay|yesterday|last\s+night|today))?\s*$"""
     )
     private val OPEN_END_PERIOD_NOUNS = setOf("trưa", "tối", "chiều", "sáng", "mai", "nay")
 
@@ -360,7 +405,8 @@ object AiProposalGuard {
         proposals: List<ActivityProposal>,
         today: LocalDate?,
         nowTime: LocalTime?,
-        warnings: MutableList<String>
+        warnings: MutableList<String>,
+        locale: AppLocale = AppLocale.VI
     ): List<ActivityProposal> {
         if (today == null || nowTime == null) return proposals
         val starts = openEndedStartCandidates(text)
@@ -377,7 +423,10 @@ object AiProposalGuard {
                 val expectedMins = (1440 - startMin) + nowMin
                 if (expectedMins in 1..1440) {
                     if (p.dateLocal == yesterdayStr && kotlin.math.abs(end - nowMin) <= 2 && p.durationMinutes == expectedMins) return@map p
-                    warnings += "Giờ kết thúc được đặt theo \"đến giờ\" = $nowHm cho khoảng xuyên đêm từ hôm qua."
+                    warnings += locale.tr(
+                        "Giờ kết thúc được đặt theo \"đến giờ\" = $nowHm cho khoảng xuyên đêm từ hôm qua.",
+                        "End time anchored to current time ($nowHm) for the overnight session from yesterday."
+                    )
                     return@map p.copy(
                         dateLocal = yesterdayStr,
                         endLocal = nowHm,
@@ -389,24 +438,27 @@ object AiProposalGuard {
             }
             if (kotlin.math.abs(end - nowMin) <= 2) return@map p
             if (startMin >= nowMin) {
-                warnings += "Câu có \"đến giờ\" (bây giờ là $nowHm) nhưng mốc bắt đầu ${p.startLocal} chưa tới. Hãy kiểm tra kỹ mốc giờ trước khi xác nhận."
+                warnings += locale.tr(
+                    "Câu có \"đến giờ\" (bây giờ là $nowHm) nhưng mốc bắt đầu ${p.startLocal} chưa tới. Hãy kiểm tra kỹ mốc giờ trước khi xác nhận.",
+                    "Open-ended \"until now\" (currently $nowHm) has a start time (${p.startLocal}) in the future. Please review before confirming."
+                )
                 return@map p
             }
-            warnings += "Giờ kết thúc được đặt theo \"đến giờ\" = $nowHm (AI đề xuất ${p.endLocal})."
+            warnings += locale.tr(
+                "Giờ kết thúc được đặt theo \"đến giờ\" = $nowHm (AI đề xuất ${p.endLocal}).",
+                "End time adjusted to current time ($nowHm) instead of AI's ${p.endLocal}."
+            )
             p.copy(endLocal = nowHm, durationSeconds = (nowMin - startMin) * 60L, isFuturePlanned = false)
         }
     }
 
     private class Screened(val kept: List<ActivityProposal>, val warnings: List<String>)
 
-    /**
-     * F-V105-03: KHÔNG dựa vào việc danh mục AI == danh mục mệnh đề phủ định (AI có thể gắn nhãn khác, hoặc hai mệnh đề
-     * khác nhau cùng danh mục). Với mỗi nhóm thời lượng có mệnh đề phủ định:
-     *  - đề xuất giống mệnh đề phủ định hơn mệnh đề khẳng định (theo từ khóa trong câu) => bỏ;
-     *  - đề xuất giống mệnh đề khẳng định hơn => giữ (tối đa số mệnh đề khẳng định cùng thời lượng);
-     *  - không đủ bằng chứng phân biệt => KHÔNG đoán: bỏ và yêu cầu người dùng nhập rõ hơn.
-     */
-    private fun screenNegation(clauses: List<VietnameseChatParser.DurationClause>, proposals: List<ActivityProposal>): Screened {
+    private fun screenNegation(
+        clauses: List<VietnameseChatParser.DurationClause>,
+        proposals: List<ActivityProposal>,
+        locale: AppLocale = AppLocale.VI
+    ): Screened {
         val negatedMinutes = clauses.filter { it.negated }.map { it.minutes }.toSet()
         val kept = mutableListOf<ActivityProposal>()
         var droppedNegated = 0
@@ -425,8 +477,15 @@ object AiProposalGuard {
             }
         }
         val warnings = buildList {
-            if (droppedNegated > 0) add("Đã bỏ đề xuất ứng với mệnh đề phủ định (không ghi).")
-            if (droppedAmbiguous > 0) add("Chưa đủ căn cứ để biết $droppedAmbiguous đề xuất ứng với việc bạn muốn ghi hay không ghi nên chưa tạo bản ghi. Hãy nhập lại từng hoạt động rõ hơn.")
+            if (droppedNegated > 0) add(locale.tr("Đã bỏ đề xuất ứng với mệnh đề phủ định (không ghi).", "Skipped proposal matching a negated clause."))
+            if (droppedAmbiguous > 0) {
+                add(
+                    locale.tr(
+                        "Chưa đủ căn cứ để biết $droppedAmbiguous đề xuất ứng với việc bạn muốn ghi hay không ghi nên chưa tạo bản ghi. Hãy nhập lại từng hoạt động rõ hơn.",
+                        "Ambiguous negation on $droppedAmbiguous proposal(s), so nothing was created. Please clarify each activity separately."
+                    )
+                )
+            }
         }
         // giữ nguyên thứ tự của AI
         return Screened(proposals.filter { it in kept }, warnings)
@@ -437,7 +496,8 @@ object AiProposalGuard {
     private val stopTokens = setOf(
         "tôi", "mình", "hôm", "nay", "qua", "kia", "không", "chưa", "chẳng", "đừng", "chớ", "đã", "vừa", "mới", "và", "rồi",
         "nhưng", "là", "có", "được", "ghi", "nhận", "trong", "khoảng", "buổi", "sáng", "trưa", "chiều", "tối", "đêm", "từ", "đến",
-        "giờ", "tiếng", "phút", "hơn", "ngày", "mai", "sẽ", "bị"
+        "giờ", "tiếng", "phút", "hơn", "ngày", "mai", "sẽ", "bị",
+        "the", "and", "but", "for", "with", "today", "yesterday", "tomorrow", "from", "until", "hours", "hour", "minutes", "minute", "did", "not", "never"
     )
 
     private fun tokens(s: String): Set<String> =
@@ -595,7 +655,7 @@ object ReplyGuard {
 
     // Từ để hỏi. Cố ý không gồm các trợ từ cuối câu (nhé, nhỉ, à, hả): chúng cũng gắn được vào một câu khẳng định.
     private val askCue = Rx.uni(
-        """$B(?:mấy|bao\s+nhiêu|bao\s+lâu|khi\s+nào|lúc\s+nào|nào|hay(?:\s+là)?|có\s+phải|phải\s+không|đúng\s+không|đúng\s+chứ|chưa|gì|sao|thế\s+nào|ở\s+đâu)(?![\p{L}\p{N}])""",
+        """$B(?:mấy|bao\s+nhiêu|bao\s+lâu|khi\s+nào|lúc\s+nào|nào|hay(?:\s+là)?|có\s+phải|phải\s+không|đúng\s+không|đúng\s+chứ|chưa|gì|sao|thế\s+nào|ở\s+đâu|what|which|how\s+much|how\s+long|how\s+many|when|where|why|did\s+you|do\s+you|would\s+you|should\s+i|or)(?![\p{L}\p{N}])""",
         RegexOption.IGNORE_CASE
     )
 
@@ -749,13 +809,17 @@ object ReplyGuard {
         proposals: List<ActivityProposal>,
         hasQueries: Boolean,
         nowTime: LocalTime? = null,
-        contextBackedMinutes: Set<Int> = emptySet()
+        contextBackedMinutes: Set<Int> = emptySet(),
+        locale: AppLocale = AppLocale.VI
     ): Pair<String?, String?> {
         val text = reply?.replace(Rx.ascii("""\s+"""), " ")?.trim()?.take(MAX_LENGTH)?.takeIf { it.isNotEmpty() }
             ?: return null to null
 
         if (claimsStateChange(text)) {
-            return null to "Đã bỏ lời đáp của AI vì khẳng định đã ghi/sửa/xóa. Chỉ ứng dụng mới báo thành công, sau khi bạn xác nhận và bản ghi được lưu."
+            return null to locale.tr(
+                "Đã bỏ lời đáp của AI vì khẳng định đã ghi/sửa/xóa. Chỉ ứng dụng mới báo thành công, sau khi bạn xác nhận và bản ghi được lưu.",
+                "Dropped AI reply claiming it modified saved data. Only the app confirms changes after you tap Confirm."
+            )
         }
         // Có query: mọi số liệu thời gian/phần trăm phải đến từ engine, nên lời đáp của AI không được tự nêu.
         // Không có query: chỉ thời lượng/giờ của đề xuất đang chờ xác nhận hoặc số liệu xác định từ ContextEngine mới được nhắc lại.
@@ -783,8 +847,17 @@ object ReplyGuard {
             }
         }
         if (unbacked) {
-            return null to if (hasQueries) "Đã bỏ phần lời đáp có số liệu của AI; số liệu bên dưới được tính từ sổ cái."
-            else "Đã bỏ lời đáp của AI vì có số liệu không có căn cứ trong sổ cái."
+            return null to if (hasQueries) {
+                locale.tr(
+                    "Đã bỏ phần lời đáp có số liệu của AI; số liệu bên dưới được tính từ sổ cái.",
+                    "Dropped AI reply containing numbers; verified figures from your ledger are shown below."
+                )
+            } else {
+                locale.tr(
+                    "Đã bỏ lời đáp của AI vì có số liệu không có căn cứ trong sổ cái.",
+                    "Dropped AI reply containing unverified numbers not grounded in your ledger."
+                )
+            }
         }
         return text to null
     }
@@ -800,7 +873,8 @@ object WallyAnswerBuilder {
         answers: List<QueryAnswer>,
         notes: List<String>,
         proposalCount: Int,
-        leadLines: List<String> = emptyList()
+        leadLines: List<String> = emptyList(),
+        locale: AppLocale = AppLocale.VI
     ): ChatAnswer? {
         val hasReply = !reply.isNullOrBlank()
         // V106-N1: Ở luồng ghi nhận thuần (có đề xuất chờ xác nhận, chưa commit và không có kết quả truy vấn),
@@ -808,7 +882,10 @@ object WallyAnswerBuilder {
         if (proposalCount > 0 && answers.isEmpty()) return null
         if (!hasReply && answers.isEmpty()) {
             val msg = notes.firstOrNull()
-                ?: "Wally chưa nhận ra hoạt động hay câu hỏi nào. Hãy nói rõ thời lượng, ví dụ \"Học 45p\", hoặc hỏi \"Hôm nay tôi dùng bao nhiêu giờ?\"."
+                ?: locale.tr(
+                    "Wally chưa nhận ra hoạt động hay câu hỏi nào. Hãy nói rõ thời lượng, ví dụ \"Học 45p\", hoặc hỏi \"Hôm nay tôi dùng bao nhiêu giờ?\".",
+                    "Wally didn't catch an activity or question. Try a duration like \"Study 45m\" or ask \"How many hours did I log today?\"."
+                )
             return ChatAnswer.clarification(question, msg, emptyList())
         }
         val headline = if (hasReply) reply!! else answers.first().headline

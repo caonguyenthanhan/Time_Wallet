@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.BudgetPeriod
 import com.timewallet.mvp.domain.model.CategoryTimeBudget
@@ -101,11 +103,16 @@ data class WeeklyInsightsSummary(
 }
 
 /** 4 tầng hiệu quả của một ngày đủ 24 giờ trên ngăn Thống kê (tham chiếu Time_Wallet_Mo_Rong_UX.html). */
-enum class EfficiencyTier(val labelVi: String) {
-    GOAL("Mục tiêu"),
-    NEUTRAL("Phi mục tiêu"),
-    WASTE("Lãng phí"),
-    UNKNOWN("Chưa rõ")
+enum class EfficiencyTier(
+    val labelVi: String,
+    val labelEn: String
+) {
+    GOAL("Mục tiêu", "Goals"),
+    NEUTRAL("Phi mục tiêu", "Non-goal"),
+    WASTE("Lãng phí", "Waste"),
+    UNKNOWN("Chưa rõ", "Unknown");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String = locale.tr(labelVi, labelEn)
 }
 
 data class DayEfficiencyBreakdown(
@@ -129,13 +136,18 @@ data class DayEfficiencyBreakdown(
 enum class ActivityBucket(
     val labelVi: String,
     val shortLabelVi: String,
-    val colorHex: Long
+    val colorHex: Long,
+    val labelEn: String = labelVi,
+    val shortLabelEn: String = shortLabelVi
 ) {
-    SLEEP_REST("Ngủ, nghỉ", "Ngủ/nghỉ", 0xFF7D95A8L),
-    WORK("Công việc", "Công việc", 0xFF287BCBL),
-    LEARN("Học tập", "Học tập", 0xFF8962C7L),
-    HEALTH_LIFE("Sức khỏe & Sinh hoạt", "Sức khỏe", 0xFF24A890L),
-    FUN_SOCIAL("Giải trí & Khác", "Giải trí", 0xFFEC9863L);
+    SLEEP_REST("Ngủ, nghỉ", "Ngủ/nghỉ", 0xFF7D95A8L, "Sleep & rest", "Sleep/rest"),
+    WORK("Công việc", "Công việc", 0xFF287BCBL, "Work", "Work"),
+    LEARN("Học tập", "Học tập", 0xFF8962C7L, "Learning", "Learn"),
+    HEALTH_LIFE("Sức khỏe & Sinh hoạt", "Sức khỏe", 0xFF24A890L, "Health & daily life", "Health"),
+    FUN_SOCIAL("Giải trí & Khác", "Giải trí", 0xFFEC9863L, "Leisure & other", "Leisure");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String = locale.tr(labelVi, labelEn)
+    fun localizedShortLabel(locale: AppLocale = AppLocale.VI): String = locale.tr(shortLabelVi, shortLabelEn)
 
     companion object {
         fun fromCategory(category: TimeCategory): ActivityBucket = when (category) {
@@ -200,6 +212,7 @@ sealed class WallyStoryAction {
     data class ScheduleSlot(val slot: WallySuggestedSlot) : WallyStoryAction()
     data class OpenTagAssign(val buttonLabelVi: String, val categoryKey: String) : WallyStoryAction()
     data class OpenConfirmPending(val buttonLabelVi: String, val targetDateLocal: String) : WallyStoryAction()
+    data class OpenDayPlanner(val buttonLabelVi: String, val targetDateLocal: String) : WallyStoryAction()
 }
 
 data class WallyEvidenceItem(
@@ -755,6 +768,19 @@ object LedgerAnalyticsCalculator {
             }
     }
 
+    fun resolveTagRelevantCategories(
+        tags: List<Tag>,
+        goals: List<Goal>
+    ): Set<TimeCategory> {
+        val tagById = tags.associateBy { it.id }
+        val activeTagCategories = tags.asSequence().filter { !it.isArchived }.map { it.category }.toSet()
+        val goalTagCategories = goals.asSequence()
+            .filter { it.status == GoalVersionStatus.ACTIVE && it.targetType == GoalTargetType.TAG }
+            .mapNotNull { tagById[it.targetKey]?.category }
+            .toSet()
+        return activeTagCategories + goalTagCategories
+    }
+
     /**
      * Tạo gợi ý phản tư trung lập dựa trên ngân sách thật của người dùng:
      * - Không phán xét đạo đức hay cảm xúc.
@@ -763,19 +789,34 @@ object LedgerAnalyticsCalculator {
     fun buildNeutralBudgetReflection(
         budgetProgressList: List<TimeBudgetProgress>,
         totalTimedSeconds: Long,
-        totalUntimedSeconds: Long
+        totalUntimedSeconds: Long,
+        locale: AppLocale = AppLocale.VI
     ): String {
         if (budgetProgressList.isNotEmpty()) {
             val topSummaries = budgetProgressList.take(3).joinToString(" · ") { item ->
-                "${item.category.displayName} (${item.targetFormatted}): đã ghi nhận ${item.recordedSummaryVi}, ${item.combinedDifferenceLabelVi.lowercase()}"
+                val catName = item.category.localizedName(locale)
+                if (locale == AppLocale.EN) {
+                    "$catName (${item.targetFormatted(locale)}): logged ${item.recordedSummary(locale)}, ${item.combinedDifferenceLabel(locale).lowercase()}"
+                } else {
+                    "$catName (${item.targetFormatted}): đã ghi nhận ${item.recordedSummaryVi}, ${item.combinedDifferenceLabelVi.lowercase()}"
+                }
             }
-            return "Đối chiếu ngân sách thực tế của bạn: $topSummaries. Gợi ý phản tư: Mức phân bổ hiện tại đã sát với ưu tiên thực tế của bạn chưa, hay bạn muốn tự điều chỉnh lại lịch trình / mục tiêu cho phù hợp hơn?"
+            return locale.tr(
+                "Đối chiếu ngân sách thực tế của bạn: $topSummaries. Gợi ý phản tư: Mức phân bổ hiện tại đã sát với ưu tiên thực tế của bạn chưa, hay bạn muốn tự điều chỉnh lại lịch trình / mục tiêu cho phù hợp hơn?",
+                "Actual budget check: $topSummaries. Reflection: Does your current time split match your priorities, or would you like to adjust your schedule or goals?"
+            )
         }
 
         return if (totalTimedSeconds > 0L || totalUntimedSeconds > 0L) {
-            "Trong 7 ngày qua, bạn đã ghi nhận ${formatHoursMinutesFromSeconds(totalTimedSeconds)} thực tế có mốc giờ và ${formatHoursMinutesFromSeconds(totalUntimedSeconds)} chưa gắn giờ (tách riêng). Bạn có thể tự đặt Ngân sách thời gian theo danh mục nếu muốn đối chiếu mục tiêu cá nhân."
+            locale.tr(
+                "Trong 7 ngày qua, bạn đã ghi nhận ${formatHoursMinutesFromSeconds(totalTimedSeconds)} thực tế có mốc giờ và ${formatHoursMinutesFromSeconds(totalUntimedSeconds)} chưa gắn giờ (tách riêng). Bạn có thể tự đặt Ngân sách thời gian theo danh mục nếu muốn đối chiếu mục tiêu cá nhân.",
+                "Over the past 7 days, you logged ${formatHoursMinutesFromSeconds(totalTimedSeconds)} timed and ${formatHoursMinutesFromSeconds(totalUntimedSeconds)} untimed (kept separate). You can set category budgets whenever you want to compare against personal targets."
+            )
         } else {
-            "Bạn muốn tuần này dành thời gian cho danh mục nào? Hãy tự đặt ngân sách khi cần theo dõi, hệ thống không tự đặt hay thay đổi mục tiêu thay bạn."
+            locale.tr(
+                "Bạn muốn tuần này dành thời gian cho danh mục nào? Hãy tự đặt ngân sách khi cần theo dõi, hệ thống không tự đặt hay thay đổi mục tiêu thay bạn.",
+                "Which category would you like to focus on this week? Set a budget whenever you want to track it — Time Wallet never creates or changes goals for you."
+            )
         }
     }
 
@@ -788,7 +829,8 @@ object LedgerAnalyticsCalculator {
         zoneId: ZoneId = ZoneId.systemDefault(),
         nowEpochMs: Long = System.currentTimeMillis(),
         activeTimer: ActiveTimerSession? = null,
-        budgets: List<CategoryTimeBudget> = emptyList()
+        budgets: List<CategoryTimeBudget> = emptyList(),
+        locale: AppLocale = AppLocale.VI
     ): WeeklyInsightsSummary {
         val endDate = LocalDate.parse(endDateLocal)
         val dayStatsList = (-6..0).map { offset ->
@@ -846,7 +888,8 @@ object LedgerAnalyticsCalculator {
         val reflectionPrompt = buildNeutralBudgetReflection(
             budgetProgressList = budgetProgressList,
             totalTimedSeconds = totalTimedSeconds,
-            totalUntimedSeconds = totalUntimedSeconds
+            totalUntimedSeconds = totalUntimedSeconds,
+            locale = locale
         )
 
         return WeeklyInsightsSummary(
@@ -932,6 +975,8 @@ object LedgerAnalyticsCalculator {
         goalGroups: Map<String, List<Goal>>,
         budgetCategories: Set<TimeCategory>,
         tagById: Map<String, Tag>,
+        activeTagCategories: Set<TimeCategory> = emptySet(),
+        tagRelevantCategories: Set<TimeCategory> = emptySet(),
         zoneId: ZoneId,
         nowEpochMs: Long,
         todayLocal: LocalDate,
@@ -971,7 +1016,12 @@ object LedgerAnalyticsCalculator {
             val tagName = tagId?.let { tagById[it]?.name }?.takeIf { it.isNotBlank() }
             val cleanTitle = title.trim().ifBlank { cat.displayName }
             val displayLabel = tagName ?: cleanTitle
-            val untaggedOrOther = (tagName == null || cat == TimeCategory.OTHER)
+            // Thống nhất cùng rule với CoachDigestBuilder: chỉ đếm "chưa gắn Tag" ở các danh mục thực sự có Tag đang dùng (không đếm Ngủ/Nghỉ hay Giải trí khi không dùng Tag).
+            val untaggedOrOther = if (tagRelevantCategories.isNotEmpty()) {
+                tagName == null && cat in tagRelevantCategories && (cat != TimeCategory.REST || cat in activeTagCategories)
+            } else {
+                cat == TimeCategory.OTHER
+            }
             return ItemAccumKey(
                 label = displayLabel,
                 tagName = tagName,
@@ -1139,7 +1189,8 @@ object LedgerAnalyticsCalculator {
         endDate: LocalDate,
         todayLocal: LocalDate,
         zoneId: ZoneId,
-        nowEpochMs: Long
+        nowEpochMs: Long,
+        locale: AppLocale = AppLocale.VI
     ): WallyStorySummary? = WallyDataStoryEngine.build(
         records = records,
         tags = tags,
@@ -1149,7 +1200,8 @@ object LedgerAnalyticsCalculator {
         endDate = endDate,
         todayLocal = todayLocal,
         zoneId = zoneId,
-        nowEpochMs = nowEpochMs
+        nowEpochMs = nowEpochMs,
+        locale = locale
     )
 
     /**
@@ -1166,13 +1218,16 @@ object LedgerAnalyticsCalculator {
         zoneId: ZoneId = ZoneId.systemDefault(),
         nowEpochMs: Long = System.currentTimeMillis(),
         activeTimer: ActiveTimerSession? = null,
-        weeklyInsights: WeeklyInsightsSummary? = null
+        weeklyInsights: WeeklyInsightsSummary? = null,
+        locale: AppLocale = AppLocale.VI
     ): WeeklyEfficiencySummary {
         val endDate = LocalDate.parse(endDateLocal)
         val todayLocal = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
         val goalGroups = goals.groupBy { it.groupId }
         val budgetCategories = budgets.mapTo(HashSet()) { it.category }
         val tagById = tags.associateBy { it.id }
+        val activeTagCategories = tags.asSequence().filter { !it.isArchived }.map { it.category }.toSet()
+        val tagRelevantCategories = resolveTagRelevantCategories(tags, goals)
 
         val curSlices = (-6..0).map { offset ->
             computeDaySlices(
@@ -1181,6 +1236,8 @@ object LedgerAnalyticsCalculator {
                 goalGroups = goalGroups,
                 budgetCategories = budgetCategories,
                 tagById = tagById,
+                activeTagCategories = activeTagCategories,
+                tagRelevantCategories = tagRelevantCategories,
                 zoneId = zoneId,
                 nowEpochMs = nowEpochMs,
                 todayLocal = todayLocal,
@@ -1194,6 +1251,8 @@ object LedgerAnalyticsCalculator {
                 goalGroups = goalGroups,
                 budgetCategories = budgetCategories,
                 tagById = tagById,
+                activeTagCategories = activeTagCategories,
+                tagRelevantCategories = tagRelevantCategories,
                 zoneId = zoneId,
                 nowEpochMs = nowEpochMs,
                 todayLocal = todayLocal,
@@ -1276,11 +1335,11 @@ object LedgerAnalyticsCalculator {
             .filter { b -> b.period != BudgetPeriod.WEEKLY || b.category.key !in coveredWeeklyMaxCategories }
             .map { b ->
                 val combinedUsed = b.usedSeconds + b.untimedNoteSeconds
-                val usedLabel = if (combinedUsed <= 0L) "0p" else formatCompactDurationSeconds(combinedUsed)
+                val usedLabel = if (combinedUsed <= 0L) "0${AppTimeFormat.minuteSuffix(locale)}" else formatCompactDurationSeconds(combinedUsed, locale)
                 EfficiencyGoalItem(
                     id = "budget_${b.category.key}",
-                    title = b.category.displayName,
-                    progressText = "$usedLabel / ${formatCompactDurationSeconds(b.targetSeconds)}",
+                    title = b.category.localizedName(locale),
+                    progressText = "$usedLabel / ${formatCompactDurationSeconds(b.targetSeconds, locale)}",
                     fraction = b.combinedProgressFraction,
                     accentHex = b.category.colorHex,
                     met = !b.combinedIsExceeded
@@ -1295,11 +1354,16 @@ object LedgerAnalyticsCalculator {
             }
             val untaggedCatSecs = if (p.usedSeconds == 0L && tagCat != null) (untaggedByCategory[tagCat] ?: 0L) else 0L
             val hint = if (untaggedCatSecs > 0L && tagCat != null) {
-                "Có ${formatCompactDurationSeconds(untaggedCatSecs)} ${tagCat.displayName} chưa gắn Tag \"${s.name}\""
+                val durTxt = formatCompactDurationSeconds(untaggedCatSecs, locale)
+                val catTxt = tagCat.localizedName(locale)
+                locale.tr(
+                    "Có $durTxt $catTxt chưa gắn Tag \"${s.name}\"",
+                    "$durTxt in $catTxt is not tagged with \"${s.name}\""
+                )
             } else {
                 null
             }
-            val math = GoalDisplayMath.from(p.usedSeconds, p.targetSeconds)
+            val math = GoalDisplayMath.from(p.usedSeconds, p.targetSeconds, locale)
             EfficiencyGoalItem(
                 id = s.groupId,
                 title = s.name,
@@ -1331,15 +1395,19 @@ object LedgerAnalyticsCalculator {
             endDate = endDate,
             todayLocal = todayLocal,
             zoneId = zoneId,
-            nowEpochMs = nowEpochMs
+            nowEpochMs = nowEpochMs,
+            locale = locale
         )
 
         val topUnmetSummary = summaries.firstOrNull { it.progress != null && !it.progress.met && it.latest.kind == GoalKind.MIN }
         val actionableInsight = when {
             wallyStory != null -> wallyStory.mainFinding
             topUnmetSummary != null && topUnmetSummary.progress != null -> {
-                val math = GoalDisplayMath.from(topUnmetSummary.progress.usedSeconds, topUnmetSummary.progress.targetSeconds)
-                "Mục tiêu \"${topUnmetSummary.name}\" đang ở ${math.usedLabel}/${math.targetLabel} (còn ${math.remainingLabel})."
+                val math = GoalDisplayMath.from(topUnmetSummary.progress.usedSeconds, topUnmetSummary.progress.targetSeconds, locale)
+                locale.tr(
+                    "Mục tiêu \"${topUnmetSummary.name}\" đang ở ${math.usedLabel}/${math.targetLabel} (còn ${math.remainingLabel}).",
+                    "Goal \"${topUnmetSummary.name}\" is at ${math.usedLabel}/${math.targetLabel} (${math.remainingLabel} left)."
+                )
             }
             else -> ""
         }
@@ -1370,17 +1438,18 @@ object LedgerAnalyticsCalculator {
         return "${hours}h ${mins.toString().padStart(2, '0')}"
     }
 
-    fun formatCompactDurationMinutes(totalMinutes: Long): String {
-        if (totalMinutes <= 0L) return "0p"
+    fun formatCompactDurationMinutes(totalMinutes: Long, locale: AppLocale = AppLocale.VI): String {
+        val mSuffix = AppTimeFormat.minuteSuffix(locale)
+        if (totalMinutes <= 0L) return "0$mSuffix"
         val hours = totalMinutes / 60L
         val mins = totalMinutes % 60L
         return when {
-            hours > 0L && mins > 0L -> "${hours}h ${mins}p"
+            hours > 0L && mins > 0L -> "${hours}h ${mins}$mSuffix"
             hours > 0L -> "${hours}h"
-            else -> "${mins}p"
+            else -> "${mins}$mSuffix"
         }
     }
 
-    fun formatCompactDurationSeconds(seconds: Long): String =
-        formatCompactDurationMinutes(GoalDisplayMath.roundedMinutes(seconds))
+    fun formatCompactDurationSeconds(seconds: Long, locale: AppLocale = AppLocale.VI): String =
+        formatCompactDurationMinutes(GoalDisplayMath.roundedMinutes(seconds), locale)
 }

@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.LedgerRecord
 import com.timewallet.mvp.domain.model.TimeCategory
@@ -32,7 +33,8 @@ object LedgerValidator {
         activeTimer: ActiveTimerSession? = null,
         nowEpochMs: Long = System.currentTimeMillis(),
         excludeRecordId: String? = null,
-        parallelGroupId: String? = null
+        parallelGroupId: String? = null,
+        locale: AppLocale = AppLocale.VI
     ): String? {
         val hit = existingRecords.firstOrNull { record ->
             val sameParallelGroup = !parallelGroupId.isNullOrBlank() &&
@@ -51,7 +53,11 @@ object LedgerValidator {
         }
 
         if (activeTimer != null && startEpochMs < nowEpochMs && endEpochMs > activeTimer.startedAtEpochMs) {
-            return "Bộ đếm đang chạy (${activeTimer.title})"
+            return if (locale == AppLocale.EN) {
+                "Running timer (${activeTimer.title})"
+            } else {
+                "Bộ đếm đang chạy (${activeTimer.title})"
+            }
         }
 
         return null
@@ -65,15 +71,22 @@ object LedgerValidator {
     fun findActiveTimerConflict(
         records: List<LedgerRecord>,
         activeTimer: ActiveTimerSession?,
-        nowEpochMs: Long
+        nowEpochMs: Long,
+        locale: AppLocale = AppLocale.VI
     ): String? {
         if (activeTimer == null) return null
         for (record in records) {
             if (!record.isTimedActualOrActive || record.status == "PLANNED" || record.layer == TimeLayer.PLANNED) continue
             val start = record.startedAt ?: continue
             val end = record.endedAt ?: continue
-            val hit = findOverlap(start, end, emptyList(), activeTimer, nowEpochMs)
-            if (hit != null) return "\"${record.title}\" trùng mốc giờ với $hit."
+            val hit = findOverlap(start, end, emptyList(), activeTimer, nowEpochMs, locale = locale)
+            if (hit != null) {
+                return if (locale == AppLocale.EN) {
+                    "\"${record.title}\" overlaps with $hit."
+                } else {
+                    "\"${record.title}\" trùng mốc giờ với $hit."
+                }
+            }
         }
         return null
     }
@@ -166,24 +179,45 @@ object LedgerValidator {
         overlapWithTitle: String? = null,
         isMarkedWaste: Boolean = false,
         taskId: String? = null,
-        habitId: String? = null
+        habitId: String? = null,
+        locale: AppLocale = AppLocale.VI
     ): ValidationResult {
         val title = rawTitle.trim()
         if (title.isEmpty()) {
-            return ValidationResult.Invalid("Hãy nhập tên hoạt động.")
+            return ValidationResult.Invalid(
+                if (locale == AppLocale.EN) "Please enter an activity name." else "Hãy nhập tên hoạt động."
+            )
         }
 
         val category = TimeCategory.fromKeyOrNull(rawCategory)
-            ?: return ValidationResult.Invalid("Danh mục '$rawCategory' không nằm trong danh sách cho phép.")
+            ?: return ValidationResult.Invalid(
+                if (locale == AppLocale.EN) {
+                    "Category '$rawCategory' is not in the allowed list."
+                } else {
+                    "Danh mục '$rawCategory' không nằm trong danh sách cho phép."
+                }
+            )
 
         val parsedDate = try {
             LocalDate.parse(dateLocal.trim())
         } catch (_: Exception) {
-            return ValidationResult.Invalid("Ngày thực hiện không hợp lệ (YYYY-MM-DD).")
+            return ValidationResult.Invalid(
+                if (locale == AppLocale.EN) {
+                    "Invalid activity date (YYYY-MM-DD)."
+                } else {
+                    "Ngày thực hiện không hợp lệ (YYYY-MM-DD)."
+                }
+            )
         }
 
         if ((startedAt == null) != (endedAt == null)) {
-            return ValidationResult.Invalid("Hãy nhập cả giờ bắt đầu và giờ kết thúc, hoặc bỏ trống cả hai.")
+            return ValidationResult.Invalid(
+                if (locale == AppLocale.EN) {
+                    "Enter both start and end time, or leave both empty."
+                } else {
+                    "Hãy nhập cả giờ bắt đầu và giờ kết thúc, hoặc bỏ trống cả hai."
+                }
+            )
         }
 
         val todayLocal = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
@@ -199,18 +233,35 @@ object LedgerValidator {
         val finalDurationSeconds: Long
         if (startedAt != null && endedAt != null) {
             if (endedAt <= startedAt) {
-                return ValidationResult.Invalid("Giờ kết thúc phải lớn hơn giờ bắt đầu.")
+                return ValidationResult.Invalid(
+                    if (locale == AppLocale.EN) {
+                        "End time must be after start time."
+                    } else {
+                        "Giờ kết thúc phải lớn hơn giờ bắt đầu."
+                    }
+                )
             }
             val computedSeconds = ((endedAt - startedAt) / 1000L).coerceAtLeast(1L)
             if (computedSeconds > 86_400L) {
-                return ValidationResult.Invalid("Một bản ghi đơn lẻ không vượt quá 24 giờ.")
+                return ValidationResult.Invalid(
+                    if (locale == AppLocale.EN) {
+                        "A single entry cannot exceed 24 hours."
+                    } else {
+                        "Một bản ghi đơn lẻ không vượt quá 24 giờ."
+                    }
+                )
             }
 
             if (inputDurationMinutes != null && source != "timer") {
                 val computedMinutes = computedSeconds / 60.0
                 if (abs(computedMinutes - inputDurationMinutes) > 2.0) {
+                    val actualMinInt = kotlin.math.round(computedMinutes).toInt()
                     return ValidationResult.Invalid(
-                        "Mốc giờ tương ứng ${kotlin.math.round(computedMinutes).toInt()} phút, không khớp với $inputDurationMinutes phút đã nhập."
+                        if (locale == AppLocale.EN) {
+                            "Time window spans $actualMinInt min, which doesn't match the entered $inputDurationMinutes min."
+                        } else {
+                            "Mốc giờ tương ứng $actualMinInt phút, không khớp với $inputDurationMinutes phút đã nhập."
+                        }
                     )
                 }
             }
@@ -224,16 +275,29 @@ object LedgerValidator {
                     activeTimer = if (source == "timer") null else activeTimer,
                     nowEpochMs = nowEpochMs,
                     excludeRecordId = excludeRecordId,
-                    parallelGroupId = if (isParallel) relationGroupId else null
+                    parallelGroupId = if (isParallel) relationGroupId else null,
+                    locale = locale
                 )
                 if (overlappingTitle != null) {
-                    return ValidationResult.Invalid("Bị trùng mốc giờ thực tế với \"$overlappingTitle\".")
+                    return ValidationResult.Invalid(
+                        if (locale == AppLocale.EN) {
+                            "Overlaps with actual time entry \"$overlappingTitle\"."
+                        } else {
+                            "Bị trùng mốc giờ thực tế với \"$overlappingTitle\"."
+                        }
+                    )
                 }
             }
         } else {
             val minutes = inputDurationMinutes ?: 0
             if (minutes < 1 || minutes > 1440) {
-                return ValidationResult.Invalid("Thời lượng phải từ 1 đến 1440 phút.")
+                return ValidationResult.Invalid(
+                    if (locale == AppLocale.EN) {
+                        "Duration must be between 1 and 1440 minutes."
+                    } else {
+                        "Thời lượng phải từ 1 đến 1440 phút."
+                    }
+                )
             }
             finalDurationSeconds = minutes * 60L
         }
@@ -313,7 +377,8 @@ object LedgerValidator {
         activeTimer: ActiveTimerSession? = null,
         nowEpochMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
-        actualEndedAtEpochMs: Long? = null
+        actualEndedAtEpochMs: Long? = null,
+        locale: AppLocale = AppLocale.VI
     ): ValidationResult {
         val todayLocal = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
         val parsedDate = try {
@@ -323,22 +388,47 @@ object LedgerValidator {
         }
 
         if (parsedDate.isAfter(todayLocal)) {
-            return ValidationResult.Invalid("Hoạt động thuộc ngày tương lai (${record.date}), chưa thể xác nhận thành thực tế.")
+            return ValidationResult.Invalid(
+                locale.tr(
+                    "Hoạt động thuộc ngày tương lai (${record.date}), chưa thể xác nhận thành thực tế.",
+                    "This activity is scheduled for a future date (${record.date}) and cannot be confirmed as actual yet."
+                )
+            )
         }
 
         if (record.startedAt != null && record.endedAt != null) {
             if (record.startedAt > nowEpochMs) {
-                return ValidationResult.Invalid("Chưa tới giờ bắt đầu của hoạt động dự kiến này, chưa thể xác nhận thực tế.")
+                return ValidationResult.Invalid(
+                    locale.tr(
+                        "Chưa tới giờ bắt đầu của hoạt động dự kiến này, chưa thể xác nhận thực tế.",
+                        "This planned activity hasn't started yet, so it cannot be confirmed as actual."
+                    )
+                )
             }
             if (actualEndedAtEpochMs != null && actualEndedAtEpochMs > nowEpochMs) {
-                return ValidationResult.Invalid("Giờ kết thúc thực tế không được vượt quá thời điểm hiện tại.")
+                return ValidationResult.Invalid(
+                    locale.tr(
+                        "Giờ kết thúc thực tế không được vượt quá thời điểm hiện tại.",
+                        "Actual end time cannot be in the future."
+                    )
+                )
             }
             val effectiveEndMs = actualEndedAtEpochMs ?: min(record.endedAt, nowEpochMs)
             if (effectiveEndMs <= record.startedAt) {
-                return ValidationResult.Invalid("Giờ kết thúc thực tế phải lớn hơn giờ bắt đầu.")
+                return ValidationResult.Invalid(
+                    locale.tr(
+                        "Giờ kết thúc thực tế phải lớn hơn giờ bắt đầu.",
+                        "Actual end time must be after start time."
+                    )
+                )
             }
             if (effectiveEndMs - record.startedAt < 60_000L) {
-                return ValidationResult.Invalid("Thời gian thực tế đã diễn ra chưa đủ 1 phút.")
+                return ValidationResult.Invalid(
+                    locale.tr(
+                        "Thời gian thực tế đã diễn ra chưa đủ 1 phút.",
+                        "Actual elapsed time must be at least 1 minute."
+                    )
+                )
             }
             val actualSeconds = ((effectiveEndMs - record.startedAt) / 1000L).coerceAtLeast(60L)
 
@@ -348,10 +438,16 @@ object LedgerValidator {
                 existingRecords = existingRecords,
                 activeTimer = activeTimer,
                 nowEpochMs = nowEpochMs,
-                excludeRecordId = record.id
+                excludeRecordId = record.id,
+                locale = locale
             )
             if (conflict != null) {
-                return ValidationResult.Invalid("Bị trùng mốc giờ thực tế với \"$conflict\".")
+                return ValidationResult.Invalid(
+                    locale.tr(
+                        "Bị trùng mốc giờ thực tế với \"$conflict\".",
+                        "Overlaps with actual time entry \"$conflict\"."
+                    )
+                )
             }
 
             return ValidationResult.Valid(
@@ -390,13 +486,14 @@ object LedgerValidator {
         existingRecords: List<LedgerRecord>,
         activeTimer: ActiveTimerSession? = null,
         nowEpochMs: Long = System.currentTimeMillis(),
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: AppLocale = AppLocale.VI
     ): BatchValidationResult {
         if (inputs.isEmpty()) {
             return BatchValidationResult.Invalid(
                 failedIndex = -1,
                 failedTitle = "",
-                message = "Danh sách đề xuất trống."
+                message = locale.tr("Danh sách đề xuất trống.", "Proposal list is empty.")
             )
         }
 
@@ -410,7 +507,10 @@ object LedgerValidator {
                 return BatchValidationResult.Invalid(
                     failedIndex = index,
                     failedTitle = item.rawTitle,
-                    message = "Mục #${index + 1} (\"${item.rawTitle}\"): Hãy nhập cả giờ bắt đầu và kết thúc, hoặc để trống cả hai."
+                    message = locale.tr(
+                        "Mục #${index + 1} (\"${item.rawTitle}\"): Hãy nhập cả giờ bắt đầu và kết thúc, hoặc để trống cả hai.",
+                        "Item #${index + 1} (\"${item.rawTitle}\"): Enter both start and end time, or leave both empty."
+                    )
                 )
             }
 
@@ -421,7 +521,10 @@ object LedgerValidator {
                     ?: return BatchValidationResult.Invalid(
                         failedIndex = index,
                         failedTitle = item.rawTitle,
-                        message = "Mục #${index + 1} (\"${item.rawTitle}\"): Giờ bắt đầu/kết thúc không hợp lệ."
+                        message = locale.tr(
+                            "Mục #${index + 1} (\"${item.rawTitle}\"): Giờ bắt đầu/kết thúc không hợp lệ.",
+                            "Item #${index + 1} (\"${item.rawTitle}\"): Invalid start/end time."
+                        )
                     )
                 startMs = range.first
                 endMs = range.second
@@ -448,7 +551,8 @@ object LedgerValidator {
                 overlapWithTitle = item.overlapWithTitle,
                 isMarkedWaste = item.isMarkedWaste,
                 taskId = item.taskId,
-                habitId = item.habitId
+                habitId = item.habitId,
+                locale = locale
             )
 
             when (validation) {
@@ -456,7 +560,10 @@ object LedgerValidator {
                     return BatchValidationResult.Invalid(
                         failedIndex = index,
                         failedTitle = item.rawTitle,
-                        message = "Mục #${index + 1} (\"${item.rawTitle}\"): ${validation.message}"
+                        message = locale.tr(
+                            "Mục #${index + 1} (\"${item.rawTitle}\"): ${validation.message}",
+                            "Item #${index + 1} (\"${item.rawTitle}\"): ${validation.message}"
+                        )
                     )
                 }
                 is ValidationResult.Valid -> {

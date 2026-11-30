@@ -110,7 +110,8 @@ object WallyChatReducer {
             outcome = outcome,
             answers = answers,
             pendingDrafts = merged.size,
-            allowAdvisoryCard = outcome.usedAdaptiveContext
+            allowAdvisoryCard = outcome.usedAdaptiveContext,
+            locale = state.resolvedLocale
         )
         val nextTagAssignments = if (outcome.tagAssignmentProposals.isEmpty()) {
             state.pendingTagAssignments

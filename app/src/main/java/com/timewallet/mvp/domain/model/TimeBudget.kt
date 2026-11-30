@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.model
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.usecase.LedgerAnalyticsCalculator
 import kotlin.math.max
 
@@ -24,6 +26,16 @@ enum class BudgetPeriod(
         shortSuffixVi = "/tuần",
         maxTargetMinutes = 7 * 24 * 60
     );
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String = when (this) {
+        DAILY -> locale.tr("Theo ngày", "Daily")
+        WEEKLY -> locale.tr("Theo tuần", "Weekly")
+    }
+
+    fun localizedShortSuffix(locale: AppLocale = AppLocale.VI): String = when (this) {
+        DAILY -> locale.tr("/ngày", "/day")
+        WEEKLY -> locale.tr("/tuần", "/week")
+    }
 
     companion object {
         fun fromStorageString(raw: String?): BudgetPeriod {
@@ -104,43 +116,85 @@ data class TimeBudgetProgress(
     val combinedProgressFraction: Float
         get() = (combinedUsedSeconds.toFloat() / max(1L, targetSeconds).toFloat()).coerceIn(0f, 1f)
 
+    fun combinedUsedFormatted(locale: AppLocale = AppLocale.VI): String =
+        if (combinedUsedSeconds == 0L) "0${AppTimeFormat.minuteSuffix(locale)}" else LedgerAnalyticsCalculator.formatCompactDurationSeconds(combinedUsedSeconds, locale)
+
     val combinedUsedFormatted: String
-        get() = if (combinedUsedSeconds == 0L) "0p" else LedgerAnalyticsCalculator.formatCompactDurationSeconds(combinedUsedSeconds)
+        get() = combinedUsedFormatted(AppLocale.VI)
+
+    fun combinedDifferenceLabel(locale: AppLocale = AppLocale.VI): String {
+        val math = com.timewallet.mvp.domain.usecase.GoalDisplayMath.from(combinedUsedSeconds, targetSeconds, locale)
+        return when {
+            combinedRemainingSeconds > 0L ->
+                if (math.remainingMinutes > 0L) {
+                    val dur = LedgerAnalyticsCalculator.formatCompactDurationMinutes(math.remainingMinutes, locale)
+                    locale.tr("Còn $dur", "$dur left")
+                } else {
+                    locale.tr("Còn < 1p", "< 1m left")
+                }
+            combinedExceededSeconds > 0L ->
+                if (math.overMinutes > 0L) {
+                    val dur = LedgerAnalyticsCalculator.formatCompactDurationMinutes(math.overMinutes, locale)
+                    locale.tr("Vượt $dur", "Over $dur")
+                } else {
+                    locale.tr("Vượt < 1p", "Over < 1m")
+                }
+            else -> locale.tr("Còn 0p (Đủ mục tiêu)", "0m left (Target met)")
+        }
+    }
 
     val combinedDifferenceLabelVi: String
-        get() {
-            val math = com.timewallet.mvp.domain.usecase.GoalDisplayMath.from(combinedUsedSeconds, targetSeconds)
-            return when {
-                combinedRemainingSeconds > 0L ->
-                    if (math.remainingMinutes > 0L) "Còn ${LedgerAnalyticsCalculator.formatCompactDurationMinutes(math.remainingMinutes)}" else "Còn < 1p"
-                combinedExceededSeconds > 0L ->
-                    if (math.overMinutes > 0L) "Vượt ${LedgerAnalyticsCalculator.formatCompactDurationMinutes(math.overMinutes)}" else "Vượt < 1p"
-                else -> "Còn 0p (Đủ mục tiêu)"
-            }
-        }
+        get() = combinedDifferenceLabel(AppLocale.VI)
+
+    fun usedFormatted(locale: AppLocale = AppLocale.VI): String =
+        if (usedSeconds == 0L) "0${AppTimeFormat.minuteSuffix(locale)}" else LedgerAnalyticsCalculator.formatCompactDurationSeconds(usedSeconds, locale)
 
     val usedFormatted: String
-        get() = if (usedSeconds == 0L) "0p" else LedgerAnalyticsCalculator.formatCompactDurationSeconds(usedSeconds)
+        get() = usedFormatted(AppLocale.VI)
+
+    fun recordedSummary(locale: AppLocale = AppLocale.VI): String =
+        if (untimedNoteSeconds > 0L) {
+            val uDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(untimedNoteSeconds, locale)
+            locale.tr(
+                "${combinedUsedFormatted(locale)} (${usedFormatted(locale)} có mốc giờ + $uDur chưa gắn giờ)",
+                "${combinedUsedFormatted(locale)} (${usedFormatted(locale)} timed + $uDur untimed)"
+            )
+        } else {
+            combinedUsedFormatted(locale)
+        }
 
     /** Chuỗi dùng chung cho mọi nơi nêu mức đã ghi nhận: "1h30" hoặc "1h30 (1h có mốc giờ + 30p chưa gắn giờ)". */
     val recordedSummaryVi: String
-        get() = if (untimedNoteSeconds > 0L) {
-            "$combinedUsedFormatted ($usedFormatted có mốc giờ + ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(untimedNoteSeconds)} chưa gắn giờ)"
-        } else combinedUsedFormatted
+        get() = recordedSummary(AppLocale.VI)
+
+    fun targetFormatted(locale: AppLocale = AppLocale.VI): String =
+        "${LedgerAnalyticsCalculator.formatCompactDurationSeconds(targetSeconds, locale)}${budget.period.localizedShortSuffix(locale)}"
 
     val targetFormatted: String
-        get() = "${LedgerAnalyticsCalculator.formatCompactDurationSeconds(targetSeconds)}${budget.period.shortSuffixVi}"
+        get() = targetFormatted(AppLocale.VI)
+
+    fun differenceLabel(locale: AppLocale = AppLocale.VI): String {
+        val math = com.timewallet.mvp.domain.usecase.GoalDisplayMath.from(usedSeconds, targetSeconds, locale)
+        return when {
+            remainingSeconds > 0L ->
+                if (math.remainingMinutes > 0L) {
+                    val dur = LedgerAnalyticsCalculator.formatCompactDurationMinutes(math.remainingMinutes, locale)
+                    locale.tr("Còn $dur", "$dur left")
+                } else {
+                    locale.tr("Còn < 1p", "< 1m left")
+                }
+            exceededSeconds > 0L ->
+                if (math.overMinutes > 0L) {
+                    val dur = LedgerAnalyticsCalculator.formatCompactDurationMinutes(math.overMinutes, locale)
+                    locale.tr("Vượt $dur", "Over $dur")
+                } else {
+                    locale.tr("Vượt < 1p", "Over < 1m")
+                }
+            else -> locale.tr("Còn 0p (Đủ mục tiêu)", "0m left (Target met)")
+        }
+    }
 
     val differenceLabelVi: String
-        get() {
-            val math = com.timewallet.mvp.domain.usecase.GoalDisplayMath.from(usedSeconds, targetSeconds)
-            return when {
-                remainingSeconds > 0L ->
-                    if (math.remainingMinutes > 0L) "Còn ${LedgerAnalyticsCalculator.formatCompactDurationMinutes(math.remainingMinutes)}" else "Còn < 1p"
-                exceededSeconds > 0L ->
-                    if (math.overMinutes > 0L) "Vượt ${LedgerAnalyticsCalculator.formatCompactDurationMinutes(math.overMinutes)}" else "Vượt < 1p"
-                else -> "Còn 0p (Đủ mục tiêu)"
-            }
-        }
+        get() = differenceLabel(AppLocale.VI)
 }
 

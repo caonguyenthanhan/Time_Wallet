@@ -67,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.TimeBudgetProgress
 import com.timewallet.mvp.domain.model.TimeCategory
 import com.timewallet.mvp.domain.usecase.CoachActionItem
@@ -81,6 +83,8 @@ import com.timewallet.mvp.domain.usecase.WallyStoryAction
 import com.timewallet.mvp.domain.usecase.WeeklyEfficiencySummary
 import com.timewallet.mvp.domain.usecase.WeeklyInsightsSummary
 import com.timewallet.mvp.ui.CoachUiState
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletBg
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletDangerText
@@ -95,8 +99,6 @@ import com.timewallet.mvp.ui.theme.WalletRing
 import com.timewallet.mvp.ui.theme.WalletSoftNeutral
 import com.timewallet.mvp.ui.theme.WalletStroke
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private val EfficiencyGoalMint = Color(0xFF33A378)
 private val EfficiencyNeutralBlue = Color(0xFF7894CF)
@@ -106,24 +108,27 @@ private val EfficiencyUnknownGray: Color
     @androidx.compose.runtime.ReadOnlyComposable
     get() = if (WalletIsDark) Color(0xFF2B3036) else Color(0xFFE2E4E0)
 
-/** Nhãn đỉnh cột: ngắn để vừa cột hẹp ("2h15", "10h", "45p"); 0 = "–". */
-internal fun compactBarLabel(seconds: Long): String {
+/** Nhãn đỉnh cột: ngắn để vừa cột hẹp ("2h15", "10h", "45p"/"45m"); 0 = "–". */
+internal fun compactBarLabel(seconds: Long, locale: AppLocale = AppLocale.VI): String {
     if (seconds <= 0L) return "–"
     val total = ((seconds + 30L) / 60L).coerceAtLeast(1L)
     val h = total / 60L
     val m = total % 60L
+    val mSuffix = AppTimeFormat.minuteSuffix(locale)
     return when {
         h >= 10L -> "${h}h"
         h > 0L && m > 0L -> "${h}h${m.toString().padStart(2, '0')}"
         h > 0L -> "${h}h"
-        else -> "${m}p"
+        else -> "${m}$mSuffix"
     }
 }
 
 /** Khi thu gọn chỉ hiện câu hỏi gợi ý (số liệu đã có ở thẻ ngân sách); không có mốc thì chỉ giữ câu cuối. */
 internal fun reflectionQuestion(prompt: String): String {
-    val question = prompt.substringAfter("Gợi ý phản tư:", "").trim()
-    if (question.isNotEmpty()) return question
+    val questionVi = prompt.substringAfter("Gợi ý phản tư:", "").trim()
+    if (questionVi.isNotEmpty()) return questionVi
+    val questionEn = prompt.substringAfter("Reflection:", "").trim()
+    if (questionEn.isNotEmpty()) return questionEn
     return prompt.trim().substringAfterLast(". ", prompt)
 }
 
@@ -207,7 +212,8 @@ fun InsightsScreen(
     onOpenMarkdownExport: () -> Unit = {},
     onOpenWallyChat: () -> Unit = {},
     onOpenProfileSettings: () -> Unit = {},
-    onExecuteWallyStoryAction: (WallyStoryAction) -> Unit = {}
+    onExecuteWallyStoryAction: (WallyStoryAction) -> Unit = {},
+    onRequestDayPlan: () -> Unit = {}
 ) {
     var showToolsSegment by rememberSaveable { mutableStateOf(false) }
     var showActivityView by rememberSaveable { mutableStateOf(true) }
@@ -231,7 +237,7 @@ fun InsightsScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Mở rộng",
+                text = tr("Mở rộng", "Insights"),
                 fontSize = 26.sp,
                 letterSpacing = (-0.4).sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -245,14 +251,14 @@ fun InsightsScreen(
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                listOf(false to "Thống kê", true to "Công cụ").forEach { (isTools, label) ->
+                listOf(false to tr("Thống kê", "Analytics"), true to tr("Công cụ", "Tools")).forEach { (isTools, label) ->
                     val isSel = showToolsSegment == isTools
                     WalletPill(
-                        onClickLabel = "Chuyển sang $label",
+                        onClickLabel = tr("Chuyển sang $label", "Switch to $label"),
                         containerColor = if (isSel) WalletMint else Color.Transparent,
                         selected = isSel,
                         role = Role.Tab,
-                        contentDescription = "Ngăn $label",
+                        contentDescription = tr("Ngăn $label", "$label tab"),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         onClick = { showToolsSegment = isTools }
                     ) {
@@ -379,6 +385,10 @@ fun InsightsScreen(
                 onOpenWallyChat = {
                     showCoachSheet = false
                     onOpenWallyChat()
+                },
+                onRequestDayPlan = {
+                    showCoachSheet = false
+                    onRequestDayPlan()
                 }
             )
         }
@@ -407,8 +417,9 @@ private fun EfficiencyAnalyticsSegment(
     onExecuteWallyStoryAction: (WallyStoryAction) -> Unit = {},
     hasTags: Boolean = true
 ) {
+    val appLocale = LocalAppLocale.current
     val fmt = LedgerAnalyticsCalculator::formatHoursMinutesFromSeconds
-    val fmtCompact = LedgerAnalyticsCalculator::formatCompactDurationSeconds
+    val fmtCompact: (Long) -> String = { secs -> LedgerAnalyticsCalculator.formatCompactDurationSeconds(secs, appLocale) }
     val days = weeklyEfficiency.days
     val activityDays = weeklyEfficiency.activityDays
     val safeDayIdx = selectedDayIndex.coerceIn(0, (days.size - 1).coerceAtLeast(0))
@@ -430,7 +441,7 @@ private fun EfficiencyAnalyticsSegment(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Chưa gắn giờ (7 ngày · tách riêng)",
+                        text = tr("Chưa gắn giờ (7 ngày · tách riêng)", "Untimed (7 days · separate)"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = WalletMuted,
@@ -455,13 +466,17 @@ private fun EfficiencyAnalyticsSegment(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Phân bổ 24 giờ · 7 ngày",
+                        text = tr("Phân bổ 24 giờ · 7 ngày", "24h Breakdown · 7 days"),
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletInk
                     )
                     Text(
-                        text = if (showActivityView) "Chạm cột ngày hoặc nhóm bên dưới" else "Chạm cột ngày hoặc tầng để lọc",
+                        text = if (showActivityView) {
+                            tr("Chạm cột ngày hoặc nhóm bên dưới", "Tap a day column or group below")
+                        } else {
+                            tr("Chạm cột ngày hoặc tầng để lọc", "Tap a day column or tier to filter")
+                        },
                         fontSize = 11.sp,
                         color = WalletMuted
                     )
@@ -472,8 +487,8 @@ private fun EfficiencyAnalyticsSegment(
                         .clip(CircleShape)
                         .background(WalletMintTint)
                         .border(1.dp, WalletStroke, CircleShape)
-                        .semantics { contentDescription = "Giải thích 4 tầng hiệu quả 24h" }
-                        .walletClickable(onClickLabel = "Giải thích 4 tầng thời gian", onClick = onOpenInfo),
+                        .semantics { contentDescription = appLocale.tr("Giải thích 4 tầng hiệu quả 24h", "Explain the 4 efficiency tiers") }
+                        .walletClickable(onClickLabel = tr("Giải thích 4 tầng thời gian", "Explain the 4 time tiers"), onClick = onOpenInfo),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("ⓘ", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = WalletMintAccent)
@@ -490,14 +505,14 @@ private fun EfficiencyAnalyticsSegment(
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                listOf(true to "Hoạt động", false to "Mục tiêu").forEach { (isAct, label) ->
+                listOf(true to tr("Hoạt động", "Activities"), false to tr("Mục tiêu", "Goals")).forEach { (isAct, label) ->
                     val isSel = showActivityView == isAct
                     WalletPill(
-                        onClickLabel = "Xem theo $label",
+                        onClickLabel = tr("Xem theo $label", "View by $label"),
                         containerColor = if (isSel) WalletMint else Color.Transparent,
                         selected = isSel,
                         role = Role.Tab,
-                        contentDescription = "Góc nhìn $label",
+                        contentDescription = tr("Góc nhìn $label", "$label view"),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
                         onClick = { onToggleActivityView(isAct) }
                     ) {
@@ -538,9 +553,9 @@ private fun EfficiencyAnalyticsSegment(
                     } else {
                         day.secondsFor(activeTierFilter)
                     }
-                    val shortDayLabel = remember(day.dateLocal) {
+                    val shortDayLabel = remember(day.dateLocal, appLocale) {
                         try {
-                            LocalDate.parse(day.dateLocal).format(DateTimeFormatter.ofPattern("EEE", Locale("vi", "VN")))
+                            AppTimeFormat.shortWeekday(LocalDate.parse(day.dateLocal), appLocale)
                         } catch (_: Exception) {
                             day.dateLocal.takeLast(2)
                         }
@@ -551,13 +566,13 @@ private fun EfficiencyAnalyticsSegment(
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(12.dp))
-                            .walletClickable(onClickLabel = "Xem chi tiết ngày ${day.dateLocal}") { onSelectDay(idx) }
+                            .walletClickable(onClickLabel = tr("Xem chi tiết ngày ${day.dateLocal}", "Inspect ${day.dateLocal}")) { onSelectDay(idx) }
                             .padding(horizontal = 1.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom
                     ) {
                         Text(
-                            text = compactBarLabel(topLabelSecs),
+                            text = compactBarLabel(topLabelSecs, appLocale),
                             fontSize = cappedSp(10.5f),
                             fontWeight = FontWeight.Bold,
                             color = if (isSelectedDay) MaterialTheme.colorScheme.primary else WalletMuted,
@@ -659,22 +674,23 @@ private fun EfficiencyAnalyticsSegment(
 
             if (selectedDay != null) {
                 Spacer(modifier = Modifier.height(10.dp))
-                val dayTitle = remember(selectedDay.dateLocal) {
+                val dayTitle = remember(selectedDay.dateLocal, appLocale) {
                     runCatching {
-                        LocalDate.parse(selectedDay.dateLocal).format(DateTimeFormatter.ofPattern("EEE, dd/MM", Locale("vi", "VN")))
+                        AppTimeFormat.shortDate(LocalDate.parse(selectedDay.dateLocal), appLocale)
                     }.getOrDefault(selectedDay.dateLocal)
                 }
                 val filteredActDay = selectedActDay.takeIf { showActivityView }
                 val filterLabel = when {
-                    filteredActDay != null -> activeBucketFilter?.labelVi ?: "Đã ghi nhận"
-                    else -> activeTierFilter?.labelVi ?: "Đã ghi nhận"
+                    filteredActDay != null -> activeBucketFilter?.localizedLabel(appLocale) ?: tr("Đã ghi nhận", "Logged")
+                    else -> activeTierFilter?.localizedLabel(appLocale) ?: tr("Đã ghi nhận", "Logged")
                 }
                 val shownSecs = when {
                     filteredActDay != null -> filteredActDay.secondsFor(activeBucketFilter)
                     activeTierFilter == null -> (selectedDay.calendarDaySeconds - selectedDay.unknownSeconds).coerceAtLeast(0L)
                     else -> selectedDay.secondsFor(activeTierFilter)
                 }
-                val shownLabel = if (shownSecs > 0L) fmtCompact(shownSecs) else "0p"
+                val zeroLabel = "0${AppTimeFormat.minuteSuffix(appLocale)}"
+                val shownLabel = if (shownSecs > 0L) fmtCompact(shownSecs) else zeroLabel
 
                 val prevCompSecs = if (filteredActDay != null) {
                     if (activeBucketFilter != null) filteredActDay.prevWeekBucketSeconds[activeBucketFilter] ?: 0L
@@ -707,7 +723,7 @@ private fun EfficiencyAnalyticsSegment(
                         if (prevDeltaPct != null) {
                             val sign = if (prevDeltaPct > 0) "+$prevDeltaPct%" else "$prevDeltaPct%"
                             Text(
-                                text = "$sign so với t.trước",
+                                text = tr("$sign so với t.trước", "$sign vs last wk"),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (prevDeltaPct >= 0) WalletMintAccent else WalletMuted,
@@ -751,13 +767,19 @@ private fun EfficiencyAnalyticsSegment(
                     )
                     if (activeDaysCount == 0) {
                         Text(
-                            text = "Tuần này chưa có bản ghi nào — bắt đầu đo hoặc ghi lịch để thấy phân bổ 24h.",
+                            text = tr(
+                                "Tuần này chưa có bản ghi nào — bắt đầu đo hoặc ghi lịch để thấy phân bổ 24h.",
+                                "No logs yet this week — start tracking or log a session to see your 24h breakdown."
+                            ),
                             fontSize = 11.sp,
                             color = WalletMuted
                         )
                     } else if (activeDaysCount == 1 && shownSecs in 1L..179L) {
                         Text(
-                            text = "Dữ liệu ít ($shownLabel trên 1 ngày) — cần thêm ngày ghi nhận để rút ra xu hướng.",
+                            text = tr(
+                                "Dữ liệu ít ($shownLabel trên 1 ngày) — cần thêm ngày ghi nhận để rút ra xu hướng.",
+                                "Light data ($shownLabel across 1 day) — log more days to spot reliable trends."
+                            ),
                             fontSize = 11.sp,
                             color = WalletMuted
                         )
@@ -770,9 +792,9 @@ private fun EfficiencyAnalyticsSegment(
                         if (filteredItems.isNotEmpty()) {
                             filteredItems.take(4).forEach { item ->
                                 val timedStr = if (item.durationSeconds > 0L) fmtCompact(item.durationSeconds) else ""
-                                val untimedStr = if (item.untimedSeconds > 0L) "${fmtCompact(item.untimedSeconds)} chưa gắn giờ" else ""
+                                val untimedStr = if (item.untimedSeconds > 0L) "${fmtCompact(item.untimedSeconds)} ${tr("chưa gắn giờ", "untimed")}" else ""
                                 val durCombined = listOf(timedStr, untimedStr).filter { it.isNotEmpty() }.joinToString(" · ")
-                                val prefix = if (item.tagName != null) "Tag: ${item.tagName}" else item.category.displayName
+                                val prefix = if (item.tagName != null) "Tag: ${item.tagName}" else item.category.localizedName(appLocale)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -815,25 +837,34 @@ private fun EfficiencyAnalyticsSegment(
                         } else {
                             Text(
                                 text = if (activeBucketFilter != null) {
-                                    "Ngày này chưa ghi nhận hoạt động thuộc nhóm ${activeBucketFilter.labelVi}."
+                                    tr(
+                                        "Ngày này chưa ghi nhận hoạt động thuộc nhóm ${activeBucketFilter.localizedLabel(appLocale)}.",
+                                        "No ${activeBucketFilter.localizedLabel(appLocale)} activities logged on this day."
+                                    )
                                 } else {
-                                    "Chưa có hoạt động được ghi nhận trong ngày này (phần còn lại là chưa ghi nhận)."
+                                    tr(
+                                        "Chưa có hoạt động được ghi nhận trong ngày này (phần còn lại là chưa ghi nhận).",
+                                        "No timed activities logged on this day (remaining hours are unlogged)."
+                                    )
                                 },
                                 fontSize = 11.5.sp,
                                 color = WalletMuted
                             )
                         }
                         if (filteredActDay.uncategorizedOrUntaggedSeconds > 0L && activeBucketFilter == null) {
-                            val untaggedPrefix = if (hasTags) "Đã ghi nhận nhưng chưa gắn Tag" else "Đã ghi nhận khác"
+                            val untaggedPrefix = if (hasTags) tr("Đã ghi nhận nhưng chưa gắn Tag", "Logged without a Tag") else tr("Đã ghi nhận khác", "Other logged time")
                             Text(
-                                text = "$untaggedPrefix: ${fmtCompact(filteredActDay.uncategorizedOrUntaggedSeconds)} · Chưa ghi nhận: ${fmtCompact(filteredActDay.unrecordedSeconds)}",
+                                text = "$untaggedPrefix: ${fmtCompact(filteredActDay.uncategorizedOrUntaggedSeconds)} · ${tr("Chưa ghi nhận", "Unlogged")}: ${fmtCompact(filteredActDay.unrecordedSeconds)}",
                                 fontSize = 10.5.sp,
                                 color = WalletMuted
                             )
                         }
                     } else if (!showActivityView && weeklyEfficiency.totalGoalSeconds == 0L && weeklyEfficiency.totalNeutralSeconds > 0L) {
                         Text(
-                            text = "Mục tiêu 0p không đồng nghĩa bỏ trống — phần lớn thời gian hiện nằm ở sinh hoạt & nghỉ ngơi cần thiết.",
+                            text = tr(
+                                "Mục tiêu 0p không đồng nghĩa bỏ trống — phần lớn thời gian hiện nằm ở sinh hoạt & nghỉ ngơi cần thiết.",
+                                "0m on goal does not mean empty — most of your logged time went to essential daily life and rest."
+                            ),
                             fontSize = 11.sp,
                             color = WalletMuted
                         )
@@ -846,10 +877,10 @@ private fun EfficiencyAnalyticsSegment(
             if (showActivityView) {
                 val wowText = weeklyEfficiency.weekOverWeekDeltaPercent?.let { d ->
                     val sign = if (d > 0) "+$d%" else "$d%"
-                    " · $sign so với tuần trước"
+                    tr(" · $sign so với tuần trước", " · $sign vs last week")
                 }.orEmpty()
                 Text(
-                    text = "Phân tích hoạt động 7 ngày$wowText · Chạm để lọc",
+                    text = tr("Phân tích hoạt động 7 ngày$wowText · Chạm để lọc", "7-day activity breakdown$wowText · Tap to filter"),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = WalletMuted,
@@ -859,12 +890,12 @@ private fun EfficiencyAnalyticsSegment(
                     weeklyEfficiency.activityTotals.associateBy { it.bucket }
                 }
                 val legendCells: List<Pair<com.timewallet.mvp.domain.usecase.ActivityBucket?, String>> = listOf(
-                    com.timewallet.mvp.domain.usecase.ActivityBucket.SLEEP_REST to "Ngủ, nghỉ",
-                    com.timewallet.mvp.domain.usecase.ActivityBucket.WORK to "Công việc",
-                    com.timewallet.mvp.domain.usecase.ActivityBucket.LEARN to "Học tập",
-                    com.timewallet.mvp.domain.usecase.ActivityBucket.HEALTH_LIFE to "Sức khỏe",
-                    com.timewallet.mvp.domain.usecase.ActivityBucket.FUN_SOCIAL to "Giải trí",
-                    null to "Chưa ghi nhận"
+                    com.timewallet.mvp.domain.usecase.ActivityBucket.SLEEP_REST to com.timewallet.mvp.domain.usecase.ActivityBucket.SLEEP_REST.localizedShortLabel(appLocale),
+                    com.timewallet.mvp.domain.usecase.ActivityBucket.WORK to com.timewallet.mvp.domain.usecase.ActivityBucket.WORK.localizedShortLabel(appLocale),
+                    com.timewallet.mvp.domain.usecase.ActivityBucket.LEARN to com.timewallet.mvp.domain.usecase.ActivityBucket.LEARN.localizedShortLabel(appLocale),
+                    com.timewallet.mvp.domain.usecase.ActivityBucket.HEALTH_LIFE to com.timewallet.mvp.domain.usecase.ActivityBucket.HEALTH_LIFE.localizedShortLabel(appLocale),
+                    com.timewallet.mvp.domain.usecase.ActivityBucket.FUN_SOCIAL to com.timewallet.mvp.domain.usecase.ActivityBucket.FUN_SOCIAL.localizedShortLabel(appLocale),
+                    null to tr("Chưa ghi nhận", "Unlogged")
                 )
                 legendCells.chunked(2).forEach { pair ->
                     Row(
@@ -882,13 +913,16 @@ private fun EfficiencyAnalyticsSegment(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(11.dp))
-                                    .background(if (isActive) WalletMintTint else WalletBg)
-                                    .border(1.dp, if (isActive) WalletMint else WalletStroke, RoundedCornerShape(11.dp))
+                                    .background(if (isActive) WalletMintTint else WalletSoftNeutral)
+                                    .then(
+                                        if (isActive) Modifier.border(1.2.dp, WalletMint, RoundedCornerShape(11.dp))
+                                        else Modifier
+                                    )
                                     .then(
                                         if (bucket != null) {
                                             Modifier
                                                 .semantics { this.selected = isActive }
-                                                .walletClickable(onClickLabel = "Lọc nhóm $label") { onToggleBucketFilter(bucket) }
+                                                .walletClickable(onClickLabel = tr("Lọc nhóm $label", "Filter $label")) { onToggleBucketFilter(bucket) }
                                         } else Modifier
                                     )
                                     .padding(horizontal = 8.dp, vertical = 7.dp),
@@ -909,7 +943,7 @@ private fun EfficiencyAnalyticsSegment(
                                     if (deltaPct != null) {
                                         val s = if (deltaPct > 0) "+$deltaPct%" else "$deltaPct%"
                                         Text(
-                                            text = "$s t.trước",
+                                            text = tr("$s t.trước", "$s prev wk"),
                                             fontSize = 9.sp,
                                             color = WalletMuted,
                                             maxLines = 1,
@@ -918,7 +952,7 @@ private fun EfficiencyAnalyticsSegment(
                                     }
                                 }
                                 Text(
-                                    text = if (weekSecs > 0L) fmtCompact(weekSecs) else "0p",
+                                    text = if (weekSecs > 0L) fmtCompact(weekSecs) else "0${AppTimeFormat.minuteSuffix(appLocale)}",
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = WalletMuted,
@@ -937,7 +971,10 @@ private fun EfficiencyAnalyticsSegment(
                         "${it.tagName ?: it.label} ($t)"
                     }
                     Text(
-                        text = "${selectedBucketTotal.bucket.labelVi} 7 ngày: $itemsLine",
+                        text = tr(
+                            "${selectedBucketTotal.bucket.localizedLabel(appLocale)} 7 ngày: $itemsLine",
+                            "7-day ${selectedBucketTotal.bucket.localizedLabel(appLocale)}: $itemsLine"
+                        ),
                         fontSize = 11.sp,
                         color = WalletInk
                     )
@@ -945,7 +982,7 @@ private fun EfficiencyAnalyticsSegment(
             } else {
                 // Chú giải 2x2 tương tác lọc theo từng tầng (tổng cả 7 ngày).
                 Text(
-                    text = "Tổng 7 ngày theo tầng · Chạm để lọc",
+                    text = tr("Tổng 7 ngày theo tầng · Chạm để lọc", "7-day tier totals · Tap to filter"),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = WalletMuted,
@@ -966,21 +1003,25 @@ private fun EfficiencyAnalyticsSegment(
                     ) {
                         pair.forEach { (tier, color, weekSecs) ->
                             val isActive = activeTierFilter == tier
+                            val tierLabel = tier.localizedLabel(appLocale)
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(11.dp))
-                                    .background(if (isActive) WalletMintTint else WalletBg)
-                                    .border(1.dp, if (isActive) WalletMint else WalletStroke, RoundedCornerShape(11.dp))
+                                    .background(if (isActive) WalletMintTint else WalletSoftNeutral)
+                                    .then(
+                                        if (isActive) Modifier.border(1.2.dp, WalletMint, RoundedCornerShape(11.dp))
+                                        else Modifier
+                                    )
                                     .semantics { this.selected = isActive }
-                                    .walletClickable(onClickLabel = "Lọc tầng ${tier.labelVi}") { onToggleTierFilter(tier) }
+                                    .walletClickable(onClickLabel = tr("Lọc tầng $tierLabel", "Filter $tierLabel")) { onToggleTierFilter(tier) }
                                     .padding(horizontal = 9.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(color))
                                 Text(
-                                    text = tier.labelVi,
+                                    text = tierLabel,
                                     fontSize = 11.5.sp,
                                     fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
                                     color = WalletInk,
@@ -989,7 +1030,7 @@ private fun EfficiencyAnalyticsSegment(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = if (weekSecs > 0L) fmtCompact(weekSecs) else "0p",
+                                    text = if (weekSecs > 0L) fmtCompact(weekSecs) else "0${AppTimeFormat.minuteSuffix(appLocale)}",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = WalletMuted,
@@ -1006,14 +1047,17 @@ private fun EfficiencyAnalyticsSegment(
         // Lớp 2: Tiến độ mục tiêu & ý nghĩa thực tế của các hoạt động khác.
         SoftCard(padding = 14.dp) {
             SectionTitle(
-                text = "Tiến độ mục tiêu",
-                actionText = "Sửa ›",
+                text = tr("Tiến độ mục tiêu", "Goal progress"),
+                actionText = tr("Sửa ›", "Edit ›"),
                 onAction = onEditGoals
             )
             Spacer(modifier = Modifier.height(8.dp))
             if (weeklyEfficiency.goalItems.isEmpty()) {
                 Text(
-                    text = "Chưa đặt mục tiêu để đối chiếu. Bạn có thể chạm 'Sửa ›' để thêm mục tiêu học tập, vận động hoặc dự án.",
+                    text = tr(
+                        "Chưa đặt mục tiêu để đối chiếu. Bạn có thể chạm 'Sửa ›' để thêm mục tiêu học tập, vận động hoặc dự án.",
+                        "No goals set yet. Tap 'Edit ›' to add learning, workout, or project goals."
+                    ),
                     fontSize = 12.5.sp,
                     color = WalletMuted
                 )
@@ -1071,9 +1115,15 @@ private fun EfficiencyAnalyticsSegment(
                     }
                     .sumOf { it.durationSeconds }
                 val valueLine = if (recoverySecs > 0L) {
-                    "Ngoài mục tiêu chính còn ${fmtCompact(weeklyEfficiency.totalNeutralSeconds)} sinh hoạt/phục hồi (gồm ${fmtCompact(recoverySecs)} ngủ, nghỉ, sức khỏe) — vẫn cần thiết và không phải lãng phí."
+                    tr(
+                        "Ngoài mục tiêu chính còn ${fmtCompact(weeklyEfficiency.totalNeutralSeconds)} sinh hoạt/phục hồi (gồm ${fmtCompact(recoverySecs)} ngủ, nghỉ, sức khỏe) — vẫn cần thiết và không phải lãng phí.",
+                        "Beyond core goals, you logged ${fmtCompact(weeklyEfficiency.totalNeutralSeconds)} in daily life & recovery (${fmtCompact(recoverySecs)} sleep, rest, health) — essential, not waste."
+                    )
                 } else {
-                    "Thời gian ngoài mục tiêu (${fmtCompact(weeklyEfficiency.totalNeutralSeconds)}) chủ yếu là sinh hoạt bình thường, không bị xem là kém hiệu quả."
+                    tr(
+                        "Thời gian ngoài mục tiêu (${fmtCompact(weeklyEfficiency.totalNeutralSeconds)}) chủ yếu là sinh hoạt bình thường, không bị xem là kém hiệu quả.",
+                        "Non-goal time (${fmtCompact(weeklyEfficiency.totalNeutralSeconds)}) reflects normal daily life, not wasted effort."
+                    )
                 }
                 Text(
                     text = valueLine,
@@ -1096,7 +1146,8 @@ private fun EfficiencyAnalyticsSegment(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Box(
                             modifier = Modifier
@@ -1107,20 +1158,22 @@ private fun EfficiencyAnalyticsSegment(
                             Text("✦ Wally", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, softWrap = false)
                         }
                         Text(
-                            text = "Wally kể từ dữ liệu",
+                            text = tr("Wally kể từ dữ liệu", "Wally Data Story"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = WalletInk
+                            color = WalletInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     WalletPill(
-                        onClickLabel = "Xem căn cứ và phân tích AI",
+                        onClickLabel = tr("Xem căn cứ và phân tích AI", "View evidence and AI analysis"),
                         containerColor = WalletCardBg,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         onClick = onOpenCoach
                     ) {
                         Text(
-                            text = "Phân tích AI ›",
+                            text = tr("Phân tích AI ›", "AI Coach ›"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = WalletMintAccent,
@@ -1132,7 +1185,10 @@ private fun EfficiencyAnalyticsSegment(
 
                 if (story == null) {
                     Text(
-                        text = "Đã ẩn lời kể — dữ liệu hiện tại chỉ đủ tổng hợp giờ trên biểu đồ.",
+                        text = tr(
+                            "Đã ẩn lời kể — dữ liệu hiện tại chỉ đủ tổng hợp giờ trên biểu đồ.",
+                            "Story hidden — current logs are only enough for chart totals."
+                        ),
                         fontSize = 12.sp,
                         color = WalletMuted,
                         lineHeight = 17.sp
@@ -1140,10 +1196,10 @@ private fun EfficiencyAnalyticsSegment(
                 } else {
                     Text(
                         text = story.mainFinding.ifBlank { weeklyEfficiency.actionableInsight },
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
                         color = WalletInk,
-                        lineHeight = 19.sp
+                        lineHeight = 20.sp
                     )
                     story.findingDetail?.takeIf { it.isNotBlank() }?.let { detail ->
                         Text(
@@ -1178,7 +1234,6 @@ private fun EfficiencyAnalyticsSegment(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(WalletCardBg)
-                                .border(1.dp, WalletStroke, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
                             Text(
@@ -1205,14 +1260,14 @@ private fun EfficiencyAnalyticsSegment(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Nhịp tập trung & Độ sát kế hoạch",
+                            text = tr("Nhịp tập trung & Độ sát kế hoạch", "Focus Rhythm & Plan Accuracy"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = WalletInk,
                             modifier = Modifier.weight(1f).padding(end = 6.dp)
                         )
                         Text(
-                            text = "Đối chiếu ›",
+                            text = tr("Đối chiếu ›", "Details ›"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WalletMintAccent,
@@ -1220,14 +1275,23 @@ private fun EfficiencyAnalyticsSegment(
                             softWrap = false,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .walletClickable(onClickLabel = "Xem căn cứ Nhịp tập trung và Độ sát kế hoạch", onClick = onOpenCoach)
+                                .walletClickable(
+                                    onClickLabel = tr(
+                                        "Xem căn cứ Nhịp tập trung và Độ sát kế hoạch",
+                                        "View Focus Rhythm & Plan Accuracy details"
+                                    ),
+                                    onClick = onOpenCoach
+                                )
                                 .padding(horizontal = 4.dp, vertical = 2.dp)
                         )
                     }
                     if (validPeakFocus != null) {
-                        val peakFormatted = LedgerAnalyticsCalculator.formatCompactDurationSeconds(validPeakFocus.goalMinutes * 60L)
+                        val peakFormatted = LedgerAnalyticsCalculator.formatCompactDurationSeconds(validPeakFocus.goalMinutes * 60L, appLocale)
                         Text(
-                            text = "Khung ghi nhận nhiều nhất: ${validPeakFocus.windowLabel} ($peakFormatted · ${validPeakFocus.sharePercent}% giờ hoạt động 14 ngày)",
+                            text = tr(
+                                "Khung ghi nhận nhiều nhất: ${validPeakFocus.windowLabel} ($peakFormatted · ${validPeakFocus.sharePercent}% giờ hoạt động 14 ngày)",
+                                "Peak logged window: ${validPeakFocus.windowLabel} ($peakFormatted · ${validPeakFocus.sharePercent}% of 14-day focus hours)"
+                            ),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
@@ -1252,25 +1316,25 @@ private fun EfficiencyAnalyticsSegment(
                 .sortedByDescending { it.durationSeconds }
                 .map { DonutSlice(it.category, it.durationSeconds, it.durationSeconds.toFloat() / timedTotal.toFloat()) }
         }
-        InfoToggle(label = "Chi tiết Donut 7 ngày theo danh mục") {
+        InfoToggle(label = tr("Chi tiết Donut 7 ngày theo danh mục", "7-day category breakdown (Donut)")) {
             if (slices.isEmpty()) {
-                Text("Chưa có dữ liệu có mốc giờ trong 7 ngày qua.", fontSize = 12.sp, color = WalletMuted)
+                Text(tr("Chưa có dữ liệu có mốc giờ trong 7 ngày qua.", "No timed logs in the past 7 days."), fontSize = 12.sp, color = WalletMuted)
             } else {
                 val displaySlices = remember(slices) { capDonutSlices(slices, maxSlices = 6) }
                 var selectedSliceIndex by remember(displaySlices) { mutableStateOf<Int?>(null) }
                 val selectedSlice = selectedSliceIndex?.let { displaySlices.getOrNull(it) }
-                val description = displaySlices.joinToString(", ") { "${it.category.displayName} ${it.percent}%" }
+                val description = displaySlices.joinToString(", ") { "${it.category.localizedName(appLocale)} ${it.percent}%" }
                 DonutWithLegend(
                     slices = displaySlices,
                     centerTop = selectedSlice?.let { fmt(it.seconds) } ?: fmt(timedTotal),
-                    centerBottom = selectedSlice?.let { "${it.category.displayName} · ${it.percent}%" } ?: "7 ngày",
-                    description = "Phân bổ thời gian có mốc giờ trong 7 ngày: $description",
+                    centerBottom = selectedSlice?.let { "${it.category.localizedName(appLocale)} · ${it.percent}%" } ?: tr("7 ngày", "7 days"),
+                    description = tr("Phân bổ thời gian có mốc giờ trong 7 ngày: $description", "7-day timed time distribution: $description"),
                     selectedIndex = selectedSliceIndex,
                     onSelectSlice = { selectedSliceIndex = it }
                 ) {
                     displaySlices.forEachIndexed { idx, slice ->
                         LegendRow(
-                            label = slice.category.displayName,
+                            label = slice.category.localizedName(appLocale),
                             value = fmt(slice.seconds),
                             dot = Color(slice.category.colorHex),
                             category = slice.category,
@@ -1334,9 +1398,18 @@ private fun ToolsHubSegment(
                     GlyphIcon(glyph = WalletGlyph.NOTIFY, color = WalletMintAccent, size = 20.dp)
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(text = "Ghim thông báo tập trung", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = WalletInk)
                     Text(
-                        text = if (focusPinEnabled) focusPinPreview.headline else "Hiện việc theo lịch hoặc gợi ý từ lịch sử",
+                        text = tr("Ghim thông báo tập trung", "Pin focus notification"),
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WalletInk
+                    )
+                    Text(
+                        text = if (focusPinEnabled) {
+                            focusPinPreview.headline
+                        } else {
+                            tr("Hiện việc theo lịch hoặc gợi ý từ lịch sử", "Show upcoming schedule or history hint")
+                        },
                         fontSize = 12.sp,
                         color = WalletMuted,
                         maxLines = 2,
@@ -1353,7 +1426,7 @@ private fun ToolsHubSegment(
 
         // 2. Nhóm Quản lý & Theo dõi (Lưới 2x2 ngay ngắn, cùng chiều cao mỗi hàng)
         Text(
-            text = "KẾ HOẠCH & MỤC TIÊU",
+            text = tr("KẾ HOẠCH & MỤC TIÊU", "PLANS & GOALS"),
             fontSize = 11.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.6.sp,
@@ -1364,15 +1437,15 @@ private fun ToolsHubSegment(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToolGridTile(
                     glyph = WalletGlyph.GOAL,
-                    title = "Mục tiêu",
-                    meta = if (goalsCount > 0) "$goalsCount đang theo dõi" else "Đặt MIN / MAX",
+                    title = tr("Mục tiêu", "Goals"),
+                    meta = if (goalsCount > 0) tr("$goalsCount đang theo dõi", "$goalsCount active") else tr("Đặt MIN / MAX", "Set MIN / MAX"),
                     modifier = Modifier.weight(1f),
                     onClick = onOpenGoals
                 )
                 ToolGridTile(
                     glyph = WalletGlyph.BARS,
-                    title = "Ngân sách thời gian",
-                    meta = if (budgetsCount > 0) "$budgetsCount hạn mức tuần" else "Giới hạn danh mục",
+                    title = tr("Ngân sách thời gian", "Time budgets"),
+                    meta = if (budgetsCount > 0) tr("$budgetsCount hạn mức tuần", "$budgetsCount weekly limits") else tr("Giới hạn danh mục", "Category caps"),
                     modifier = Modifier.weight(1f),
                     onClick = onOpenBudgets
                 )
@@ -1380,15 +1453,15 @@ private fun ToolsHubSegment(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToolGridTile(
                     glyph = WalletGlyph.SPARK,
-                    title = "Tag & danh mục",
-                    meta = if (tagsCount > 0) "$tagsCount tag hoạt động" else "Nhãn cá nhân",
+                    title = tr("Tag & danh mục", "Tags & categories"),
+                    meta = if (tagsCount > 0) tr("$tagsCount tag hoạt động", "$tagsCount active tags") else tr("Nhãn cá nhân", "Personal labels"),
                     modifier = Modifier.weight(1f),
                     onClick = onOpenTags
                 )
                 ToolGridTile(
                     glyph = WalletGlyph.BOOK,
-                    title = "Nhìn lại ngày",
-                    meta = if (hasSavedTodayReview) "✓ Đã lưu hôm nay" else "Phản tư cuối ngày",
+                    title = tr("Nhìn lại ngày", "Daily review"),
+                    meta = if (hasSavedTodayReview) tr("✓ Đã lưu hôm nay", "✓ Saved today") else tr("Phản tư cuối ngày", "End-of-day check-in"),
                     modifier = Modifier.weight(1f),
                     onClick = onOpenDailyReview
                 )
@@ -1397,7 +1470,7 @@ private fun ToolsHubSegment(
 
         // 3. Nhóm Trợ lý & Tập trung (Lưới 2 cột + Nút mở nhanh Wally Chat)
         Text(
-            text = "TRỢ LÝ & TẬP TRUNG",
+            text = tr("TRỢ LÝ & TẬP TRUNG", "ASSISTANT & FOCUS"),
             fontSize = 11.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.6.sp,
@@ -1411,31 +1484,31 @@ private fun ToolsHubSegment(
                     title = "Wally AI Coach",
                     meta = when {
                         aiEnabled && aiModeLabel.isNotBlank() -> aiModeLabel
-                        aiEnabled -> "Tóm tắt 5 giây · Đã bật"
-                        else -> "Tổng kết & gợi ý"
+                        aiEnabled -> tr("Tóm tắt 5 giây · Đã bật", "5-sec summary · Enabled")
+                        else -> tr("Tổng kết & gợi ý", "Summary & tips")
                     },
                     modifier = Modifier.weight(1f),
                     onClick = onOpenCoach
                 )
                 ToolGridTile(
                     glyph = WalletGlyph.DICE,
-                    title = "Xúc xắc thời gian",
-                    meta = "Gợi ý phiên ngẫu nhiên",
+                    title = tr("Xúc xắc thời gian", "Time dice"),
+                    meta = tr("Gợi ý phiên ngẫu nhiên", "Suggest next session"),
                     modifier = Modifier.weight(1f),
                     onClick = onOpenTimer
                 )
             }
             ToolRowCard(
                 glyph = WalletGlyph.WALLY_BOT,
-                title = "Chat với Wally AI",
-                subtitle = "Ghi nhiều hoạt động tự nhiên, hỏi dữ liệu & duyệt đề xuất",
+                title = tr("Chat với Wally AI", "Chat with Wally AI"),
+                subtitle = tr("Ghi nhiều hoạt động tự nhiên, hỏi dữ liệu & duyệt đề xuất", "Log naturally, query history & review proposals"),
                 onClick = onOpenWallyChat
             )
         }
 
         // 4. Nhóm Dữ liệu & Hệ thống gộp gọn trong một thẻ có vạch phân tách mảnh
         Text(
-            text = "DỮ LIỆU & CÀI ĐẶT",
+            text = tr("DỮ LIỆU & CÀI ĐẶT", "DATA & SETTINGS"),
             fontSize = 11.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.6.sp,
@@ -1451,22 +1524,22 @@ private fun ToolsHubSegment(
             Column(modifier = Modifier.fillMaxWidth()) {
                 GroupedToolRow(
                     glyph = WalletGlyph.SETTINGS,
-                    title = "Dữ liệu & sao lưu",
-                    subtitle = "Xuất / nhập JSON an toàn, nạp mẫu hoặc dọn dữ liệu",
+                    title = tr("Dữ liệu & sao lưu", "Data & backup"),
+                    subtitle = tr("Xuất / nhập JSON an toàn, nạp mẫu hoặc dọn dữ liệu", "Export/import JSON, load samples or clean data"),
                     onClick = onOpenDataDialog
                 )
                 HorizontalDivider(color = WalletStroke, modifier = Modifier.padding(horizontal = 14.dp))
                 GroupedToolRow(
                     glyph = WalletGlyph.BOOK,
-                    title = "Xuất nhật ký Markdown (Obsidian)",
-                    subtitle = "Tóm tắt ngày cục bộ sẵn sàng dán vào kho ghi chú",
+                    title = tr("Xuất nhật ký Markdown (Obsidian)", "Export Markdown log (Obsidian)"),
+                    subtitle = tr("Tóm tắt ngày cục bộ sẵn sàng dán vào kho ghi chú", "Local day summary ready to paste into notes"),
                     onClick = onOpenMarkdownExport
                 )
                 HorizontalDivider(color = WalletStroke, modifier = Modifier.padding(horizontal = 14.dp))
                 GroupedToolRow(
                     glyph = WalletGlyph.SETTINGS,
-                    title = "Giao diện, Module & Quyền AI",
-                    subtitle = "Chủ đề Sáng/Tối, module hiển thị, quyền đọc AI và quy tắc tự động",
+                    title = tr("Giao diện, Module & Quyền AI", "Theme, Modules & AI Access"),
+                    subtitle = tr("Ngôn ngữ, chủ đề Sáng/Tối, module, quyền AI & tự động hóa", "Language, theme, modules, AI permissions & automation"),
                     onClick = onOpenProfileSettings
                 )
             }
@@ -1488,7 +1561,7 @@ private fun ToolGridTile(
         border = BorderStroke(1.dp, WalletStroke),
         modifier = modifier
             .heightIn(min = 98.dp)
-            .walletClickable(onClickLabel = "Mở $title", onClick = onClick)
+            .walletClickable(onClickLabel = tr("Mở $title", "Open $title"), onClick = onClick)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
@@ -1535,7 +1608,7 @@ private fun GroupedToolRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .walletClickable(onClickLabel = "Mở $title", onClick = onClick)
+            .walletClickable(onClickLabel = tr("Mở $title", "Open $title"), onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1570,7 +1643,7 @@ private fun ToolRowCard(
         border = BorderStroke(1.dp, WalletStroke),
         modifier = Modifier
             .fillMaxWidth()
-            .walletClickable(onClickLabel = "Mở $title", onClick = onClick)
+            .walletClickable(onClickLabel = tr("Mở $title", "Open $title"), onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
@@ -1598,6 +1671,7 @@ private fun ToolRowCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EfficiencyInfoSheetContent() {
+    val locale = LocalAppLocale.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1606,17 +1680,17 @@ private fun EfficiencyInfoSheetContent() {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Phân loại 24 giờ hiệu quả",
+            text = tr("Phân loại 24 giờ hiệu quả", "24h Efficiency Classification"),
             fontSize = 17.sp,
             fontWeight = FontWeight.ExtraBold,
             color = WalletInk
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
-                "Mục tiêu" to EfficiencyGoalMint,
-                "Phi mục tiêu" to EfficiencyNeutralBlue,
-                "Lãng phí" to EfficiencyWasteCoral,
-                "Chưa rõ" to EfficiencyUnknownGray
+                EfficiencyTier.GOAL.localizedLabel(locale) to EfficiencyGoalMint,
+                EfficiencyTier.NEUTRAL.localizedLabel(locale) to EfficiencyNeutralBlue,
+                EfficiencyTier.WASTE.localizedLabel(locale) to EfficiencyWasteCoral,
+                EfficiencyTier.UNKNOWN.localizedLabel(locale) to EfficiencyUnknownGray
             ).forEach { (label, c) ->
                 Row(
                     modifier = Modifier
@@ -1633,9 +1707,14 @@ private fun EfficiencyInfoSheetContent() {
             }
         }
         Text(
-            text = "• Phi mục tiêu gồm giấc ngủ, ăn uống sinh hoạt, nghỉ ngơi phục hồi và giải trí vừa đủ — hoàn toàn không bị đánh đồng là lãng phí.\n" +
-                "• Chỉ tính Lãng phí khi chính bạn chủ động đánh dấu ở biểu mẫu hoạt động.\n" +
-                "• Chưa rõ là khoảng giờ chưa có dữ liệu chi tiết; mục chưa gắn mốc giờ luôn tách riêng, không cộng trùng.",
+            text = tr(
+                "• Phi mục tiêu gồm giấc ngủ, ăn uống sinh hoạt, nghỉ ngơi phục hồi và giải trí vừa đủ — hoàn toàn không bị đánh đồng là lãng phí.\n" +
+                    "• Chỉ tính Lãng phí khi chính bạn chủ động đánh dấu ở biểu mẫu hoạt động.\n" +
+                    "• Chưa rõ là khoảng giờ chưa có dữ liệu chi tiết; mục chưa gắn mốc giờ luôn tách riêng, không cộng trùng.",
+                "• Non-goal covers sleep, meals, daily routines, restorative rest, and moderate leisure — never mislabeled as waste.\n" +
+                    "• Waste is counted only when you explicitly mark an activity as waste.\n" +
+                    "• Unknown covers intervals without detailed logs; untimed entries are always kept separate."
+            ),
             fontSize = 12.5.sp,
             color = WalletInk,
             lineHeight = 18.sp
@@ -1651,15 +1730,20 @@ private fun EfficiencyInfoSheetContent() {
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    text = "Cơ sở khoa học của tầng Phi mục tiêu",
+                    text = tr("Cơ sở khoa học của tầng Phi mục tiêu", "Evidence behind Non-goal recovery time"),
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "• Giấc ngủ (AASM & SRS Consensus, Watson et al., 2015): người trưởng thành cần từ 7 giờ ngủ/ngày trở lên để duy trì nhận thức, miễn dịch và hạn chế sai sót.\n" +
-                        "• Nghỉ phục hồi (Albulescu et al., 2022, PLOS ONE): khoảng nghỉ giữa phiên giúp tăng sinh lực (d = 0.36) và giảm mệt mỏi (d = 0.35).\n" +
-                        "• Giải trí vừa đủ (Sonnentag, Effort-Recovery & Detachment): ngắt khỏi áp lực công việc giúp tái tạo tài nguyên chú ý và nâng hiệu suất hôm sau.",
+                    text = tr(
+                        "• Giấc ngủ (AASM & SRS Consensus, Watson et al., 2015): người trưởng thành cần từ 7 giờ ngủ/ngày trở lên để duy trì nhận thức, miễn dịch và hạn chế sai sót.\n" +
+                            "• Nghỉ phục hồi (Albulescu et al., 2022, PLOS ONE): khoảng nghỉ giữa phiên giúp tăng sinh lực (d = 0.36) và giảm mệt mỏi (d = 0.35).\n" +
+                            "• Giải trí vừa đủ (Sonnentag, Effort-Recovery & Detachment): ngắt khỏi áp lực công việc giúp tái tạo tài nguyên chú ý và nâng hiệu suất hôm sau.",
+                        "• Sleep (AASM & SRS Consensus, Watson et al., 2015): adults need at least 7h/day to sustain cognition, immunity, and low error rates.\n" +
+                            "• Rest breaks (Albulescu et al., 2022, PLOS ONE): micro-breaks between sessions boost vigor (d = 0.36) and reduce fatigue (d = 0.35).\n" +
+                            "• Detachment & leisure (Sonnentag, Effort-Recovery): disengaging from work stress restores attention for the next day."
+                    ),
                     fontSize = 11.5.sp,
                     color = WalletMuted,
                     lineHeight = 16.5.sp
@@ -1676,6 +1760,7 @@ private fun BudgetsManagerSheetContent(
     onDeleteBudget: (String) -> Unit,
     onReorderBudgetPriority: (String, String) -> Unit
 ) {
+    val locale = LocalAppLocale.current
     var editSortMode by remember { mutableStateOf(false) }
 
     Column(
@@ -1692,7 +1777,7 @@ private fun BudgetsManagerSheetContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Ngân sách tuần",
+                text = tr("Ngân sách tuần", "Weekly Budgets"),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = WalletInk,
@@ -1705,7 +1790,7 @@ private fun BudgetsManagerSheetContent(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(
-                            text = if (editSortMode) "Xong" else "Sắp xếp / Sửa",
+                            text = if (editSortMode) tr("Xong", "Done") else tr("Sắp xếp / Sửa", "Sort / Edit"),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1716,7 +1801,7 @@ private fun BudgetsManagerSheetContent(
                     colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("+ Đặt", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("+ Đặt", "+ Set"), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1725,9 +1810,9 @@ private fun BudgetsManagerSheetContent(
             SoftCard {
                 EmptyState(
                     glyph = WalletGlyph.BARS,
-                    title = "Chưa có ngân sách tuần",
-                    hint = "Đặt hạn mức để đối chiếu thực tế cho từng danh mục.",
-                    actionLabel = "+ Tạo ngân sách",
+                    title = tr("Chưa có ngân sách tuần", "No weekly budgets yet"),
+                    hint = tr("Đặt hạn mức để đối chiếu thực tế cho từng danh mục.", "Set a limit to track actual hours per category."),
+                    actionLabel = tr("+ Tạo ngân sách", "+ Create budget"),
                     onAction = { onOpenBudgetEditor(null) }
                 )
             }
@@ -1801,16 +1886,22 @@ private fun BudgetsManagerSheetContent(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (isDragged) WalletMintTint else WalletSoftNeutral)
                                     .semantics {
-                                        contentDescription = "Tay kéo sắp xếp ngân sách ${item.category.displayName}"
+                                        contentDescription = locale.tr(
+                                            "Tay kéo sắp xếp ngân sách ${item.category.localizedName(locale)}",
+                                            "Reorder handle for ${item.category.localizedName(locale)} budget"
+                                        )
                                     }
-                                    .pointerInput(key, budgets, groupMinIdx, groupMaxIdx) {
+                                    .pointerInput(key, budgets, groupMinIdx, groupMaxIdx, locale) {
                                         detectDragGestures(
                                             onDragStart = {
                                                 draggingKey = key
                                                 dragOffsetY = 0f
                                                 dropTargetIndex = idx
-                                                reorderLiveMessage =
-                                                    "Đã nhấc ${item.category.displayName}."
+                                                reorderLiveMessage = if (locale == AppLocale.EN) {
+                                                    "Picked up ${item.category.localizedName(locale)}."
+                                                } else {
+                                                    "Đã nhấc ${item.category.localizedName(locale)}."
+                                                }
                                             },
                                             onDragCancel = {
                                                 draggingKey = null
@@ -1862,13 +1953,18 @@ private fun BudgetsManagerSheetContent(
                             ) {
                                 if (canMoveUp) {
                                     Text(
-                                        text = "↑ Lên",
+                                        text = tr("↑ Lên", "↑ Move up"),
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = WalletMint,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
-                                            .walletClickable(onClickLabel = "Đưa ${item.category.displayName} lên trước") {
+                                            .walletClickable(
+                                                onClickLabel = tr(
+                                                    "Đưa ${item.category.localizedName(locale)} lên trước",
+                                                    "Move ${item.category.localizedName(locale)} up"
+                                                )
+                                            ) {
                                                 onReorderBudgetPriority(key, budgets[idx - 1].category.key)
                                             }
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1876,13 +1972,18 @@ private fun BudgetsManagerSheetContent(
                                 }
                                 if (canMoveDown) {
                                     Text(
-                                        text = "↓ Xuống",
+                                        text = tr("↓ Xuống", "↓ Move down"),
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = WalletMint,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
-                                            .walletClickable(onClickLabel = "Đưa ${item.category.displayName} xuống sau") {
+                                            .walletClickable(
+                                                onClickLabel = tr(
+                                                    "Đưa ${item.category.localizedName(locale)} xuống sau",
+                                                    "Move ${item.category.localizedName(locale)} down"
+                                                )
+                                            ) {
                                                 onReorderBudgetPriority(key, budgets[idx + 1].category.key)
                                             }
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1915,8 +2016,10 @@ private fun CoachSheetContent(
     onDismissSuggestion: (Int) -> Unit,
     onTriggerAction: (CoachActionItem) -> Unit,
     onExecuteWallyStoryAction: (WallyStoryAction) -> Unit,
-    onOpenWallyChat: () -> Unit
+    onOpenWallyChat: () -> Unit,
+    onRequestDayPlan: () -> Unit = {}
 ) {
+    val locale = LocalAppLocale.current
     val story = weeklyEfficiency.wallyStory
     Column(
         modifier = Modifier
@@ -1933,9 +2036,12 @@ private fun CoachSheetContent(
         ) {
             WallyMascotAvatar(size = 40.dp, contentDescription = null)
             Column(modifier = Modifier.weight(1f)) {
-                Text("Phân tích & Căn cứ dữ liệu", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
+                Text(tr("Phân tích & Căn cứ dữ liệu", "Analysis & Evidence"), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
                 Text(
-                    text = "Đối chiếu kỳ so sánh, ngày/phiên gốc và lý do gợi ý ngay tại đây",
+                    text = tr(
+                        "Đối chiếu kỳ so sánh, ngày/phiên gốc và lý do gợi ý ngay tại đây",
+                        "Compare timeframes, source sessions, and rationale right here"
+                    ),
                     fontSize = 12.sp,
                     color = WalletMuted
                 )
@@ -1955,7 +2061,7 @@ private fun CoachSheetContent(
             ) {
                 if (story != null) {
                     Text(
-                        text = "Phát hiện hiện tại",
+                        text = tr("Phát hiện hiện tại", "Current Finding"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletMintAccent
@@ -1969,7 +2075,7 @@ private fun CoachSheetContent(
                     )
                     if (story.comparisonPeriodVi.isNotBlank()) {
                         Text(
-                            text = "Kỳ so sánh: ${story.comparisonPeriodVi}",
+                            text = tr("Kỳ so sánh: ${story.comparisonPeriodVi}", "Period: ${story.comparisonPeriodVi}"),
                             fontSize = 12.sp,
                             color = WalletMuted,
                             lineHeight = 17.sp
@@ -1977,7 +2083,7 @@ private fun CoachSheetContent(
                     }
                     if (story.rationaleVi.isNotBlank()) {
                         Text(
-                            text = "Lý do gợi ý: ${story.rationaleVi}",
+                            text = tr("Lý do gợi ý: ${story.rationaleVi}", "Why: ${story.rationaleVi}"),
                             fontSize = 12.sp,
                             color = WalletInk,
                             lineHeight = 17.sp
@@ -1986,7 +2092,10 @@ private fun CoachSheetContent(
                     if (story.evidenceItems.isNotEmpty()) {
                         HorizontalDivider(color = WalletStroke)
                         Text(
-                            text = "Các ngày / phiên làm căn cứ (${story.evidenceItems.size})",
+                            text = tr(
+                                "Các ngày / phiên làm căn cứ (${story.evidenceItems.size})",
+                                "Supporting days / sessions (${story.evidenceItems.size})"
+                            ),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = WalletMintAccent
@@ -2024,13 +2133,16 @@ private fun CoachSheetContent(
                     }
                 } else {
                     Text(
-                        text = "Chưa có phát hiện nâng cao",
+                        text = tr("Chưa có phát hiện nâng cao", "No advanced patterns yet"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletMintAccent
                     )
                     Text(
-                        text = "Dữ liệu kỳ này hiện chỉ đủ tính tổng giờ theo ngày/danh mục trên biểu đồ; chưa thấy mẫu lặp, chênh lệch cùng kỳ hay mục tiêu cần cảnh báo.",
+                        text = tr(
+                            "Dữ liệu kỳ này hiện chỉ đủ tính tổng giờ theo ngày/danh mục trên biểu đồ; chưa thấy mẫu lặp, chênh lệch cùng kỳ hay mục tiêu cần cảnh báo.",
+                            "Current logs support daily/category totals on charts; no repeating drift, week-over-week shift, or at-risk goal was detected yet."
+                        ),
                         fontSize = 12.5.sp,
                         color = WalletInk,
                         lineHeight = 18.sp
@@ -2040,7 +2152,10 @@ private fun CoachSheetContent(
                 if (planAccuracySummary != null && (planAccuracySummary.sampleCount > 0 || !planAccuracySummary.excludedNote.isNullOrBlank())) {
                     HorizontalDivider(color = WalletStroke)
                     Text(
-                        text = "Đối chiếu Kế hoạch vs Thực tế (${planAccuracySummary.sampleCount} phiên tập trung)",
+                        text = tr(
+                            "Đối chiếu Kế hoạch vs Thực tế (${planAccuracySummary.sampleCount} phiên tập trung)",
+                            "Planned vs. Actual Accuracy (${planAccuracySummary.sampleCount} focus sessions)"
+                        ),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = WalletMintAccent
@@ -2053,10 +2168,11 @@ private fun CoachSheetContent(
                             lineHeight = 17.sp
                         )
                     }
+                    val minSfx = AppTimeFormat.minuteSuffix(locale)
                     planAccuracySummary.sessionEvidence.take(5).forEach { ev ->
                         val sign = if (ev.deltaMinutes > 0L) "+" else ""
                         Text(
-                            text = "• ${ev.dateLocal} · ${ev.title} (${ev.category.displayName}): KH ${ev.plannedMinutes}p → TT ${ev.actualMinutes}p ($sign${ev.deltaMinutes}p)",
+                            text = "• ${ev.dateLocal} · ${ev.title} (${ev.category.localizedName(locale)}): ${tr("KH", "Plan")} ${ev.plannedMinutes}$minSfx → ${tr("TT", "Act")} ${ev.actualMinutes}$minSfx ($sign${ev.deltaMinutes}$minSfx)",
                             fontSize = 11.5.sp,
                             color = WalletMuted,
                             lineHeight = 16.sp
@@ -2073,9 +2189,12 @@ private fun CoachSheetContent(
                 }
 
                 if (peakFocusWindow != null && peakFocusWindow.goalMinutes > 0L) {
-                    val fmtPeak = LedgerAnalyticsCalculator.formatCompactDurationSeconds(peakFocusWindow.goalMinutes * 60L)
+                    val fmtPeak = LedgerAnalyticsCalculator.formatCompactDurationSeconds(peakFocusWindow.goalMinutes * 60L, locale)
                     Text(
-                        text = "Khung ghi nhận nhiều nhất 14 ngày: ${peakFocusWindow.windowLabel} ($fmtPeak · ${peakFocusWindow.sharePercent}% giờ hoạt động chính).",
+                        text = tr(
+                            "Khung ghi nhận nhiều nhất 14 ngày: ${peakFocusWindow.windowLabel} ($fmtPeak · ${peakFocusWindow.sharePercent}% giờ hoạt động chính).",
+                            "14-day peak window: ${peakFocusWindow.windowLabel} ($fmtPeak · ${peakFocusWindow.sharePercent}% of focus hours)."
+                        ),
                         fontSize = 11.5.sp,
                         color = WalletMuted,
                         lineHeight = 16.sp
@@ -2089,26 +2208,58 @@ private fun CoachSheetContent(
             text = when {
                 aiEnabled && aiModeLabel.isNotBlank() -> "Wally AI Coach · $aiModeLabel"
                 aiEnabled -> "Wally AI Coach"
-                else -> "Phân tích sâu bằng AI (tùy chọn — số liệu đối chiếu đã hiện đầy đủ ở trên)"
+                else -> tr(
+                    "Phân tích sâu bằng AI (tùy chọn — số liệu đối chiếu đã hiện đầy đủ ở trên)",
+                    "Deep AI analysis (optional — verified stats are already shown above)"
+                )
             },
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = WalletMuted
         )
+        val hasCoachSelection = coach.requested || coach.loading
+        val isTodaySelected = !hasCoachSelection || coach.rangeDays <= 1
+        val isWeekSelected = hasCoachSelection && coach.rangeDays > 1
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(
-                onClick = { onAskCoach(1) },
-                enabled = !coach.loading,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
-                modifier = Modifier.weight(1f).heightIn(min = 46.dp)
-            ) { Text("✦ Hôm nay", fontWeight = FontWeight.Bold) }
-            OutlinedButton(
-                onClick = { onAskCoach(7) },
-                enabled = !coach.loading,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 46.dp)
-            ) { Text("✦ 7 ngày qua", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+            if (isTodaySelected) {
+                Button(
+                    onClick = { onAskCoach(1) },
+                    enabled = !(coach.loading && coach.rangeDays <= 1),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                ) { Text(tr("✦ Hôm nay", "✦ Today"), fontWeight = FontWeight.Bold) }
+            } else {
+                OutlinedButton(
+                    onClick = { onAskCoach(1) },
+                    enabled = !(coach.loading && coach.rangeDays <= 1),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                ) { Text(tr("✦ Hôm nay", "✦ Today"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+            }
+            if (isWeekSelected) {
+                Button(
+                    onClick = { onAskCoach(7) },
+                    enabled = !(coach.loading && coach.rangeDays > 1),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                ) { Text(tr("✦ 7 ngày qua", "✦ Last 7 days"), fontWeight = FontWeight.Bold) }
+            } else {
+                OutlinedButton(
+                    onClick = { onAskCoach(7) },
+                    enabled = !(coach.loading && coach.rangeDays > 1),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                ) { Text(tr("✦ 7 ngày qua", "✦ Last 7 days"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+            }
+        }
+        OutlinedButton(
+            onClick = onRequestDayPlan,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+        ) {
+            Text(tr("✦ Gợi ý lịch cả ngày (vào Lịch trình)", "✦ Plan full day (add to Schedule)"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WalletMintAccent)
         }
         if (!aiEnabled) {
             OutlinedButton(
@@ -2116,7 +2267,7 @@ private fun CoachSheetContent(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
             ) {
-                Text("Mở Chat Wally ›", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("Mở Chat Wally ›", "Open Wally Chat ›"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         if (coach.requested || coach.loading) {

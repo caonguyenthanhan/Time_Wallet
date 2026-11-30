@@ -1,5 +1,8 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
+
 /**
  * v1.1.0 (A2/A3): nhập theo KHOẢNG GIỜ. Người dùng nhập hai mốc giờ (hoặc giờ bắt đầu + "Bây giờ"); ứng dụng tự tính số phút.
  * Hàm thuần, không đụng sổ cái: việc ghi vẫn đi qua `LedgerValidator.validateBatchAtomic` (giờ bắt đầu/kết thúc) như đường chat.
@@ -69,24 +72,42 @@ object TimeRange {
         end: End,
         nowHm: String?,
         isToday: Boolean,
-        allowEndNowFromYesterday: Boolean = false
+        allowEndNowFromYesterday: Boolean = false,
+        locale: AppLocale = AppLocale.VI
     ): Result {
+        val en = locale == AppLocale.EN
         val start = parseMinuteOfDay(startHm)
-            ?: return Result.Invalid("Hãy nhập giờ bắt đầu, ví dụ 14:00.")
+            ?: return Result.Invalid(
+                if (en) "Enter a start time, e.g. 14:00." else "Hãy nhập giờ bắt đầu, ví dụ 14:00."
+            )
         val endMinute: Int = when (end) {
-            is End.At -> parseEndMinuteOfDay(end.hm) ?: return Result.Invalid("Hãy nhập giờ kết thúc, ví dụ 15:12.")
+            is End.At -> parseEndMinuteOfDay(end.hm) ?: return Result.Invalid(
+                if (en) "Enter an end time, e.g. 15:12." else "Hãy nhập giờ kết thúc, ví dụ 15:12."
+            )
             End.Now -> {
                 if (!isToday && !allowEndNowFromYesterday) {
-                    return Result.Invalid("\"Bây giờ\" chỉ dùng cho hôm nay hoặc bắt đầu từ hôm qua. Hãy nhập giờ kết thúc.")
+                    return Result.Invalid(
+                        if (en) "\"Now\" is only available for today or activities started yesterday. Enter an end time."
+                        else "\"Bây giờ\" chỉ dùng cho hôm nay hoặc bắt đầu từ hôm qua. Hãy nhập giờ kết thúc."
+                    )
                 }
-                val now = parseMinuteOfDay(nowHm) ?: return Result.Invalid("Không đọc được giờ hiện tại.")
-                if (isToday && start > now) return Result.Invalid("Giờ bắt đầu chưa tới. Chọn giờ bắt đầu trước bây giờ.")
+                val now = parseMinuteOfDay(nowHm) ?: return Result.Invalid(
+                    if (en) "Unable to read the current time." else "Không đọc được giờ hiện tại."
+                )
+                if (isToday && start > now) return Result.Invalid(
+                    if (en) "Start time is in the future. Choose a start time before now."
+                    else "Giờ bắt đầu chưa tới. Chọn giờ bắt đầu trước bây giờ."
+                )
                 now
             }
         }
         if (endMinute == start) {
             return Result.Invalid(
-                if (end === End.Now) "Chưa đủ 1 phút kể từ giờ bắt đầu." else "Giờ kết thúc phải khác giờ bắt đầu."
+                if (end === End.Now) {
+                    if (en) "Less than 1 minute has elapsed since the start time." else "Chưa đủ 1 phút kể từ giờ bắt đầu."
+                } else {
+                    if (en) "End time must be different from start time." else "Giờ kết thúc phải khác giờ bắt đầu."
+                }
             )
         }
         if (endMinute == 1440) {
@@ -94,15 +115,18 @@ object TimeRange {
             return Result.Ok(formatHm(start), "24:00", minutes, crossesMidnight = false)
         }
         val crosses = endMinute < start
-        if (crosses && end === End.Now && isToday) return Result.Invalid("Giờ bắt đầu chưa tới. Chọn giờ bắt đầu trước bây giờ.")
+        if (crosses && end === End.Now && isToday) return Result.Invalid(
+            if (en) "Start time is in the future. Choose a start time before now."
+            else "Giờ bắt đầu chưa tới. Chọn giờ bắt đầu trước bây giờ."
+        )
         val minutes = if (crosses) (24 * 60 - start) + endMinute else endMinute - start
         return Result.Ok(formatHm(start), formatHm(endMinute), minutes, crosses)
     }
 
-    /** "1h 12p", "45p", "2h" — dùng để hiển thị kết quả tự tính TRƯỚC khi lưu. */
-    fun formatDuration(minutes: Int): String = when {
-        minutes < 60 -> "${minutes}p"
+    /** "1h 12p", "45p", "2h" (VI) / "1h 12m", "45m", "2h" (EN). */
+    fun formatDuration(minutes: Int, locale: AppLocale = AppLocale.VI): String = when {
+        minutes < 60 -> "$minutes${AppTimeFormat.minuteSuffix(locale)}"
         minutes % 60 == 0 -> "${minutes / 60}h"
-        else -> "${minutes / 60}h ${minutes % 60}p"
+        else -> "${minutes / 60}h ${minutes % 60}${AppTimeFormat.minuteSuffix(locale)}"
     }
 }

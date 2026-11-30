@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.ConfirmationState
 import com.timewallet.mvp.domain.model.LedgerRecord
@@ -130,7 +132,8 @@ object TimelineFeedEngine {
         filter: TimelineFeedFilter = TimelineFeedFilter.ALL,
         todayDateLocal: String,
         nowEpochMs: Long,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale = AppLocale.VI
     ): TimelineFeedSnapshot {
         val nonCancelled = records.filterNot { it.isCancelled }
         val nowZdt = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId)
@@ -184,10 +187,10 @@ object TimelineFeedEngine {
                 // Cần đối soát / quá giờ chờ xác nhận / đang chạy thuộc CURRENT
                 needsAction || isActiveRunning || isPlannedInWindowNow -> {
                     val hint = when {
-                        isActiveRunning -> formatEndRemainingHint(endMs, nowEpochMs)
-                        isPlannedInWindowNow -> "Đã tới giờ bắt đầu"
-                        record.isNeedsReconciliation -> "Cần đối soát"
-                        else -> "Chờ xác nhận"
+                        isActiveRunning -> formatEndRemainingHint(endMs, nowEpochMs, locale)
+                        isPlannedInWindowNow -> locale.tr("Đã tới giờ bắt đầu", "Time to start")
+                        record.isNeedsReconciliation -> locale.tr("Cần đối soát", "Needs review")
+                        else -> locale.tr("Chờ xác nhận", "Awaiting confirmation")
                     }
                     currentRaw += TimelineFeedItem(
                         record = record,
@@ -203,7 +206,7 @@ object TimelineFeedEngine {
                 // Tương lai rõ ràng (ngày sau hôm nay hoặc dự kiến hôm nay có giờ bắt đầu sau hiện tại / chưa đặt giờ)
                 resolvedLayer == TimeLayer.PLANNED &&
                     (isFutureDate || (!isPastDate && (startMs == null || startMs > nowEpochMs))) -> {
-                    val hint = formatUpcomingRelativeHint(startMs, record.date, todayDateLocal, nowEpochMs)
+                    val hint = formatUpcomingRelativeHint(startMs, record.date, todayDateLocal, nowEpochMs, locale)
                     upcomingRaw += TimelineFeedItem(
                         record = record,
                         horizon = TimelineHorizon.UPCOMING,
@@ -224,7 +227,7 @@ object TimelineFeedEngine {
                         confirmationState = confState,
                         isRunningNow = false,
                         needsUserAction = true,
-                        relativeHintVi = "Quá ngày dự kiến"
+                        relativeHintVi = locale.tr("Quá ngày dự kiến", "Past scheduled date")
                     )
                 }
 
@@ -276,7 +279,7 @@ object TimelineFeedEngine {
                 val untimed = dayItems
                     .filterNot { it.record.hasTimeBounds }
                     .sortedBy { it.record.createdAt }
-                val connectors = buildUpcomingConnectors(timed, zoneId)
+                val connectors = buildUpcomingConnectors(timed, zoneId, locale)
                 TimelineUpcomingDayGroup(
                     dateLocal = dateLocal,
                     totalPlannedSeconds = dayItems.sumOf { it.record.durationSeconds },
@@ -335,7 +338,8 @@ object TimelineFeedEngine {
                     dateLocal = dateLocal,
                     latestTimedToday = timedDesc.firstOrNull(),
                     nowEpochMs = nowEpochMs,
-                    zoneId = zoneId
+                    zoneId = zoneId,
+                    locale = locale
                 )
             } else {
                 null
@@ -349,7 +353,7 @@ object TimelineFeedEngine {
                 untimedRecordedSeconds = dayUntimed,
                 timedItems = timedDesc,
                 untimedItems = untimedDesc,
-                connectorsAfterTimedItem = buildPastConnectors(timedDesc, zoneId),
+                connectorsAfterTimedItem = buildPastConnectors(timedDesc, zoneId, locale),
                 trailingGapToNow = trailingGap
             )
         }
@@ -428,7 +432,8 @@ object TimelineFeedEngine {
      */
     private fun buildPastConnectors(
         timedDesc: List<TimelineFeedItem>,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale
     ): Map<String, TimelineConnector> {
         if (timedDesc.size < 2) return emptyMap()
         val result = LinkedHashMap<String, TimelineConnector>(timedDesc.size - 1)
@@ -439,7 +444,8 @@ object TimelineFeedEngine {
                 earlier = earlier.record,
                 later = later.record,
                 zoneId = zoneId,
-                isFutureHorizon = false
+                isFutureHorizon = false,
+                locale = locale
             ) ?: continue
             result[later.record.id] = connector
         }
@@ -451,7 +457,8 @@ object TimelineFeedEngine {
      */
     private fun buildUpcomingConnectors(
         timedAsc: List<TimelineFeedItem>,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale
     ): Map<String, TimelineConnector> {
         if (timedAsc.size < 2) return emptyMap()
         val result = LinkedHashMap<String, TimelineConnector>(timedAsc.size - 1)
@@ -462,7 +469,8 @@ object TimelineFeedEngine {
                 earlier = earlier.record,
                 later = later.record,
                 zoneId = zoneId,
-                isFutureHorizon = true
+                isFutureHorizon = true,
+                locale = locale
             ) ?: continue
             result[earlier.record.id] = connector
         }
@@ -473,19 +481,21 @@ object TimelineFeedEngine {
         earlier: LedgerRecord,
         later: LedgerRecord,
         zoneId: ZoneId,
-        isFutureHorizon: Boolean
+        isFutureHorizon: Boolean,
+        locale: AppLocale
     ): TimelineConnector? {
         val earlierEnd = earlier.endedAt ?: return null
         val laterStart = later.startedAt ?: return null
         val diffMs = laterStart - earlierEnd
         if (diffMs < 0L) {
             val overlapMinutes = ((-diffMs + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+            val overlapDur = formatMinutesCompact(overlapMinutes, locale)
             return TimelineConnector(
                 kind = TimelineConnectorKind.PARALLEL_OVERLAP,
                 startEpochMs = laterStart,
                 endEpochMs = earlierEnd,
                 minutes = overlapMinutes,
-                labelVi = "Song song · trùng ${formatMinutesCompact(overlapMinutes)}",
+                labelVi = locale.tr("Song song · trùng $overlapDur", "Parallel · $overlapDur overlap"),
                 isActionableGap = false
             )
         }
@@ -498,33 +508,42 @@ object TimelineFeedEngine {
                 startEpochMs = earlierEnd,
                 endEpochMs = laterStart,
                 minutes = gapMinutes,
-                labelVi = "Liền mạch",
+                labelVi = locale.tr("Liền mạch", "Back-to-back"),
                 isActionableGap = false
             )
-            gapMinutes < MIN_ACTIONABLE_GAP_MINUTES -> TimelineConnector(
-                kind = TimelineConnectorKind.TRANSITION,
-                startEpochMs = earlierEnd,
-                endEpochMs = laterStart,
-                minutes = gapMinutes,
-                labelVi = "Chuyển tiếp ${gapMinutes}p",
-                isActionableGap = false
-            )
-            isFutureHorizon -> TimelineConnector(
-                kind = TimelineConnectorKind.FREE_SLOT,
-                startEpochMs = earlierEnd,
-                endEpochMs = laterStart,
-                minutes = gapMinutes,
-                labelVi = "Trống ${formatMinutesCompact(gapMinutes)} ($startHm–$endHm)",
-                isActionableGap = true
-            )
-            else -> TimelineConnector(
-                kind = TimelineConnectorKind.UNTRACKED_GAP,
-                startEpochMs = earlierEnd,
-                endEpochMs = laterStart,
-                minutes = gapMinutes,
-                labelVi = "Chưa ghi ${formatMinutesCompact(gapMinutes)} ($startHm–$endHm)",
-                isActionableGap = true
-            )
+            gapMinutes < MIN_ACTIONABLE_GAP_MINUTES -> {
+                val mSuffix = AppTimeFormat.minuteSuffix(locale)
+                TimelineConnector(
+                    kind = TimelineConnectorKind.TRANSITION,
+                    startEpochMs = earlierEnd,
+                    endEpochMs = laterStart,
+                    minutes = gapMinutes,
+                    labelVi = locale.tr("Chuyển tiếp ${gapMinutes}$mSuffix", "Break ${gapMinutes}$mSuffix"),
+                    isActionableGap = false
+                )
+            }
+            isFutureHorizon -> {
+                val gapDur = formatMinutesCompact(gapMinutes, locale)
+                TimelineConnector(
+                    kind = TimelineConnectorKind.FREE_SLOT,
+                    startEpochMs = earlierEnd,
+                    endEpochMs = laterStart,
+                    minutes = gapMinutes,
+                    labelVi = locale.tr("Trống $gapDur ($startHm–$endHm)", "Free $gapDur ($startHm–$endHm)"),
+                    isActionableGap = true
+                )
+            }
+            else -> {
+                val gapDur = formatMinutesCompact(gapMinutes, locale)
+                TimelineConnector(
+                    kind = TimelineConnectorKind.UNTRACKED_GAP,
+                    startEpochMs = earlierEnd,
+                    endEpochMs = laterStart,
+                    minutes = gapMinutes,
+                    labelVi = locale.tr("Chưa ghi $gapDur ($startHm–$endHm)", "Untracked $gapDur ($startHm–$endHm)"),
+                    isActionableGap = true
+                )
+            }
         }
     }
 
@@ -532,7 +551,8 @@ object TimelineFeedEngine {
         dateLocal: String,
         latestTimedToday: TimelineFeedItem?,
         nowEpochMs: Long,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        locale: AppLocale
     ): TimelineGapSlot? {
         val latestEnd = latestTimedToday?.record?.endedAt ?: return null
         if (latestEnd >= nowEpochMs) return null
@@ -540,12 +560,13 @@ object TimelineFeedEngine {
         if (diffMinutes < MIN_ACTIONABLE_GAP_MINUTES) return null
         val startHm = HH_MM_FORMATTER.format(Instant.ofEpochMilli(latestEnd).atZone(zoneId))
         val endHm = HH_MM_FORMATTER.format(Instant.ofEpochMilli(nowEpochMs).atZone(zoneId))
+        val gapDur = formatMinutesCompact(diffMinutes, locale)
         return TimelineGapSlot(
             dateLocal = dateLocal,
             startEpochMs = latestEnd,
             endEpochMs = nowEpochMs,
             minutes = diffMinutes,
-            labelVi = "Chưa ghi ${formatMinutesCompact(diffMinutes)} ($startHm–$endHm)"
+            labelVi = locale.tr("Chưa ghi $gapDur ($startHm–$endHm)", "Untracked $gapDur ($startHm–$endHm)")
         )
     }
 
@@ -553,37 +574,40 @@ object TimelineFeedEngine {
         startMs: Long?,
         recordDateLocal: String,
         todayDateLocal: String,
-        nowEpochMs: Long
+        nowEpochMs: Long,
+        locale: AppLocale
     ): String {
         if (recordDateLocal == todayDateLocal) {
-            if (startMs == null) return "Dự kiến hôm nay"
+            if (startMs == null) return locale.tr("Dự kiến hôm nay", "Planned today")
             val diffMins = ((startMs - nowEpochMs) / 60_000L).toInt().coerceAtLeast(1)
-            return "Còn ${formatMinutesCompact(diffMins)}"
+            val durStr = formatMinutesCompact(diffMins, locale)
+            return locale.tr("Còn $durStr", "In $durStr")
         }
         val today = runCatching { LocalDate.parse(todayDateLocal) }.getOrNull()
         val target = runCatching { LocalDate.parse(recordDateLocal) }.getOrNull()
         if (today != null && target != null) {
             val daysAhead = java.time.temporal.ChronoUnit.DAYS.between(today, target).toInt()
-            if (daysAhead == 1) return "Ngày mai"
-            if (daysAhead in 2..7) return "Sau $daysAhead ngày"
+            if (daysAhead == 1) return locale.tr("Ngày mai", "Tomorrow")
+            if (daysAhead in 2..7) return locale.tr("Sau $daysAhead ngày", "In $daysAhead days")
         }
-        return "Sắp tới"
+        return locale.tr("Sắp tới", "Upcoming")
     }
 
-    private fun formatEndRemainingHint(endMs: Long?, nowEpochMs: Long): String {
-        if (endMs == null) return "Đang diễn ra"
+    private fun formatEndRemainingHint(
+        endMs: Long?,
+        nowEpochMs: Long,
+        locale: AppLocale
+    ): String {
+        if (endMs == null) return locale.tr("Đang diễn ra", "In progress")
         val remainMins = ((endMs - nowEpochMs) / 60_000L).toInt()
-        return if (remainMins > 0) "Còn ${formatMinutesCompact(remainMins)}" else "Vừa tới hạn"
-    }
-
-    private fun formatMinutesCompact(minutes: Int): String {
-        val safe = max(1, minutes)
-        val hours = safe / 60
-        val mins = safe % 60
-        return when {
-            hours > 0 && mins > 0 -> "${hours}h ${mins}p"
-            hours > 0 -> "${hours}h"
-            else -> "${mins}p"
+        return if (remainMins > 0) {
+            val durStr = formatMinutesCompact(remainMins, locale)
+            locale.tr("Còn $durStr", "$durStr left")
+        } else {
+            locale.tr("Vừa tới hạn", "Ending now")
         }
     }
+
+    private fun formatMinutesCompact(minutes: Int, locale: AppLocale): String =
+        AppTimeFormat.compactMinutes(max(1, minutes), locale)
 }

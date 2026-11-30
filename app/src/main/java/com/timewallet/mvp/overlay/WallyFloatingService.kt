@@ -111,6 +111,8 @@ import com.timewallet.mvp.data.local.ConfirmResult
 import com.timewallet.mvp.data.local.TimeWalletDatabase
 import com.timewallet.mvp.data.local.TimerAndSettingsStore
 import com.timewallet.mvp.data.local.WallyActionController
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.TagAssignmentProposal
 import com.timewallet.mvp.domain.model.TagAssignmentUndoToken
 import com.timewallet.mvp.domain.model.ThemeModePreference
@@ -119,10 +121,11 @@ import com.timewallet.mvp.domain.usecase.ChatHistoryEntry
 import com.timewallet.mvp.domain.usecase.CurrentWorkMode
 import com.timewallet.mvp.domain.usecase.LedgerAnalyticsCalculator
 import com.timewallet.mvp.domain.usecase.TagRules
-import com.timewallet.mvp.domain.usecase.TimeRange
 import com.timewallet.mvp.domain.usecase.WallyHubSnapshot
 import java.util.UUID
 import com.timewallet.mvp.ui.EditableProposalDraft
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.screens.walletClickable
 import com.timewallet.mvp.ui.theme.TimeWalletTheme
 import com.timewallet.mvp.ui.theme.WalletBg
@@ -274,6 +277,12 @@ class WallyFloatingService : Service() {
                     ensureOverlayAttached()
                     switchMode(FloatingUiMode.BUBBLE)
                 }
+            }
+            ACTION_REFRESH_LOCALE -> {
+                createNotificationChannel()
+                val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(NOTIFICATION_ID, buildNotification())
+                return START_STICKY
             }
         }
 
@@ -516,18 +525,23 @@ class WallyFloatingService : Service() {
 
     private fun createNotificationChannel() {
         val mgr = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val locale = TimerAndSettingsStore.resolveAppLocale(this)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Trợ lý nổi Wally",
+            locale.tr("Trợ lý nổi Wally", "Wally floating assistant"),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Giữ linh vật Wally nổi trên các ứng dụng để điều khiển timer và To-do."
+            description = locale.tr(
+                "Giữ linh vật Wally nổi trên các ứng dụng để điều khiển timer và To-do.",
+                "Keeps the Wally floating assistant visible over other apps for quick timer and task actions."
+            )
             setShowBadge(false)
         }
         mgr.createNotificationChannel(channel)
     }
 
     private fun buildNotification(): Notification {
+        val locale = TimerAndSettingsStore.resolveAppLocale(this)
         val openAppIntent = PendingIntent.getActivity(
             this,
             5101,
@@ -551,13 +565,18 @@ class WallyFloatingService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_wally_monochrome)
-            .setContentTitle("Wally đang đồng hành")
-            .setContentText("Chạm bong bóng để chat · Nhấn giữ để mở bảng nhanh")
+            .setContentTitle(locale.tr("Wally đang đồng hành", "Wally is active"))
+            .setContentText(
+                locale.tr(
+                    "Chạm bong bóng để chat · Nhấn giữ để mở bảng nhanh",
+                    "Tap bubble to chat · Long press for quick panel"
+                )
+            )
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openAppIntent)
-            .addAction(0, "Bảng nhanh", openPanelIntent)
-            .addAction(0, "Tắt nổi", stopIntent)
+            .addAction(0, locale.tr("Bảng nhanh", "Quick panel"), openPanelIntent)
+            .addAction(0, locale.tr("Tắt nổi", "Hide"), stopIntent)
             .build()
     }
 
@@ -571,10 +590,20 @@ class WallyFloatingService : Service() {
         const val ACTION_COLLAPSE = "com.timewallet.mvp.overlay.ACTION_COLLAPSE"
         const val ACTION_MAIN_APP_FOREGROUND = "com.timewallet.mvp.overlay.ACTION_MAIN_APP_FOREGROUND"
         const val ACTION_MAIN_APP_BACKGROUND = "com.timewallet.mvp.overlay.ACTION_MAIN_APP_BACKGROUND"
+        const val ACTION_REFRESH_LOCALE = "com.timewallet.mvp.overlay.ACTION_REFRESH_LOCALE"
 
         @Volatile
         var isAttached: Boolean = false
             private set
+
+        fun syncLocaleIfRunning(context: Context) {
+            if (!isAttached) return
+            runCatching {
+                context.startService(Intent(context, WallyFloatingService::class.java).apply {
+                    action = ACTION_REFRESH_LOCALE
+                })
+            }
+        }
 
         fun onMainAppResumed(context: Context) {
             if (!isAttached) return
@@ -651,7 +680,15 @@ private fun FloatingAssistantRootContent(
         }
     }
 
-    TimeWalletTheme(darkTheme = isDark, fontScaleMultiplier = custom.fontScale.multiplier) {
+    val hubVersion by WallyActionController.hubStateVersion.collectAsState()
+    val resolvedLocale = remember(refreshNonce, reloadCounter, hubVersion) {
+        TimerAndSettingsStore.resolveAppLocale(serviceContext)
+    }
+    TimeWalletTheme(
+        darkTheme = isDark,
+        fontScaleMultiplier = custom.fontScale.multiplier,
+        appLocale = resolvedLocale
+    ) {
         when (mode) {
             FloatingUiMode.BUBBLE -> {
                 val isTimerRunning = snapshot?.current?.mode == CurrentWorkMode.ACTIVE_TIMER
@@ -661,11 +698,12 @@ private fun FloatingAssistantRootContent(
                     isPaused -> WalletWarningText
                     else -> WalletMint.copy(alpha = 0.45f)
                 }
+                val cdLabel = tr("Trợ lý Wally nổi", "Floating Wally assistant")
                 Box(
                     modifier = Modifier
                         .size(60.dp)
                         .semantics {
-                            contentDescription = "Trợ lý Wally nổi"
+                            contentDescription = cdLabel
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -699,7 +737,7 @@ private fun FloatingAssistantRootContent(
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.ic_wally),
-                                contentDescription = "Trợ lý Wally nổi",
+                                contentDescription = cdLabel,
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(RoundedCornerShape(12.dp))
@@ -758,6 +796,7 @@ private fun FloatingQuickPanelCard(
     onOpenMainApp: (tab: String, openChat: Boolean) -> Unit,
     onStopAssistant: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     var activeDrawer by remember { mutableStateOf(QuickPanelDrawer.OVERVIEW) }
     var quickTodoText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -812,13 +851,16 @@ private fun FloatingQuickPanelCard(
                 FloatingPillButton(label = "Chat", accent = true) {
                     onSwitchMode(FloatingUiMode.CHAT)
                 }
-                FloatingPillButton(label = "Thu gọn", contentDescriptionLabel = "Thu gọn bảng nổi") {
+                FloatingPillButton(
+                    label = tr("Thu gọn", "Minimize"),
+                    contentDescriptionLabel = tr("Thu gọn bảng nổi", "Minimize floating panel")
+                ) {
                     onSwitchMode(FloatingUiMode.BUBBLE)
                 }
                 FloatingPillButton(
-                    label = "Tắt nổi",
+                    label = tr("Tắt nổi", "Hide"),
                     danger = true,
-                    contentDescriptionLabel = "Tắt trợ lý nổi",
+                    contentDescriptionLabel = tr("Tắt trợ lý nổi", "Close floating assistant"),
                     onClick = onStopAssistant
                 )
             }
@@ -844,12 +886,13 @@ private fun FloatingQuickPanelCard(
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     val cur = snapshot?.current
-                    val titleDisplay = cur?.title ?: snapshot?.todoItems?.firstOrNull { !it.isDone }?.title ?: "Chưa có phiên đo"
+                    val titleDisplay = cur?.title ?: snapshot?.todoItems?.firstOrNull { !it.isDone }?.title
+                        ?: tr("Chưa có phiên đo", "No active timer")
                     val stateTag = when (cur?.mode) {
-                        CurrentWorkMode.ACTIVE_TIMER -> "● Đang làm"
-                        CurrentWorkMode.PAUSED_TIMER -> "⏸ Tạm dừng"
-                        CurrentWorkMode.CURRENT_PLANNED -> "◷ Theo lịch"
-                        else -> "✓ Sẵn sàng"
+                        CurrentWorkMode.ACTIVE_TIMER -> tr("● Đang làm", "● Tracking")
+                        CurrentWorkMode.PAUSED_TIMER -> tr("⏸ Tạm dừng", "⏸ Paused")
+                        CurrentWorkMode.CURRENT_PLANNED -> tr("◷ Theo lịch", "◷ Scheduled")
+                        else -> tr("✓ Sẵn sàng", "✓ Ready")
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -869,7 +912,10 @@ private fun FloatingQuickPanelCard(
                             cur?.mode == CurrentWorkMode.ACTIVE_TIMER || cur?.mode == CurrentWorkMode.PAUSED_TIMER ->
                                 formatHms(cur.elapsedSeconds)
                             snapshot != null ->
-                                "Ghi ${TimeRange.formatDuration(snapshot.actualRecordedMinutes)}"
+                                tr(
+                                    "Ghi ${AppTimeFormat.compactMinutes(snapshot.actualRecordedMinutes, appLocale)}",
+                                    "Logged ${AppTimeFormat.compactMinutes(snapshot.actualRecordedMinutes, appLocale)}"
+                                )
                             else -> ""
                         }
                         if (rightMetric.isNotEmpty()) {
@@ -886,7 +932,10 @@ private fun FloatingQuickPanelCard(
                     }
                     if (snapshot != null && (cur?.mode == CurrentWorkMode.ACTIVE_TIMER || cur?.mode == CurrentWorkMode.PAUSED_TIMER)) {
                         Text(
-                            text = "Ghi ${TimeRange.formatDuration(snapshot.actualRecordedMinutes)} · ${cur.subtitleVi}",
+                            text = tr(
+                                "Ghi ${AppTimeFormat.compactMinutes(snapshot.actualRecordedMinutes, appLocale)} · ${cur.subtitleVi}",
+                                "Logged ${AppTimeFormat.compactMinutes(snapshot.actualRecordedMinutes, appLocale)} · ${cur.subtitleVi}"
+                            ),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WalletMintAccent,
@@ -907,9 +956,9 @@ private fun FloatingQuickPanelCard(
                                 else -> "▶"
                             }
                             val primaryAria = when (cur?.mode) {
-                                CurrentWorkMode.ACTIVE_TIMER -> "⏸ Tạm dừng"
-                                CurrentWorkMode.PAUSED_TIMER -> "▶ Tiếp tục"
-                                else -> "▶ Đo ngay"
+                                CurrentWorkMode.ACTIVE_TIMER -> tr("⏸ Tạm dừng", "⏸ Pause")
+                                CurrentWorkMode.PAUSED_TIMER -> tr("▶ Tiếp tục", "▶ Resume")
+                                else -> tr("▶ Đo ngay", "▶ Start now")
                             }
                             FloatingPillButton(
                                 label = primaryIcon,
@@ -948,7 +997,7 @@ private fun FloatingQuickPanelCard(
                             if (cur?.mode == CurrentWorkMode.ACTIVE_TIMER || cur?.mode == CurrentWorkMode.PAUSED_TIMER) {
                                 FloatingPillButton(
                                     label = "⏹",
-                                    contentDescriptionLabel = "⏹ Lưu"
+                                    contentDescriptionLabel = tr("⏹ Lưu", "⏹ Save")
                                 ) {
                                     if (busy) return@FloatingPillButton
                                     busy = true
@@ -961,10 +1010,13 @@ private fun FloatingQuickPanelCard(
                                 }
                             }
                             val nextCompact = snapshot?.upcoming?.let { up ->
-                                "Kế: ${up.startHm} ${up.title}"
+                                tr("Kế: ${up.startHm} ${up.title}", "Next: ${up.startHm} ${up.title}")
                             } ?: snapshot?.nextFreeWindowLabel?.let {
-                                "Trống: $it"
-                            } ?: "Trống ${TimeRange.formatDuration(snapshot?.freeRemainingMinutes ?: 0)}"
+                                tr("Trống: $it", "Free: $it")
+                            } ?: tr(
+                                "Trống ${AppTimeFormat.compactMinutes(snapshot?.freeRemainingMinutes ?: 0, appLocale)}",
+                                "${AppTimeFormat.compactMinutes(snapshot?.freeRemainingMinutes ?: 0, appLocale)} free"
+                            )
                             Text(
                                 text = nextCompact,
                                 fontSize = 11.sp,
@@ -1004,14 +1056,18 @@ private fun FloatingQuickPanelCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (todos.isEmpty()) "Việc cần xử lý" else "Việc cần xử lý (${todos.size})",
+                                text = if (todos.isEmpty()) {
+                                    tr("Việc cần xử lý", "Open tasks")
+                                } else {
+                                    tr("Việc cần xử lý (${todos.size})", "Open tasks (${todos.size})")
+                                },
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = WalletMuted
                             )
                             FloatingPillButton(
                                 label = "＋",
-                                contentDescriptionLabel = "+ Thêm nhanh",
+                                contentDescriptionLabel = tr("+ Thêm nhanh", "+ Quick add"),
                                 accent = true
                             ) {
                                 activeDrawer = QuickPanelDrawer.ADD_TODO
@@ -1020,7 +1076,7 @@ private fun FloatingQuickPanelCard(
 
                         if (todos.isEmpty()) {
                             Text(
-                                text = "Chưa có To-do nào đang mở.",
+                                text = tr("Chưa có To-do nào đang mở.", "No open tasks yet."),
                                 fontSize = 11.5.sp,
                                 color = WalletMuted,
                                 modifier = Modifier.padding(vertical = 2.dp)
@@ -1065,7 +1121,7 @@ private fun FloatingQuickPanelCard(
                                             val meta = buildList {
                                                 add(item.priority.badgeText)
                                                 item.dueLabel?.let { add(it) }
-                                                item.estimatedMinutes?.let { add("${it}p") }
+                                                item.estimatedMinutes?.let { add(AppTimeFormat.compactMinutes(it, appLocale)) }
                                             }.joinToString(" · ")
                                             FlowRow(
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1081,7 +1137,8 @@ private fun FloatingQuickPanelCard(
                                                     )
                                                 }
                                                 if (item.hasRiskWarning && !item.riskLabel.isNullOrBlank()) {
-                                                    val isOverdue = item.riskLabel.contains("Quá hạn", ignoreCase = true)
+                                                    val isOverdue = item.riskLabel.contains("Quá hạn", ignoreCase = true) ||
+                                                        item.riskLabel.contains("Overdue", ignoreCase = true)
                                                     Box(
                                                         modifier = Modifier
                                                             .clip(RoundedCornerShape(5.dp))
@@ -1128,25 +1185,25 @@ private fun FloatingQuickPanelCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             FloatingPillButton(
-                                label = "Lịch hôm nay",
+                                label = tr("Lịch hôm nay", "Today's schedule"),
                                 modifier = Modifier.weight(1f),
                                 centerContent = true
                             ) {
                                 activeDrawer = QuickPanelDrawer.SCHEDULE
                             }
                             FloatingPillButton(
-                                label = "✦ Gợi ý",
+                                label = tr("✦ Gợi ý", "✦ Insights"),
                                 modifier = Modifier.weight(1f),
                                 centerContent = true
                             ) {
                                 activeDrawer = QuickPanelDrawer.AI
                             }
                             if (todos.size > 4) {
-                                FloatingPillButton(label = "Mở hết ↗") {
+                                FloatingPillButton(label = tr("Mở hết ↗", "See all ↗")) {
                                     onOpenMainApp("tasks", false)
                                 }
                             } else {
-                                FloatingPillButton(label = "Mở app ↗") {
+                                FloatingPillButton(label = tr("Mở app ↗", "Open app ↗")) {
                                     onOpenMainApp("schedule", false)
                                 }
                             }
@@ -1159,7 +1216,7 @@ private fun FloatingQuickPanelCard(
                             horizontalArrangement = Arrangement.Start,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FloatingPillButton(label = "← Việc cần làm") {
+                            FloatingPillButton(label = tr("← Việc cần làm", "← Tasks")) {
                                 activeDrawer = QuickPanelDrawer.OVERVIEW
                             }
                         }
@@ -1185,7 +1242,17 @@ private fun FloatingQuickPanelCard(
                         OutlinedTextField(
                             value = quickTodoText,
                             onValueChange = { quickTodoText = it },
-                            placeholder = { Text("Ví dụ: Soạn báo cáo mai 15h 45p P1", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = {
+                                Text(
+                                    tr(
+                                        "Ví dụ: Soạn báo cáo mai 15h 45p P1",
+                                        "e.g., Write report tomorrow 3pm 45m P1"
+                                    ),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { submitQuickTodo() }),
@@ -1207,7 +1274,7 @@ private fun FloatingQuickPanelCard(
                                         .background(if (hasInput) WalletMint else WalletMintSoft)
                                         .semantics { contentDescription = "+" }
                                         .walletClickable(
-                                            onClickLabel = if (hasInput) "Thêm công việc" else "Bắt đầu nhập công việc"
+                                            onClickLabel = if (hasInput) tr("Thêm công việc", "Add task") else tr("Bắt đầu nhập công việc", "Start typing task")
                                         ) {
                                             submitQuickTodo()
                                         },
@@ -1234,23 +1301,24 @@ private fun FloatingQuickPanelCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FloatingPillButton(label = "← Việc cần làm") {
+                            FloatingPillButton(label = tr("← Việc cần làm", "← Tasks")) {
                                 activeDrawer = QuickPanelDrawer.OVERVIEW
                             }
-                            FloatingPillButton(label = "Mở lịch ↗", accent = true) {
+                            FloatingPillButton(label = tr("Mở lịch ↗", "Open schedule ↗"), accent = true) {
                                 onOpenMainApp("schedule", false)
                             }
                         }
+                        val freeRemStr = AppTimeFormat.compactMinutes(snapshot?.freeRemainingMinutes ?: 0, appLocale)
                         Text(
-                            text = snapshot?.nextFreeWindowLabel?.let { "Khoảng trống kế: $it" }
-                                ?: "Trống còn lại hôm nay: ${TimeRange.formatDuration(snapshot?.freeRemainingMinutes ?: 0)}",
+                            text = snapshot?.nextFreeWindowLabel?.let { tr("Khoảng trống kế: $it", "Next free slot: $it") }
+                                ?: tr("Trống còn lại hôm nay: $freeRemStr", "Free left today: $freeRemStr"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WalletMintAccent
                         )
                         if (timeline.isEmpty()) {
                             Text(
-                                text = "Chưa có hoạt động nào trên timeline hôm nay.",
+                                text = tr("Chưa có hoạt động nào trên timeline hôm nay.", "No timeline blocks recorded today."),
                                 fontSize = 12.sp,
                                 color = WalletMuted
                             )
@@ -1261,7 +1329,7 @@ private fun FloatingQuickPanelCard(
                                     color = if (blk.isPlanned) WalletWarningBg else WalletSoftNeutral,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .walletClickable("Mở lịch trình") {
+                                        .walletClickable(tr("Mở lịch trình", "Open schedule")) {
                                             onOpenMainApp("schedule", false)
                                         }
                                 ) {
@@ -1280,7 +1348,7 @@ private fun FloatingQuickPanelCard(
                                             modifier = Modifier.weight(1f)
                                         )
                                         Text(
-                                            text = if (blk.isPlanned) "Dự kiến" else "Thực tế",
+                                            text = if (blk.isPlanned) tr("Dự kiến", "Planned") else tr("Thực tế", "Actual"),
                                             fontSize = 10.sp,
                                             color = if (blk.isPlanned) WalletWarningText else WalletMintAccent,
                                             fontWeight = FontWeight.SemiBold
@@ -1292,7 +1360,7 @@ private fun FloatingQuickPanelCard(
                     }
 
                     QuickPanelDrawer.AI -> {
-                        FloatingPillButton(label = "← Việc cần làm") {
+                        FloatingPillButton(label = tr("← Việc cần làm", "← Tasks")) {
                             activeDrawer = QuickPanelDrawer.OVERVIEW
                         }
                         Surface(
@@ -1305,13 +1373,17 @@ private fun FloatingQuickPanelCard(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = if (snapshot?.isCloudAiInsight == true) "✦ Nhận xét từ Wally AI" else "⚡ Tổng hợp nhanh trên máy",
+                                    text = if (snapshot?.isCloudAiInsight == true) {
+                                        tr("✦ Nhận xét từ Wally AI", "✦ Wally AI insight")
+                                    } else {
+                                        tr("⚡ Tổng hợp nhanh trên máy", "⚡ Quick on-device summary")
+                                    },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = WalletMintAccent
                                 )
                                 Text(
-                                    text = snapshot?.wallyInsightText ?: "Đang tải trạng thái...",
+                                    text = snapshot?.wallyInsightText ?: tr("Đang tải trạng thái...", "Loading status..."),
                                     fontSize = 12.sp,
                                     color = WalletInk
                                 )
@@ -1322,7 +1394,7 @@ private fun FloatingQuickPanelCard(
                                     FloatingPillButton(label = "💬 Chat Wally", accent = true) {
                                         onSwitchMode(FloatingUiMode.CHAT)
                                     }
-                                    FloatingPillButton(label = "Mở AI To-do") {
+                                    FloatingPillButton(label = tr("Mở AI To-do", "Open AI To-do")) {
                                         onOpenMainApp("tasks", false)
                                     }
                                 }
@@ -1345,13 +1417,17 @@ private fun FloatingChatCard(
     onSwitchMode: (FloatingUiMode) -> Unit,
     onOpenMainApp: (tab: String, openChat: Boolean) -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val session = remember { WallyFloatingChatSession() }
     var snapshotData by remember { mutableStateOf<FloatingChatSnapshotData?>(null) }
 
-    val defaultGreeting = remember {
+    val defaultGreeting = remember(appLocale) {
         FloatingChatMsg(
             isUser = false,
-            text = "Chào bạn! Hỏi tôi về lịch hôm nay, việc cần ưu tiên hoặc xếp lịch gắn Tag (mọi ghi chép đều cần bạn xác nhận)."
+            text = appLocale.tr(
+                "Chào bạn! Hỏi tôi về lịch hôm nay, việc cần ưu tiên hoặc xếp lịch gắn Tag (mọi ghi chép đều cần bạn xác nhận).",
+                "Hi! Ask me about today's schedule, priorities, or tagged planning (every entry needs your confirmation)."
+            )
         )
     }
 
@@ -1400,15 +1476,17 @@ private fun FloatingChatCard(
                 FloatingChatMsg(
                     isUser = false,
                     text = persistedConv.clarificationQuestion,
-                    badge = "Cần làm rõ lịch",
+                    badge = appLocale.tr("Cần làm rõ lịch", "Needs schedule clarification"),
                     isClarification = true,
                     suggestions = persistedConv.clarificationSuggestions
                 )
             )
+        } else {
+            messages = listOf(defaultGreeting)
         }
     }
 
-    LaunchedEffect(hubVersion) {
+    LaunchedEffect(hubVersion, appLocale) {
         val fresh = runCatching { session.loadContextData(serviceContext) }.getOrNull()
         snapshotData = fresh
         if (!sending) {
@@ -1425,7 +1503,7 @@ private fun FloatingChatCard(
         lines = msg.text.lineSequence().drop(1).map { it.removePrefix("• ").trim() }.filter { it.isNotEmpty() }.toList(),
         timeText = LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
         isClarification = msg.isClarification,
-        label = msg.badge ?: if (msg.isUser) "Wally đã xem ✓✓" else null
+        label = msg.badge ?: if (msg.isUser) appLocale.tr("Wally đã xem ✓✓", "Seen by Wally ✓✓") else null
     )
 
     fun sendQuery(rawQuery: String) {
@@ -1524,8 +1602,9 @@ private fun FloatingChatCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (snapshot?.current != null && !isShortViewport) {
+                            val freeLabel = AppTimeFormat.compactMinutes(snapshot.freeRemainingMinutes, appLocale)
                             Text(
-                                text = "${snapshot.current.title} · Trống ${TimeRange.formatDuration(snapshot.freeRemainingMinutes)}",
+                                text = tr("${snapshot.current.title} · Trống $freeLabel", "${snapshot.current.title} · Free $freeLabel"),
                                 fontSize = 10.sp,
                                 color = WalletMuted,
                                 maxLines = 1,
@@ -1533,7 +1612,7 @@ private fun FloatingChatCard(
                             )
                         }
                     }
-                    FloatingPillButton(label = "Bảng nhanh") {
+                    FloatingPillButton(label = tr("Bảng nhanh", "Quick panel")) {
                         onSwitchMode(FloatingUiMode.QUICK_PANEL)
                     }
                     FloatingPillButton(label = "—") {
@@ -1549,7 +1628,11 @@ private fun FloatingChatCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("Hôm nay làm gì trước?", "Hôm nay đã ghi gì?", "Vừa học 30p").forEach { chip ->
+                listOf(
+                    tr("Hôm nay làm gì trước?", "What should I do first today?"),
+                    tr("Hôm nay đã ghi gì?", "What have I logged today?"),
+                    tr("Vừa học 30p", "Studied 30m")
+                ).forEach { chip ->
                     FloatingPillButton(label = chip) {
                         sendQuery(chip)
                     }
@@ -1593,7 +1676,7 @@ private fun FloatingChatCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End
                                 ) {
-                                    FloatingPillButton(label = "↶ Hoàn tác", danger = true) {
+                                    FloatingPillButton(label = tr("↶ Hoàn tác", "↶ Undo"), danger = true) {
                                         if (tagActionBusy) return@FloatingPillButton
                                         tagActionBusy = true
                                         scope.launch {
@@ -1652,7 +1735,7 @@ private fun FloatingChatCard(
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
-                                text = "Gắn Tag cho phiên đã lưu",
+                                text = tr("Gắn Tag cho phiên đã lưu", "Tag saved session"),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = WalletMintAccent
@@ -1664,7 +1747,7 @@ private fun FloatingChatCard(
                                 color = WalletInk
                             )
                             Text(
-                                text = "${assign.recordDateLocal} · ${assign.recordTimeLabel}\nTag: ${assign.previousTagName ?: "Chưa gắn"} → ${assign.newTagName ?: "Không gắn Tag"}",
+                                text = "${assign.recordDateLocal} · ${assign.recordTimeLabel}\nTag: ${assign.previousTagName ?: tr("Chưa gắn", "Untagged")} → ${assign.newTagName ?: tr("Không gắn Tag", "No Tag")}",
                                 fontSize = 10.5.sp,
                                 color = WalletMuted
                             )
@@ -1672,7 +1755,7 @@ private fun FloatingChatCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                FloatingPillButton(label = "✕ Bỏ") {
+                                FloatingPillButton(label = tr("✕ Bỏ", "✕ Dismiss")) {
                                     val nextAssigns = pendingTagAssignments.filterNot { it.id == assign.id }
                                     pendingTagAssignments = nextAssigns
                                     snapshotData?.let { data ->
@@ -1680,7 +1763,7 @@ private fun FloatingChatCard(
                                     }
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
-                                FloatingPillButton(label = "✓ Duyệt gắn Tag", accent = true) {
+                                FloatingPillButton(label = tr("✓ Duyệt gắn Tag", "✓ Apply Tag"), accent = true) {
                                     if (tagActionBusy) return@FloatingPillButton
                                     tagActionBusy = true
                                     scope.launch {
@@ -1737,7 +1820,7 @@ private fun FloatingChatCard(
                                     )
                                     Text(
                                         text = buildString {
-                                            append("${cat.displayName} · ${draft.dateLocal} · ${draft.durationMinutes}p")
+                                            append("${cat.localizedName(appLocale)} · ${draft.dateLocal} · ${AppTimeFormat.compactMinutes(draft.durationMinutes, appLocale)}")
                                             if (draft.startLocal.isNotBlank() && draft.endLocal.isNotBlank()) {
                                                 append(" (${draft.startLocal}–${draft.endLocal})")
                                             }
@@ -1754,7 +1837,7 @@ private fun FloatingChatCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 FloatingPillButton(
-                                    label = if (isTagOpen) "Đóng Tag" else (draftTag?.let { "🏷 ${it.name}" } ?: "+ Tag")
+                                    label = if (isTagOpen) tr("Đóng Tag", "Close Tag") else (draftTag?.let { "🏷 ${it.name}" } ?: "+ Tag")
                                 ) {
                                     expandedTagDraftId = if (isTagOpen) null else draft.id
                                 }
@@ -1773,7 +1856,7 @@ private fun FloatingChatCard(
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                                 FloatingPillButton(
-                                    label = if (confirmingDraftId == draft.id) "Đang lưu…" else "✓ Xác nhận",
+                                    label = if (confirmingDraftId == draft.id) tr("Đang lưu…", "Saving…") else tr("✓ Xác nhận", "✓ Confirm"),
                                     accent = true
                                 ) {
                                     if (confirmingDraftId != null) return@FloatingPillButton
@@ -1792,12 +1875,18 @@ private fun FloatingChatCard(
                                                     activeTimer = freshData.activeTimer ?: store.loadActiveTimer(),
                                                     readActiveTimer = { store.loadActiveTimer() },
                                                     nowEpochMs = System.currentTimeMillis(),
-                                                    zone = ZoneId.systemDefault()
+                                                    zone = ZoneId.systemDefault(),
+                                                    locale = freshData.locale
                                                 )
                                             } catch (e: kotlinx.coroutines.CancellationException) {
                                                 throw e
                                             } catch (_: Throwable) {
-                                                ConfirmResult.Aborted("Lỗi lưu cục bộ — vui lòng thử lại.")
+                                                ConfirmResult.Aborted(
+                                                    freshData.locale.tr(
+                                                        "Lỗi lưu cục bộ — vui lòng thử lại.",
+                                                        "Local save failed — please try again."
+                                                    )
+                                                )
                                             }
                                             val noticeMsg = when (res) {
                                                 is ConfirmResult.Committed -> {
@@ -1808,8 +1897,11 @@ private fun FloatingChatCard(
                                                     if (expandedTagDraftId == draft.id) expandedTagDraftId = null
                                                     val okMsg = FloatingChatMsg(
                                                         isUser = false,
-                                                        text = "✓ Đã ghi \"${draft.title}\" (${res.savedCount} mục).",
-                                                        badge = "Đã lưu"
+                                                        text = freshData.locale.tr(
+                                                            "✓ Đã ghi \"${draft.title}\" (${res.savedCount} mục).",
+                                                            "✓ Saved \"${draft.title}\" (${res.savedCount} item${if (res.savedCount == 1) "" else "s"})."
+                                                        ),
+                                                        badge = freshData.locale.tr("Đã lưu", "Saved")
                                                     )
                                                     session.persistSharedState(
                                                         context = serviceContext,
@@ -1822,14 +1914,20 @@ private fun FloatingChatCard(
                                                 }
                                                 is ConfirmResult.Aborted -> FloatingChatMsg(
                                                     isUser = false,
-                                                    text = "Lưu chưa thành công: ${res.message}\nĐề xuất \"${draft.title}\" vẫn được giữ nguyên (ngày/giờ/Tag) để bạn kiểm tra hoặc bấm ✓ Xác nhận lại.",
-                                                    badge = "Thử lại lưu",
+                                                    text = freshData.locale.tr(
+                                                        "Lưu chưa thành công: ${res.message}\nĐề xuất \"${draft.title}\" vẫn được giữ nguyên (ngày/giờ/Tag) để bạn kiểm tra hoặc bấm ✓ Xác nhận lại.",
+                                                        "Save aborted: ${res.message}\nProposal \"${draft.title}\" was kept unchanged (date/time/Tag) so you can review or tap ✓ Confirm again."
+                                                    ),
+                                                    badge = freshData.locale.tr("Thử lại lưu", "Retry save"),
                                                     isClarification = true
                                                 )
                                                 is ConfirmResult.Invalid -> FloatingChatMsg(
                                                     isUser = false,
-                                                    text = "Chưa thể lưu: ${res.message}\nĐề xuất \"${draft.title}\" vẫn được giữ nguyên — kiểm tra lại rồi bấm ✓ Xác nhận.",
-                                                    badge = "Kiểm tra lại",
+                                                    text = freshData.locale.tr(
+                                                        "Chưa thể lưu: ${res.message}\nĐề xuất \"${draft.title}\" vẫn được giữ nguyên — kiểm tra lại rồi bấm ✓ Xác nhận.",
+                                                        "Cannot save yet: ${res.message}\nProposal \"${draft.title}\" was kept intact — review and tap ✓ Confirm."
+                                                    ),
+                                                    badge = freshData.locale.tr("Kiểm tra lại", "Check details"),
                                                     isClarification = true
                                                 )
                                             }
@@ -1853,7 +1951,7 @@ private fun FloatingChatCard(
                                 ) {
                                     if (activeTags.isEmpty()) {
                                         Text(
-                                            text = "Chưa có Tag cá nhân.",
+                                            text = tr("Chưa có Tag cá nhân.", "No personal tags yet."),
                                             fontSize = 10.5.sp,
                                             color = WalletMuted
                                         )
@@ -1862,7 +1960,7 @@ private fun FloatingChatCard(
                                             OutlinedTextField(
                                                 value = tagSearchQuery,
                                                 onValueChange = { tagSearchQuery = it },
-                                                placeholder = { Text("Tìm Tag...", fontSize = 10.sp) },
+                                                placeholder = { Text(tr("Tìm Tag...", "Search tags..."), fontSize = 10.sp) },
                                                 singleLine = true,
                                                 modifier = Modifier.fillMaxWidth()
                                             )
@@ -1873,7 +1971,7 @@ private fun FloatingChatCard(
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             if (draft.tagId != null) {
-                                                FloatingPillButton(label = "Bỏ Tag", danger = true) {
+                                                FloatingPillButton(label = tr("Bỏ Tag", "Clear Tag"), danger = true) {
                                                     snapshotData?.let { data ->
                                                         val next = session.updateDraftTag(
                                                             pendingProposals, draft.id, null, data.tags, data.perms
@@ -1916,7 +2014,7 @@ private fun FloatingChatCard(
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("Nhắn Wally...", fontSize = 11.sp) },
+                    placeholder = { Text(tr("Nhắn Wally...", "Message Wally..."), fontSize = 11.sp) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = WalletInk,
@@ -1937,7 +2035,7 @@ private fun FloatingChatCard(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(if (sending) "..." else "Gửi", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (sending) "..." else tr("Gửi", "Send"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -1946,11 +2044,11 @@ private fun FloatingChatCard(
                 horizontalArrangement = Arrangement.End
             ) {
                 Text(
-                    text = "Mở Chat đầy đủ trong Time Wallet ↗",
+                    text = tr("Mở Chat đầy đủ trong Time Wallet ↗", "Open full Chat in Time Wallet ↗"),
                     fontSize = 11.sp,
                     color = WalletMintAccent,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.walletClickable("Mở trong app") {
+                    modifier = Modifier.walletClickable(tr("Mở trong app", "Open in app")) {
                         onOpenMainApp("schedule", true)
                     }
                 )

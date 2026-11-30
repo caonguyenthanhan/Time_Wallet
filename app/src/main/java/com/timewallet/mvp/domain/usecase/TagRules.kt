@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.LedgerRecord
 import com.timewallet.mvp.domain.model.Tag
 import com.timewallet.mvp.domain.model.TimeCategory
@@ -45,13 +46,32 @@ object TagRules {
 
     fun cleanName(name: String): String = collapseSpaces(name.trim())
 
-    fun checkName(raw: String, existing: List<Tag>, excludeId: String? = null): NameCheck {
+    fun checkName(
+        raw: String,
+        existing: List<Tag>,
+        excludeId: String? = null,
+        locale: AppLocale = AppLocale.VI
+    ): NameCheck {
         val clean = cleanName(raw)
-        if (clean.isEmpty()) return NameCheck.Invalid("Hãy nhập tên Tag.")
-        if (clean.length > MAX_NAME_LENGTH) return NameCheck.Invalid("Tên Tag tối đa $MAX_NAME_LENGTH ký tự.")
-        if (clean.any { it.isISOControl() }) return NameCheck.Invalid("Tên Tag có ký tự không hợp lệ.")
+        if (clean.isEmpty()) return NameCheck.Invalid(locale.tr("Hãy nhập tên Tag.", "Enter a Tag name."))
+        if (clean.length > MAX_NAME_LENGTH) {
+            return NameCheck.Invalid(
+                locale.tr(
+                    "Tên Tag tối đa $MAX_NAME_LENGTH ký tự.",
+                    "Tag name can be at most $MAX_NAME_LENGTH characters."
+                )
+            )
+        }
+        if (clean.any { it.isISOControl() }) {
+            return NameCheck.Invalid(
+                locale.tr(
+                    "Tên Tag có ký tự không hợp lệ.",
+                    "Tag name contains invalid characters."
+                )
+            )
+        }
         val key = nameKey(clean)
-        if (key.isEmpty()) return NameCheck.Invalid("Hãy nhập tên Tag.")
+        if (key.isEmpty()) return NameCheck.Invalid(locale.tr("Hãy nhập tên Tag.", "Enter a Tag name."))
         existing.firstOrNull { it.nameKey == key && it.id != excludeId }?.let { return NameCheck.Duplicate(it) }
         return NameCheck.Ok(clean, key)
     }

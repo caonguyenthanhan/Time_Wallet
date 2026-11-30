@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import org.json.JSONObject
 import java.net.URI
 import java.util.Locale
@@ -10,7 +11,12 @@ import java.util.Locale
  */
 enum class DistributionChannel(val storageKey: String, val labelVi: String) {
     GITHUB_DIRECT("github_direct", "GitHub Releases (Cài trực tiếp APK)"),
-    GOOGLE_PLAY("google_play", "Google Play (Play In-App Updates)")
+    GOOGLE_PLAY("google_play", "Google Play (Play In-App Updates)");
+
+    fun localizedLabel(locale: AppLocale): String = when (this) {
+        GITHUB_DIRECT -> locale.tr("GitHub Releases (Cài trực tiếp APK)", "GitHub Releases (Direct APK)")
+        GOOGLE_PLAY -> locale.tr("Google Play (Play In-App Updates)", "Google Play (Play In-App Updates)")
+    }
 }
 
 enum class UpdateCheckInterval(
@@ -23,6 +29,20 @@ enum class UpdateCheckInterval(
     BALANCED_12H("balanced_12h", "Bình thường (12 giờ/lần)", "12 giờ", 12L * 60L * 60_000L),
     MAINTENANCE_7D("maintenance_7d", "Bảo trì (7 ngày/lần)", "7 ngày", 7L * 24L * 60L * 60_000L),
     MONTHLY_30D("monthly_30d", "Ổn định (30 ngày/lần)", "30 ngày", 30L * 24L * 60L * 60_000L);
+
+    fun localizedLabel(locale: AppLocale): String = when (this) {
+        RAPID_1H -> locale.tr("Giai đoạn tối ưu (1 giờ/lần)", "Fast optimization (Every 1 hour)")
+        BALANCED_12H -> locale.tr("Bình thường (12 giờ/lần)", "Balanced (Every 12 hours)")
+        MAINTENANCE_7D -> locale.tr("Bảo trì (7 ngày/lần)", "Maintenance (Every 7 days)")
+        MONTHLY_30D -> locale.tr("Ổn định (30 ngày/lần)", "Stable (Every 30 days)")
+    }
+
+    fun localizedShortLabel(locale: AppLocale): String = when (this) {
+        RAPID_1H -> locale.tr("1 giờ", "1 hr")
+        BALANCED_12H -> locale.tr("12 giờ", "12 hrs")
+        MAINTENANCE_7D -> locale.tr("7 ngày", "7 days")
+        MONTHLY_30D -> locale.tr("30 ngày", "30 days")
+    }
 
     companion object {
         fun fromStorageKey(raw: String?): UpdateCheckInterval =
@@ -173,7 +193,8 @@ interface AppUpdateChannel {
 
     suspend fun checkForUpdate(
         currentVersionName: String,
-        currentVersionCode: Long
+        currentVersionCode: Long,
+        locale: AppLocale = AppLocale.VI
     ): UpdateCheckOutcome
 
     suspend fun prepareInstall(
@@ -183,7 +204,8 @@ interface AppUpdateChannel {
         currentVersionCode: Long,
         installedCertSha256: String?,
         verifier: LocalApkVerifier,
-        onProgress: (Int) -> Unit = {}
+        onProgress: (Int) -> Unit = {},
+        locale: AppLocale = AppLocale.VI
     ): UpdatePrepareOutcome
 }
 
@@ -317,7 +339,8 @@ object GitHubReleaseTrustPolicy {
         currentVersionName: String,
         currentVersionCode: Long,
         checkedAtMs: Long,
-        channel: DistributionChannel = DistributionChannel.GITHUB_DIRECT
+        channel: DistributionChannel = DistributionChannel.GITHUB_DIRECT,
+        locale: AppLocale = AppLocale.VI
     ): UpdateCheckOutcome {
         return try {
             val root = JSONObject(jsonBody)
@@ -326,7 +349,10 @@ object GitHubReleaseTrustPolicy {
             }
             val tagName = root.optString("tag_name", "").trim()
             val candidateSemver = SemanticVersion.parse(tagName)
-                ?: return UpdateCheckOutcome.Unavailable("Nhãn phiên bản phát hành không hợp lệ.", retryable = false)
+                ?: return UpdateCheckOutcome.Unavailable(
+                    locale.tr("Nhãn phiên bản phát hành không hợp lệ.", "Invalid release version tag."),
+                    retryable = false
+                )
 
             val currentSemver = SemanticVersion.parse(currentVersionName)
             val rawBody = root.optString("body", "").trim()
@@ -348,7 +374,10 @@ object GitHubReleaseTrustPolicy {
                 if (isTrustedHttpsUrl(it, ALLOWED_DOWNLOAD_HOSTS)) it else DEFAULT_RELEASES_PAGE_URL
             }
             val assetsArr = root.optJSONArray("assets")
-                ?: return UpdateCheckOutcome.Unavailable("Bản phát hành chưa đính kèm tệp APK.", retryable = false)
+                ?: return UpdateCheckOutcome.Unavailable(
+                    locale.tr("Bản phát hành chưa đính kèm tệp APK.", "Release has no APK attachment."),
+                    retryable = false
+                )
 
             data class AssetEntry(val name: String, val url: String, val size: Long)
             val assets = buildList {
@@ -367,25 +396,40 @@ object GitHubReleaseTrustPolicy {
             }
             val apkAsset = apkAssets.firstOrNull { it.name.contains("release", ignoreCase = true) }
                 ?: apkAssets.firstOrNull()
-                ?: return UpdateCheckOutcome.Unavailable("Bản phát hành mới chưa có APK release hợp lệ.", retryable = false)
+                ?: return UpdateCheckOutcome.Unavailable(
+                    locale.tr("Bản phát hành mới chưa có APK release hợp lệ.", "New release has no valid release APK."),
+                    retryable = false
+                )
 
             if (!isTrustedHttpsUrl(apkAsset.url, ALLOWED_DOWNLOAD_HOSTS)) {
-                return UpdateCheckOutcome.Unavailable("Nguồn tải APK không thuộc máy chủ GitHub đáng tin cậy.", retryable = false)
+                return UpdateCheckOutcome.Unavailable(
+                    locale.tr("Nguồn tải APK không thuộc máy chủ GitHub đáng tin cậy.", "APK download URL is not on a trusted GitHub host."),
+                    retryable = false
+                )
             }
             if (apkAsset.size <= 0L || apkAsset.size > MAX_APK_BYTES) {
-                return UpdateCheckOutcome.Unavailable("Kích thước tệp APK vượt giới hạn an toàn.", retryable = false)
+                return UpdateCheckOutcome.Unavailable(
+                    locale.tr("Kích thước tệp APK vượt giới hạn an toàn.", "APK file size exceeds the safety limit."),
+                    retryable = false
+                )
             }
 
             val shaAsset = assets.firstOrNull {
                 it.name.equals("${apkAsset.name}.sha256", ignoreCase = true)
             } ?: assets.filter { it.name.endsWith(".sha256", ignoreCase = true) }.singleOrNull()
-                ?: return UpdateCheckOutcome.Unavailable("Thiếu tệp kiểm tra toàn vẹn (.sha256) đi kèm APK.", retryable = false)
+                ?: return UpdateCheckOutcome.Unavailable(
+                    locale.tr("Thiếu tệp kiểm tra toàn vẹn (.sha256) đi kèm APK.", "Missing .sha256 checksum file alongside the APK."),
+                    retryable = false
+                )
 
             if (!isTrustedHttpsUrl(shaAsset.url, ALLOWED_DOWNLOAD_HOSTS)) {
-                return UpdateCheckOutcome.Unavailable("Nguồn tệp checksum không thuộc máy chủ GitHub đáng tin cậy.", retryable = false)
+                return UpdateCheckOutcome.Unavailable(
+                    locale.tr("Nguồn tệp checksum không thuộc máy chủ GitHub đáng tin cậy.", "Checksum URL is not on a trusted GitHub host."),
+                    retryable = false
+                )
             }
 
-            val cleanNotes = summarizeReleaseNotes(rawBody)
+            val cleanNotes = summarizeReleaseNotes(rawBody, locale)
             UpdateCheckOutcome.Available(
                 candidate = VerifiedReleaseCandidate(
                     tagName = tagName,
@@ -403,7 +447,10 @@ object GitHubReleaseTrustPolicy {
                 channel = channel
             )
         } catch (_: Exception) {
-            UpdateCheckOutcome.Unavailable("Không đọc được thông tin phiên bản từ GitHub Releases.", retryable = true)
+            UpdateCheckOutcome.Unavailable(
+                locale.tr("Không đọc được thông tin phiên bản từ GitHub Releases.", "Could not read release info from GitHub Releases."),
+                retryable = true
+            )
         }
     }
 
@@ -468,7 +515,7 @@ object GitHubReleaseTrustPolicy {
         }
     }
 
-    fun summarizeReleaseNotes(rawBody: String): String {
+    fun summarizeReleaseNotes(rawBody: String, locale: AppLocale = AppLocale.VI): String {
         val compact = formatCompactReleaseNotes(rawBody, maxLines = 8)
             .joinToString("\n") { item ->
                 when {
@@ -477,7 +524,12 @@ object GitHubReleaseTrustPolicy {
                     else -> item.text
                 }
             }
-        return compact.ifBlank { "Cập nhật cải tiến độ ổn định và trải nghiệm." }.take(900)
+        return compact.ifBlank {
+            locale.tr(
+                "Cập nhật cải tiến độ ổn định và trải nghiệm.",
+                "Stability and experience improvements."
+            )
+        }.take(900)
     }
 
     /**
@@ -495,38 +547,54 @@ object GitHubReleaseTrustPolicy {
         installedCertSha256: String?,
         computedApkSha256: String,
         expectedSha256: String,
-        trustedCerts: Set<String> = DEFAULT_TRUSTED_CERTS
+        trustedCerts: Set<String> = DEFAULT_TRUSTED_CERTS,
+        locale: AppLocale = AppLocale.VI
     ): ArchiveTrustDecision {
         val cleanComputed = computedApkSha256.trim().lowercase(Locale.US)
         val cleanExpected = expectedSha256.trim().lowercase(Locale.US)
         if (!isHex64(cleanComputed) || !isHex64(cleanExpected) || cleanComputed != cleanExpected) {
             return ArchiveTrustDecision.Rejected(
-                reasonVi = "Mã kiểm tra SHA-256 của APK không khớp với tệp tham chiếu trên GitHub.",
+                reasonVi = locale.tr(
+                    "Mã kiểm tra SHA-256 của APK không khớp với tệp tham chiếu trên GitHub.",
+                    "APK SHA-256 checksum does not match the reference file on GitHub."
+                ),
                 securityFailure = true
             )
         }
         if (meta == null) {
             return ArchiveTrustDecision.Rejected(
-                reasonVi = "Không đọc được cấu trúc gói APK đã tải (gói lỗi hoặc không hoàn chỉnh).",
+                reasonVi = locale.tr(
+                    "Không đọc được cấu trúc gói APK đã tải (gói lỗi hoặc không hoàn chỉnh).",
+                    "Could not parse the downloaded APK archive (corrupted or incomplete)."
+                ),
                 securityFailure = true
             )
         }
         if (meta.packageName != expectedAppId) {
             return ArchiveTrustDecision.Rejected(
-                reasonVi = "Gói APK mang mã định danh (${meta.packageName}) không khớp với $expectedAppId.",
+                reasonVi = locale.tr(
+                    "Gói APK mang mã định danh (${meta.packageName}) không khớp với $expectedAppId.",
+                    "APK package ID (${meta.packageName}) does not match $expectedAppId."
+                ),
                 securityFailure = true
             )
         }
         if (meta.versionCode <= currentVersionCode) {
             return ArchiveTrustDecision.Rejected(
-                reasonVi = "Phiên bản APK tải về (versionCode ${meta.versionCode}) không cao hơn bản hiện tại ($currentVersionCode).",
+                reasonVi = locale.tr(
+                    "Phiên bản APK tải về (versionCode ${meta.versionCode}) không cao hơn bản hiện tại ($currentVersionCode).",
+                    "Downloaded APK (versionCode ${meta.versionCode}) is not newer than installed version ($currentVersionCode)."
+                ),
                 securityFailure = true
             )
         }
         val archiveCerts = meta.certSha256List.map { it.trim().lowercase(Locale.US) }.filter { isHex64(it) }.toSet()
         if (archiveCerts.isEmpty()) {
             return ArchiveTrustDecision.Rejected(
-                reasonVi = "APK không có chữ ký số hợp lệ để xác thực nguồn phát hành.",
+                reasonVi = locale.tr(
+                    "APK không có chữ ký số hợp lệ để xác thực nguồn phát hành.",
+                    "APK has no valid signing certificate to verify its publisher."
+                ),
                 securityFailure = true
             )
         }
@@ -539,7 +607,10 @@ object GitHubReleaseTrustPolicy {
         // (ngăn kịch bản đánh tráo đồng thời APK + .sha256 bằng khóa ký lạ).
         if (normalizedTrusted.isNotEmpty() && !matchesTrusted) {
             return ArchiveTrustDecision.Rejected(
-                reasonVi = "Chữ ký số của APK không khớp chứng thư phát hành đáng tin cậy của Time Wallet.",
+                reasonVi = locale.tr(
+                    "Chữ ký số của APK không khớp chứng thư phát hành đáng tin cậy của Time Wallet.",
+                    "APK signing certificate does not match Time Wallet's trusted release certificate."
+                ),
                 securityFailure = true
             )
         }

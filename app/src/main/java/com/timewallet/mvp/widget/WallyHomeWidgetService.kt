@@ -5,7 +5,10 @@ import android.content.Intent
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import com.timewallet.mvp.R
+import com.timewallet.mvp.data.local.TimerAndSettingsStore
 import com.timewallet.mvp.data.local.WallyActionController
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.usecase.TodoItemSnapshot
 import kotlinx.coroutines.runBlocking
 
@@ -20,6 +23,7 @@ private class WallyTodoRemoteViewsFactory(
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var items: List<TodoItemSnapshot> = emptyList()
+    private var currentLocale: AppLocale = AppLocale.VI
 
     override fun onCreate() {
         loadItems()
@@ -30,6 +34,7 @@ private class WallyTodoRemoteViewsFactory(
     }
 
     private fun loadItems() {
+        currentLocale = runCatching { TimerAndSettingsStore.resolveAppLocale(context) }.getOrDefault(AppLocale.VI)
         items = runCatching {
             runBlocking {
                 WallyActionController.loadHubSnapshot(context).todoItems.take(12)
@@ -54,7 +59,7 @@ private class WallyTodoRemoteViewsFactory(
         val metaParts = buildList {
             add(item.priority.badgeText)
             item.dueLabel?.let { add(it) }
-            item.estimatedMinutes?.let { add("${it}p") }
+            item.estimatedMinutes?.let { add(AppTimeFormat.compactMinutes(it, currentLocale)) }
             if (item.hasRiskWarning && !item.riskLabel.isNullOrBlank()) {
                 add("⚠ ${item.riskLabel}")
             }

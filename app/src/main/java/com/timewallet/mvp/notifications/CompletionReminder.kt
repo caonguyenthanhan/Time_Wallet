@@ -77,16 +77,18 @@ object CompletionNotificationHelper {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                val ch = NotificationChannel(
-                    CHANNEL_ID,
-                    "Nhắc xác nhận hoạt động",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "Thông báo khi hoạt động dự kiến hoặc đang diễn ra tới giờ kết thúc."
-                }
-                nm.createNotificationChannel(ch)
+            val locale = TimerAndSettingsStore.resolveAppLocale(context)
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                locale.tr("Nhắc xác nhận hoạt động", "Activity confirmation reminders"),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = locale.tr(
+                    "Thông báo khi hoạt động dự kiến hoặc đang diễn ra tới giờ kết thúc.",
+                    "Alerts when a planned or ongoing activity reaches its end time."
+                )
             }
+            nm.createNotificationChannel(ch)
         }
     }
 
@@ -105,6 +107,7 @@ object CompletionNotificationHelper {
             return
         }
         ensureChannel(context)
+        val locale = TimerAndSettingsStore.resolveAppLocale(context)
         val zone = runCatching { ZoneId.of(record.timezone) }.getOrDefault(ZoneId.systemDefault())
         val hm = DateTimeFormatter.ofPattern("HH:mm")
         val rangeText = if (record.startedAt != null && record.endedAt != null) {
@@ -128,8 +131,18 @@ object CompletionNotificationHelper {
 
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_action_notify_default)
-            .setContentTitle("Đã tới giờ kết thúc: ${record.title}")
-            .setContentText("${rangeText}Chạm để xác nhận hoàn thành, điều chỉnh, gián đoạn hoặc hủy.")
+            .setContentTitle(
+                locale.tr(
+                    "Đã tới giờ kết thúc: ${record.title}",
+                    "Activity ended: ${record.title}"
+                )
+            )
+            .setContentText(
+                locale.tr(
+                    "${rangeText}Chạm để xác nhận hoàn thành, điều chỉnh, gián đoạn hoặc hủy.",
+                    "${rangeText}Tap to complete, adjust, end early, or cancel."
+                )
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(tapPi)
@@ -180,17 +193,19 @@ object FocusPinNotificationManager {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (nm.getNotificationChannel(FOCUS_CHANNEL_ID) == null) {
-                val ch = NotificationChannel(
-                    FOCUS_CHANNEL_ID,
-                    "Ghim tập trung hiện tại",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Thông báo ghim nhắc nhẹ hoạt động hiện tại theo kế hoạch hoặc gợi ý từ lịch sử."
-                    setShowBadge(false)
-                }
-                nm.createNotificationChannel(ch)
+            val locale = TimerAndSettingsStore.resolveAppLocale(context)
+            val ch = NotificationChannel(
+                FOCUS_CHANNEL_ID,
+                locale.tr("Ghim tập trung hiện tại", "Pinned current focus"),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = locale.tr(
+                    "Thông báo ghim nhắc nhẹ hoạt động hiện tại theo kế hoạch hoặc gợi ý từ lịch sử.",
+                    "Ongoing notification showing your current planned activity or history-based focus suggestion."
+                )
+                setShowBadge(false)
             }
+            nm.createNotificationChannel(ch)
         }
     }
 
@@ -240,11 +255,13 @@ object FocusPinNotificationManager {
             return null
         }
 
+        val locale = TimerAndSettingsStore.resolveAppLocale(appContext)
         val state = FocusPinPolicy.resolve(
             records = records,
             activeTimer = activeTimer,
             nowEpochMs = nowEpochMs,
-            zoneId = ZoneId.systemDefault()
+            zoneId = ZoneId.systemDefault(),
+            locale = locale
         )
 
         val am = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
@@ -296,9 +313,9 @@ object FocusPinNotificationManager {
             .setContentIntent(tapPi)
 
         if (activeTimer == null && !state.suggestedTitle.isNullOrBlank()) {
-            builder.addAction(0, "Mở Đồng hồ", tapPi)
+            builder.addAction(0, locale.tr("Mở Đồng hồ", "Open Timer"), tapPi)
         }
-        builder.addAction(0, "Bỏ ghim", unpinPendingIntent(appContext))
+        builder.addAction(0, locale.tr("Bỏ ghim", "Unpin"), unpinPendingIntent(appContext))
 
         try {
             NotificationManagerCompat.from(appContext).notify(FOCUS_NOTIFICATION_ID, builder.build())

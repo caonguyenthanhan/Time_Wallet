@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.ConfirmationState
 import com.timewallet.mvp.domain.model.LedgerRecord
@@ -17,7 +19,14 @@ enum class ScheduleViewMode(val label: String) {
     DAY("Ngày"),
     THREE_DAYS("3 ngày"),
     WEEK("Tuần"),
-    MONTH("Tháng")
+    MONTH("Tháng");
+
+    fun localizedLabel(locale: AppLocale): String = when (this) {
+        DAY -> locale.tr("Ngày", "Day")
+        THREE_DAYS -> locale.tr("3 ngày", "3 days")
+        WEEK -> locale.tr("Tuần", "Week")
+        MONTH -> locale.tr("Tháng", "Month")
+    }
 }
 
 /**
@@ -31,7 +40,14 @@ enum class ScheduleBlockVisualState(val labelVi: String) {
     COMPLETED("Đã thực hiện"),
     PLANNED("Dự kiến"),
     ACTIVE("Đang diễn ra"),
-    UNCONFIRMED("Chưa xác nhận")
+    UNCONFIRMED("Chưa xác nhận");
+
+    fun localizedLabel(locale: AppLocale): String = when (this) {
+        COMPLETED -> locale.tr("Đã thực hiện", "Completed")
+        PLANNED -> locale.tr("Dự kiến", "Planned")
+        ACTIVE -> locale.tr("Đang diễn ra", "In progress")
+        UNCONFIRMED -> locale.tr("Chưa xác nhận", "Unconfirmed")
+    }
 }
 
 data class ScheduleGridBlock(
@@ -96,11 +112,16 @@ data class ScheduleConflictCheck(
     val primaryConflict: ScheduleGridBlock?
         get() = hardConflicts.firstOrNull() ?: planConflicts.firstOrNull()
 
-    fun summaryVi(): String {
+    fun summaryVi(locale: AppLocale = AppLocale.VI): String {
         val hit = primaryConflict ?: return ""
         val endLabel = if (hit.endMinute >= 1440) "24:00" else TimeRange.formatHm(hit.endMinute)
-        val kind = if (hardConflicts.isNotEmpty()) "Trùng hoạt động thực tế" else "Trùng kế hoạch dự kiến"
-        return "$kind với \"${hit.title}\" (${TimeRange.formatHm(hit.startMinute)}–$endLabel)"
+        val kind = if (hardConflicts.isNotEmpty()) {
+            locale.tr("Trùng hoạt động thực tế", "Overlaps actual activity")
+        } else {
+            locale.tr("Trùng kế hoạch dự kiến", "Overlaps planned item")
+        }
+        val withWord = locale.tr("với", "with")
+        return "$kind $withWord \"${hit.title}\" (${TimeRange.formatHm(hit.startMinute)}–$endLabel)"
     }
 }
 
@@ -164,7 +185,8 @@ object ScheduleGridEngine {
         nowEpochMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
         categoryFilter: String? = null,
-        searchQuery: String = ""
+        searchQuery: String = "",
+        locale: AppLocale = AppLocale.VI
     ): DayScheduleModel {
         val dateStr = date.toString()
         val todayStr = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate().toString()
@@ -176,6 +198,7 @@ object ScheduleGridEngine {
             if (!categoryFilter.isNullOrBlank() && category.key != categoryFilter) return false
             if (normalizedQuery.isNotEmpty() &&
                 !title.lowercase().contains(normalizedQuery) &&
+                !category.localizedName(locale).lowercase().contains(normalizedQuery) &&
                 !category.displayName.lowercase().contains(normalizedQuery)
             ) {
                 return false
@@ -217,7 +240,7 @@ object ScheduleGridEngine {
                         else -> Instant.ofEpochMilli(end).atZone(recordZone).format(hmFmt)
                     }
 
-                    val comparison = buildPlanComparisonText(record, visualState)
+                    val comparison = buildPlanComparisonText(record, visualState, locale)
                     val totalMins = ((end - start + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
 
                     rawBlocks += ScheduleGridBlock(
@@ -277,7 +300,7 @@ object ScheduleGridEngine {
             val tStart = activeTimer.startedAtEpochMs
             val tEnd = max(nowEpochMs, tStart + 60_000L)
             val tCategory = TimeCategory.fromKeyOrDefault(activeTimer.categoryKey)
-            val tTitle = activeTimer.title.ifBlank { tCategory.displayName }
+            val tTitle = activeTimer.title.ifBlank { tCategory.localizedName(locale) }
             if (matchesFilter(tTitle, tCategory) && tStart < dayEndMs && tEnd > dayStartMs) {
                 val clipStart = max(tStart, dayStartMs)
                 val clipEnd = min(tEnd, dayEndMs)
@@ -329,7 +352,8 @@ object ScheduleGridEngine {
         nowEpochMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
         categoryFilter: String? = null,
-        searchQuery: String = ""
+        searchQuery: String = "",
+        locale: AppLocale = AppLocale.VI
     ): List<DayScheduleModel> = (0 until dayCount.coerceAtLeast(1)).map { offset ->
         buildDayScheduleModel(
             date = startDate.plusDays(offset.toLong()),
@@ -338,7 +362,8 @@ object ScheduleGridEngine {
             nowEpochMs = nowEpochMs,
             zone = zone,
             categoryFilter = categoryFilter,
-            searchQuery = searchQuery
+            searchQuery = searchQuery,
+            locale = locale
         )
     }
 
@@ -349,7 +374,8 @@ object ScheduleGridEngine {
         nowEpochMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
         categoryFilter: String? = null,
-        searchQuery: String = ""
+        searchQuery: String = "",
+        locale: AppLocale = AppLocale.VI
     ): List<MonthDayCell> {
         val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
         val firstOfMonth = yearMonth.atDay(1)
@@ -365,7 +391,8 @@ object ScheduleGridEngine {
                 nowEpochMs = nowEpochMs,
                 zone = zone,
                 categoryFilter = categoryFilter,
-                searchQuery = searchQuery
+                searchQuery = searchQuery,
+                locale = locale
             )
             val cats = (dayModel.timedBlocks.map { it.category } + dayModel.untimedRecords.map { it.category })
                 .distinct()
@@ -690,9 +717,13 @@ object ScheduleGridEngine {
     fun formatHmEnd(endMinute: Int): String =
         if (endMinute >= 1440) "24:00" else TimeRange.formatHm(endMinute.coerceIn(1, 1439))
 
-    fun formatHmWindow(startMinute: Int, endMinute: Int): String {
+    fun formatHmWindow(
+        startMinute: Int,
+        endMinute: Int,
+        locale: AppLocale = AppLocale.VI
+    ): String {
         val dur = (endMinute - startMinute).coerceAtLeast(1)
-        return "${TimeRange.formatHm(startMinute.coerceIn(0, 1439))}–${formatHmEnd(endMinute)} · ${TimeRange.formatDuration(dur)}"
+        return "${TimeRange.formatHm(startMinute.coerceIn(0, 1439))}–${formatHmEnd(endMinute)} · ${AppTimeFormat.compactMinutes(dur, locale)}"
     }
 
     /**
@@ -765,13 +796,20 @@ object ScheduleGridEngine {
         return result
     }
 
-    fun summarizeSelectedSlotGroups(groups: List<SelectedSlotGroup>): String {
+    fun summarizeSelectedSlotGroups(
+        groups: List<SelectedSlotGroup>,
+        locale: AppLocale = AppLocale.VI
+    ): String {
         if (groups.isEmpty()) return ""
         val totalMinutes = groups.sumOf { it.durationMinutes }
         val preview = groups.take(2).joinToString(", ") { "${it.startHm}–${if (it.endMinute >= 1440) "24:00" else TimeRange.formatHm(it.endMinute)}" }
         val extra = if (groups.size > 2) " +${groups.size - 2}" else ""
-        val kindLabel = if (groups.size == 1) "1 sự kiện" else "${groups.size} khoảng rời"
-        return "$kindLabel · $preview$extra (${TimeRange.formatDuration(totalMinutes)})"
+        val kindLabel = if (groups.size == 1) {
+            locale.tr("1 sự kiện", "1 block")
+        } else {
+            locale.tr("${groups.size} khoảng rời", "${groups.size} blocks")
+        }
+        return "$kindLabel · $preview$extra (${AppTimeFormat.compactMinutes(totalMinutes, locale)})"
     }
 
     private fun stateOrder(state: ScheduleBlockVisualState): Int = when (state) {
@@ -783,7 +821,8 @@ object ScheduleGridEngine {
 
     private fun buildPlanComparisonText(
         record: LedgerRecord,
-        visualState: ScheduleBlockVisualState
+        visualState: ScheduleBlockVisualState,
+        locale: AppLocale = AppLocale.VI
     ): String? {
         if (visualState != ScheduleBlockVisualState.COMPLETED && visualState != ScheduleBlockVisualState.ACTIVE) return null
         val planSecs = record.plannedDurationSeconds ?: return null
@@ -792,6 +831,9 @@ object ScheduleGridEngine {
         val diff = actualMins - planMins
         if (kotlin.math.abs(diff) < 1) return null
         val sign = if (diff > 0) "+" else ""
-        return "KH ${TimeRange.formatDuration(planMins)} → TT ${TimeRange.formatDuration(actualMins)} ($sign${diff}p)"
+        val planTag = locale.tr("KH", "Plan")
+        val actualTag = locale.tr("TT", "Act")
+        val mSuffix = AppTimeFormat.minuteSuffix(locale)
+        return "$planTag ${AppTimeFormat.compactMinutes(planMins, locale)} → $actualTag ${AppTimeFormat.compactMinutes(actualMins, locale)} ($sign${diff}$mSuffix)"
     }
 }

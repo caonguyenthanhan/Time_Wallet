@@ -20,7 +20,7 @@ class V1011UiPolishContractTest {
     fun `Wally has a send button, not the old Tach de xuat form button, and the cancel path stays reachable`() {
         val chat = src("ChatScreen.kt")
         assertFalse("nút cũ phải biến mất", chat.contains("Tách đề xuất"))
-        assertTrue(chat.contains("contentDescription = \"Gửi cho Wally\""))
+        assertTrue(chat.contains("contentDescription = appLocale.tr(\"Gửi cho Wally\", \"Send to Wally\")"))
         // đường hủy khi đang phân tích vẫn nằm trong giao diện (nút dừng và nút Hủy trong bong bóng)
         assertTrue(chat.contains("onClick = onCancelAnalysis"))
         assertTrue(chat.contains("enabled = !isAnalyzing || GuardHealth.isCancelCommand(chatInputText)"))
@@ -80,7 +80,7 @@ class V1011UiPolishContractTest {
         // xúc xắc mở qua BottomSheet thay vì chiếm diện tích chính; giải thích thuật toán nằm trong InfoToggle
         assertTrue(t.contains("var showDiceSheet by remember"))
         assertTrue(t.contains("ModalBottomSheet("))
-        assertTrue(t.contains("InfoToggle(label = \"Cách xúc xắc hoạt động\")"))
+        assertTrue(t.contains("InfoToggle(label = tr(\"Cách xúc xắc hoạt động\", \"How Focus Dice works\"))"))
         assertFalse("không còn thuật ngữ kỹ thuật trên màn hình chính", t.contains("(MEASURED)") || t.contains("RPE"))
     }
 
@@ -122,7 +122,7 @@ class V1011UiPolishContractTest {
         val c = src("ComponentsAndDialogs.kt")
         assertTrue(c.contains("GlyphIcon(glyph = tab.glyph()"))
         assertTrue(c.contains("role = Role.Tab"))
-        assertTrue(c.contains("contentDescription = \"Tab \${tab.label}\""))
+        assertTrue(c.contains("contentDescription = \"Tab \$tabLabel\""))
         val kit = src("UiKit.kt")
         assertTrue(kit.contains("fontScale > 1.15f"))      // chú giải donut tự xuống dưới khi chữ lớn/màn hẹp
         assertTrue(kit.contains("fun Modifier.walletClickable("))
@@ -183,7 +183,7 @@ class V1011UiPolishContractTest {
         // chip tóm tắt của thẻ đề xuất nằm trong FlowRow
         val chat = src("ChatScreen.kt")
         val card = chat.substring(chat.indexOf("private fun CompactProposalBatchCard("))
-        assertTrue(card.indexOf("FlowRow(") in 0 until card.indexOf("Có giờ: "))
+        assertTrue(card.indexOf("FlowRow(") in 0 until card.indexOf("tr(\"Có giờ\", \"Timed\")"))
     }
 
     @Test

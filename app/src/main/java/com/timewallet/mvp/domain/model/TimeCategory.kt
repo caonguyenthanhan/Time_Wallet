@@ -1,5 +1,7 @@
 package com.timewallet.mvp.domain.model
 
+import com.timewallet.mvp.domain.i18n.AppLocale
+
 enum class TimeCategory(
     val key: String,
     val displayName: String,
@@ -15,6 +17,22 @@ enum class TimeCategory(
     FUN("fun", "Giải trí", "🎧", 0xFFEC9863L),
     SLEEP("sleep", "Ngủ", "🌙", 0xFF8197AAL),
     OTHER("other", "Khác", "◌", 0xFF97A5A0L);
+
+    fun localizedName(locale: AppLocale = AppLocale.VI): String = if (locale == AppLocale.VI) {
+        displayName
+    } else {
+        when (this) {
+            WORK -> "Work"
+            LEARN -> "Learning"
+            HEALTH -> "Exercise"
+            LIFE -> "Daily life"
+            REST -> "Rest"
+            SOCIAL -> "Social"
+            FUN -> "Entertainment"
+            SLEEP -> "Sleep"
+            OTHER -> "Other"
+        }
+    }
 
     companion object {
         fun fromKeyOrNull(key: String?): TimeCategory? {

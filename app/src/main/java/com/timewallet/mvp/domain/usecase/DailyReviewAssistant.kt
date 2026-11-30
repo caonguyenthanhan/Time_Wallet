@@ -1,5 +1,6 @@
 package com.timewallet.mvp.domain.usecase
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActiveTimerSession
 import com.timewallet.mvp.domain.model.ActivityReviewNote
 import com.timewallet.mvp.domain.model.BudgetPeriod
@@ -140,7 +141,8 @@ object DailyReviewAssistant {
         savedReview: DailyReviewRecord?,
         zoneId: ZoneId = ZoneId.systemDefault(),
         nowEpochMs: Long = System.currentTimeMillis(),
-        activeTimer: ActiveTimerSession? = null
+        activeTimer: ActiveTimerSession? = null,
+        locale: AppLocale = AppLocale.VI
     ): DailyReviewSnapshot {
         val todayLocalStr = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate().toString()
         val dayStats = LedgerAnalyticsCalculator.computeDayStats(
@@ -187,14 +189,16 @@ object DailyReviewAssistant {
             dayStats = dayStats,
             completedActivities = completedActivities,
             budgetProgressList = budgetProgressList,
-            notesMap = notesMap
+            notesMap = notesMap,
+            locale = locale
         )
 
         val questions = generateReflectionQuestions(
             dateLocal = dateLocal,
             dayStats = dayStats,
             completedActivities = completedActivities,
-            budgetProgressList = budgetProgressList
+            budgetProgressList = budgetProgressList,
+            locale = locale
         )
 
         return DailyReviewSnapshot(
@@ -218,19 +222,27 @@ object DailyReviewAssistant {
         dayStats: DayLedgerStats,
         completedActivities: List<LedgerRecord>,
         budgetProgressList: List<TimeBudgetProgress>,
-        notesMap: Map<String, ActivityReviewNote> = emptyMap()
+        notesMap: Map<String, ActivityReviewNote> = emptyMap(),
+        locale: AppLocale = AppLocale.VI
     ): String {
-        val timedStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.timedSeconds)
-        val untimedStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.untimedSeconds)
-        val untrackedStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.untrackedPastSeconds)
+        val timedStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.timedSeconds, locale)
+        val untimedStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.untimedSeconds, locale)
+        val untrackedStr = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.untrackedPastSeconds, locale)
 
         if (completedActivities.isEmpty() && dayStats.timedSeconds == 0L && dayStats.untimedSeconds == 0L) {
+            val plannedDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.plannedSeconds, locale)
             val plannedNote = if (dayStats.plannedSeconds > 0L) {
-                " Có ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.plannedSeconds)} dự kiến (không tính vào thực tế)."
+                locale.tr(
+                    " Có $plannedDur dự kiến (không tính vào thực tế).",
+                    " $plannedDur planned (excluded from actuals)."
+                )
             } else {
                 ""
             }
-            return "Ngày $dateLocal: Chưa có hoạt động hoàn thành nào được ghi nhận trong Sổ cái (0h có mốc giờ, 0h chưa gắn giờ; chưa ghi nhận quá khứ: $untrackedStr).$plannedNote"
+            return locale.tr(
+                "Ngày $dateLocal: Chưa có hoạt động hoàn thành nào được ghi nhận trong Sổ cái (0h có mốc giờ, 0h chưa gắn giờ; chưa ghi nhận quá khứ: $untrackedStr).$plannedNote",
+                "Date $dateLocal: No completed activities logged yet (0h timed, 0h untimed; untracked past: $untrackedStr).$plannedNote"
+            )
         }
 
         val titlesPreview = completedActivities
@@ -245,19 +257,45 @@ object DailyReviewAssistant {
         }
 
         return buildString {
-            append("Ngày $dateLocal: Đã ghi nhận $timedStr có mốc giờ, $untimedStr chưa gắn giờ (tách riêng) và $untrackedStr chưa ghi nhận trong quá khứ.")
+            append(
+                locale.tr(
+                    "Ngày $dateLocal: Đã ghi nhận $timedStr có mốc giờ, $untimedStr chưa gắn giờ (tách riêng) và $untrackedStr chưa ghi nhận trong quá khứ.",
+                    "Date $dateLocal: Logged $timedStr timed, $untimedStr untimed (kept separate), and $untrackedStr untracked in the past."
+                )
+            )
             if (titlesPreview.isNotBlank()) {
-                append(" Hoạt động đã hoàn thành (${completedActivities.size}): $titlesPreview.")
+                append(
+                    locale.tr(
+                        " Hoạt động đã hoàn thành (${completedActivities.size}): $titlesPreview.",
+                        " Completed (${completedActivities.size}): $titlesPreview."
+                    )
+                )
             }
             if (dayStats.plannedSeconds > 0L) {
-                append(" Khoảng dự kiến ${LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.plannedSeconds)} được giữ riêng, không cộng vào thực tế.")
+                val pDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.plannedSeconds, locale)
+                append(
+                    locale.tr(
+                        " Khoảng dự kiến $pDur được giữ riêng, không cộng vào thực tế.",
+                        " Planned blocks ($pDur) are kept separate from actual time."
+                    )
+                )
             }
             if (budgetProgressList.isNotEmpty()) {
                 val topBudget = budgetProgressList.first()
-                append(" Ngân sách ${topBudget.category.displayName}: đã ghi nhận ${topBudget.recordedSummaryVi}/${topBudget.targetFormatted} (${topBudget.combinedDifferenceLabelVi.lowercase()}).")
+                append(
+                    locale.tr(
+                        " Ngân sách ${topBudget.category.displayName}: đã ghi nhận ${topBudget.recordedSummary(locale)}/${topBudget.targetFormatted(locale)} (${topBudget.combinedDifferenceLabel(locale).lowercase()}).",
+                        " ${topBudget.category.localizedName(locale)} budget: logged ${topBudget.recordedSummary(locale)}/${topBudget.targetFormatted(locale)} (${topBudget.combinedDifferenceLabel(locale).lowercase()})."
+                    )
+                )
             }
             if (notedCount > 0) {
-                append(" Bạn đã lưu ghi chú kết quả cho $notedCount/${completedActivities.size} hoạt động.")
+                append(
+                    locale.tr(
+                        " Bạn đã lưu ghi chú kết quả cho $notedCount/${completedActivities.size} hoạt động.",
+                        " Saved reflection notes for $notedCount/${completedActivities.size} activities."
+                    )
+                )
             }
         }
     }
@@ -269,7 +307,8 @@ object DailyReviewAssistant {
         dateLocal: String,
         dayStats: DayLedgerStats,
         completedActivities: List<LedgerRecord>,
-        budgetProgressList: List<TimeBudgetProgress>
+        budgetProgressList: List<TimeBudgetProgress>,
+        locale: AppLocale = AppLocale.VI
     ): List<String> {
         val questions = mutableListOf<String>()
 
@@ -278,21 +317,30 @@ object DailyReviewAssistant {
         val firstCompleted = completedActivities.firstOrNull()
         when {
             topTimedCat != null -> {
-                val catDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(topTimedCat.durationSeconds)
+                val catDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(topTimedCat.durationSeconds, locale)
                 questions.add(
-                    "Trong $catDur có mốc giờ dành cho ${topTimedCat.category.displayName} ngày $dateLocal, hoạt động nào mang lại kết quả hoặc ý nghĩa rõ rệt nhất với bạn?"
+                    locale.tr(
+                        "Trong $catDur có mốc giờ dành cho ${topTimedCat.category.displayName} ngày $dateLocal, hoạt động nào mang lại kết quả hoặc ý nghĩa rõ rệt nhất với bạn?",
+                        "In the $catDur spent on ${topTimedCat.category.localizedName(locale)} on $dateLocal, which session produced the clearest value or progress?"
+                    )
                 )
             }
             firstCompleted != null -> {
-                val recDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(firstCompleted.durationSeconds)
+                val recDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(firstCompleted.durationSeconds, locale)
                 questions.add(
-                    "Với hoạt động \"${firstCompleted.title}\" ($recDur chưa gắn giờ) ngày $dateLocal, bạn có muốn gắn khung giờ cụ thể hoặc ghi lại kết quả chính đã đạt được không?"
+                    locale.tr(
+                        "Với hoạt động \"${firstCompleted.title}\" ($recDur chưa gắn giờ) ngày $dateLocal, bạn có muốn gắn khung giờ cụ thể hoặc ghi lại kết quả chính đã đạt được không?",
+                        "For \"${firstCompleted.title}\" ($recDur untimed) on $dateLocal, would you like to add a specific time block or record its main outcome?"
+                    )
                 )
             }
             else -> {
-                val untrackedDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.untrackedPastSeconds.coerceAtLeast(60L))
+                val untrackedDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.untrackedPastSeconds.coerceAtLeast(60L), locale)
                 questions.add(
-                    "Ngày $dateLocal hiện có $untrackedDur quá khứ chưa ghi nhận; đâu là hoạt động chính đã diễn ra mà bạn muốn lưu lại vào Sổ cái?"
+                    locale.tr(
+                        "Ngày $dateLocal hiện có $untrackedDur quá khứ chưa ghi nhận; đâu là hoạt động chính đã diễn ra mà bạn muốn lưu lại vào Sổ cái?",
+                        "On $dateLocal, $untrackedDur of past time is unlogged — what main activity happened that you'd like to capture?"
+                    )
                 )
             }
         }
@@ -301,16 +349,25 @@ object DailyReviewAssistant {
         val priorityBudget = budgetProgressList.firstOrNull()
         if (priorityBudget != null) {
             questions.add(
-                "Ngân sách ${priorityBudget.category.displayName} hiện đã ghi nhận ${priorityBudget.recordedSummaryVi} / ${priorityBudget.targetFormatted} (${priorityBudget.combinedDifferenceLabelVi.lowercase()}); bạn muốn giữ nguyên phân bổ hiện tại hay điều chỉnh kế hoạch cho ngày tiếp theo?"
+                locale.tr(
+                    "Ngân sách ${priorityBudget.category.displayName} hiện đã ghi nhận ${priorityBudget.recordedSummary(locale)} / ${priorityBudget.targetFormatted(locale)} (${priorityBudget.combinedDifferenceLabel(locale).lowercase()}); bạn muốn giữ nguyên phân bổ hiện tại hay điều chỉnh kế hoạch cho ngày tiếp theo?",
+                    "${priorityBudget.category.localizedName(locale)} budget stands at ${priorityBudget.recordedSummary(locale)} / ${priorityBudget.targetFormatted(locale)} (${priorityBudget.combinedDifferenceLabel(locale).lowercase()}); keep this split or adjust tomorrow's plan?"
+                )
             )
         } else if (dayStats.untrackedPastSeconds >= 3600L) {
-            val untrackedDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.untrackedPastSeconds)
+            val untrackedDur = LedgerAnalyticsCalculator.formatCompactDurationSeconds(dayStats.untrackedPastSeconds, locale)
             questions.add(
-                "Trong khoảng $untrackedDur chưa ghi nhận của ngày $dateLocal, phần nào là thời gian nghỉ ngơi tự nhiên và phần nào bạn muốn chủ động theo dõi thêm?"
+                locale.tr(
+                    "Trong khoảng $untrackedDur chưa ghi nhận của ngày $dateLocal, phần nào là thời gian nghỉ ngơi tự nhiên và phần nào bạn muốn chủ động theo dõi thêm?",
+                    "Within the $untrackedDur unlogged gap on $dateLocal, how much was natural rest vs. time you'd like to track intentionally?"
+                )
             )
         } else {
             questions.add(
-                "Nhìn lại các hoạt động ngày $dateLocal, điều gì bạn muốn duy trì tương tự vào ngày mai?"
+                locale.tr(
+                    "Nhìn lại các hoạt động ngày $dateLocal, điều gì bạn muốn duy trì tương tự vào ngày mai?",
+                    "Looking back at $dateLocal, what is one habit or focus block you want to repeat tomorrow?"
+                )
             )
         }
 

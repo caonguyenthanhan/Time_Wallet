@@ -1,5 +1,6 @@
 package com.timewallet.mvp.data.diagnostics
 
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.usecase.AiFault
 import com.timewallet.mvp.domain.usecase.CacheStatus
 import com.timewallet.mvp.domain.usecase.OutcomeSource
@@ -137,25 +138,46 @@ object AiDiagnostics {
         connectionTests = 0; connectionTestFailures = 0
     }
 
-    fun summaryText(promptVersion: String? = null, promptPrefixHash: String? = null): String {
+    fun summaryText(
+        promptVersion: String? = null,
+        promptPrefixHash: String? = null,
+        locale: AppLocale = AppLocale.VI
+    ): String {
+        val en = locale == AppLocale.EN
         val m = summary()
         val faults = if (m.failuresByFault.isEmpty()) "-" else m.failuresByFault.entries.joinToString(",") { "${it.key}=${it.value}" }
-        val tokens = if (m.requestsWithUsage == 0) "nhà cung cấp chưa báo usage" else "vào=${m.promptTokens} ra=${m.completionTokens} đệm=${m.cachedTokens}"
-        val cache = "HIT=${m.cacheHit} MISS=${m.cacheMiss} KHÔNG_BÁO=${m.cacheNotReported} KHÔNG_USAGE=${m.cacheNoUsage}"
+        val tokens = if (m.requestsWithUsage == 0) {
+            if (en) "provider did not report usage" else "nhà cung cấp chưa báo usage"
+        } else {
+            if (en) "in=${m.promptTokens} out=${m.completionTokens} cached=${m.cachedTokens}"
+            else "vào=${m.promptTokens} ra=${m.completionTokens} đệm=${m.cachedTokens}"
+        }
+        val cache = if (en) {
+            "HIT=${m.cacheHit} MISS=${m.cacheMiss} UNREPORTED=${m.cacheNotReported} NO_USAGE=${m.cacheNoUsage}"
+        } else {
+            "HIT=${m.cacheHit} MISS=${m.cacheMiss} KHÔNG_BÁO=${m.cacheNotReported} KHÔNG_USAGE=${m.cacheNoUsage}"
+        }
         val intents = if (m.byIntent.isEmpty()) "-" else m.byIntent.entries.joinToString(",") { "${it.key}=${it.value}" }
         return buildString {
-            appendLine("Tổng hợp từ khi mở app: yêu cầu cloud=${m.cloudRequests} lỗi=${m.cloudFailures} ($faults) thử lại=${m.retries}")
-            appendLine("Độ trễ TB=${m.averageLatencyMs}ms tối đa=${m.maxLatencyMs}ms · lệnh cục bộ=${m.localControl} · chưa cấu hình=${m.notConfigured} · kiểm tra kết nối=${m.connectionTests} (lỗi=${m.connectionTestFailures})")
-            appendLine("Token: $tokens · bộ nhớ đệm prompt: $cache")
-            appendLine("Ý định: $intents")
+            if (en) {
+                appendLine("Since app launch: cloud=${m.cloudRequests} errors=${m.cloudFailures} ($faults) retries=${m.retries}")
+                appendLine("Latency avg=${m.averageLatencyMs}ms max=${m.maxLatencyMs}ms · local=${m.localControl} · unconfigured=${m.notConfigured} · connection tests=${m.connectionTests} (errors=${m.connectionTestFailures})")
+                appendLine("Tokens: $tokens · prompt cache: $cache")
+                appendLine("Intents: $intents")
+            } else {
+                appendLine("Tổng hợp từ khi mở app: yêu cầu cloud=${m.cloudRequests} lỗi=${m.cloudFailures} ($faults) thử lại=${m.retries}")
+                appendLine("Độ trễ TB=${m.averageLatencyMs}ms tối đa=${m.maxLatencyMs}ms · lệnh cục bộ=${m.localControl} · chưa cấu hình=${m.notConfigured} · kiểm tra kết nối=${m.connectionTests} (lỗi=${m.connectionTestFailures})")
+                appendLine("Token: $tokens · bộ nhớ đệm prompt: $cache")
+                appendLine("Ý định: $intents")
+            }
             if (promptVersion != null) appendLine("Prompt: $promptVersion (prefix=${promptPrefixHash ?: "?"})")
         }.trimEnd()
     }
 
-    fun asText(): String = snapshot().asReversed().joinToString("\n") {
+    fun asText(locale: AppLocale = AppLocale.VI): String = snapshot().asReversed().joinToString("\n") {
         "${it.requestId} source=${it.source} fault=${it.fault ?: "-"} http=${it.httpStatus ?: "-"} " +
             "latency=${it.latencyMs}ms retry=${it.retryCount} intent=${if (it.connectionTest) "CONNECTION_TEST" else it.intent ?: "-"} " +
             "tokens=${it.promptTokens ?: "-"}/${it.completionTokens ?: "-"} cache=${it.cacheStatus ?: "-"}(${it.cachedTokens ?: "-"}) " +
             "prompt=${it.promptVersion}" + (it.errorClass?.let { c -> " err=$c" } ?: "")
-    }.ifEmpty { "(chưa có yêu cầu AI nào)" }
+    }.ifEmpty { if (locale == AppLocale.EN) "(no AI requests yet)" else "(chưa có yêu cầu AI nào)" }
 }

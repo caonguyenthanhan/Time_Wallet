@@ -1,6 +1,7 @@
 package com.timewallet.mvp.data.local
 
 import androidx.room.withTransaction
+import com.timewallet.mvp.domain.i18n.AppLocale
 import com.timewallet.mvp.domain.model.ActivityReviewNote
 import com.timewallet.mvp.domain.model.BudgetPeriod
 import com.timewallet.mvp.domain.model.CategoryTimeBudget
@@ -33,9 +34,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-enum class BackupRestoreMode(val labelVi: String) {
-    MERGE_SAFE("Gộp an toàn"),
-    REPLACE_ALL("Khôi phục toàn bộ")
+enum class BackupRestoreMode(val labelVi: String, val labelEn: String = labelVi) {
+    MERGE_SAFE("Gộp an toàn", "Safe merge"),
+    REPLACE_ALL("Khôi phục toàn bộ", "Replace all");
+
+    fun localizedLabel(locale: AppLocale = AppLocale.VI): String = locale.tr(labelVi, labelEn)
 }
 
 data class ParsedBackupPayload(
@@ -74,26 +77,50 @@ data class BackupRestoreSummary(
     val habitsRestored: Int = 0,
     val habitLogsRestored: Int = 0
 ) {
-    fun toUserMessage(): String = buildString {
-        append(
-            if (mode == BackupRestoreMode.REPLACE_ALL) {
-                "Đã khôi phục toàn bộ: "
-            } else {
-                "Đã gộp sao lưu: "
+    fun toUserMessage(locale: AppLocale = AppLocale.VI): String = if (locale == AppLocale.EN) {
+        buildString {
+            append(
+                if (mode == BackupRestoreMode.REPLACE_ALL) {
+                    "Restored backup: "
+                } else {
+                    "Merged backup: "
+                }
+            )
+            append("$recordsInserted records")
+            if (tagsInserted > 0) append(", $tagsInserted tags")
+            if (goalsRestored > 0) append(", $goalsRestored goals")
+            if (budgetsRestored > 0) append(", $budgetsRestored budgets")
+            if (tasksRestored > 0) append(", $tasksRestored tasks")
+            if (habitsRestored > 0) append(", $habitsRestored habits")
+            if (dailyReviewsRestored > 0) append(", $dailyReviewsRestored reviews")
+            val skipped = recordsSkippedDuplicate + recordsSkippedOverlap
+            if (skipped > 0) {
+                append(" (skipped $recordsSkippedDuplicate duplicates, $recordsSkippedOverlap overlaps)")
             }
-        )
-        append("$recordsInserted bản ghi")
-        if (tagsInserted > 0) append(", $tagsInserted tag")
-        if (goalsRestored > 0) append(", $goalsRestored mục tiêu")
-        if (budgetsRestored > 0) append(", $budgetsRestored ngân sách")
-        if (tasksRestored > 0) append(", $tasksRestored việc")
-        if (habitsRestored > 0) append(", $habitsRestored thói quen")
-        if (dailyReviewsRestored > 0) append(", $dailyReviewsRestored phản tư")
-        val skipped = recordsSkippedDuplicate + recordsSkippedOverlap
-        if (skipped > 0) {
-            append(" (bỏ qua $recordsSkippedDuplicate trùng, $recordsSkippedOverlap chồng lấn)")
+            append(".")
         }
-        append(".")
+    } else {
+        buildString {
+            append(
+                if (mode == BackupRestoreMode.REPLACE_ALL) {
+                    "Đã khôi phục toàn bộ: "
+                } else {
+                    "Đã gộp sao lưu: "
+                }
+            )
+            append("$recordsInserted bản ghi")
+            if (tagsInserted > 0) append(", $tagsInserted tag")
+            if (goalsRestored > 0) append(", $goalsRestored mục tiêu")
+            if (budgetsRestored > 0) append(", $budgetsRestored ngân sách")
+            if (tasksRestored > 0) append(", $tasksRestored việc")
+            if (habitsRestored > 0) append(", $habitsRestored thói quen")
+            if (dailyReviewsRestored > 0) append(", $dailyReviewsRestored phản tư")
+            val skipped = recordsSkippedDuplicate + recordsSkippedOverlap
+            if (skipped > 0) {
+                append(" (bỏ qua $recordsSkippedDuplicate trùng, $recordsSkippedOverlap chồng lấn)")
+            }
+            append(".")
+        }
     }
 }
 

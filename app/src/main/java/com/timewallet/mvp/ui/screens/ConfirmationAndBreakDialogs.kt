@@ -38,13 +38,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.timewallet.mvp.domain.i18n.AppTimeFormat
 import com.timewallet.mvp.domain.model.ConfirmationState
 import com.timewallet.mvp.domain.model.LedgerRecord
 import com.timewallet.mvp.domain.usecase.ActivityBreakEngine
 import com.timewallet.mvp.domain.usecase.BreakDecision
-import com.timewallet.mvp.domain.usecase.LedgerAnalyticsCalculator
 import com.timewallet.mvp.domain.usecase.LedgerValidator
 import com.timewallet.mvp.ui.PendingOverlapConflict
+import com.timewallet.mvp.ui.i18n.LocalAppLocale
+import com.timewallet.mvp.ui.i18n.tr
 import com.timewallet.mvp.ui.theme.WalletCardBg
 import com.timewallet.mvp.ui.theme.WalletClarificationBg
 import com.timewallet.mvp.ui.theme.WalletDangerText
@@ -81,6 +83,7 @@ fun ActivityConfirmationDialog(
     onConfirmCompletedWithTag: ((tagId: String?) -> Unit)? = null,
     onAdjustWithTag: ((title: String, startHm: String, endHm: String, tagId: String?) -> Unit)? = null
 ) {
+    val appLocale = LocalAppLocale.current
     val zone = remember(record.timezone) { runCatching { ZoneId.of(record.timezone) }.getOrDefault(ZoneId.systemDefault()) }
     val hmFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val confState = remember(record, nowEpochMs) { record.resolveConfirmationStateAt(nowEpochMs) }
@@ -114,10 +117,10 @@ fun ActivityConfirmationDialog(
         title = {
             Text(
                 text = when (confState) {
-                    ConfirmationState.PENDING_CONFIRMATION -> "Đã tới giờ xác nhận"
-                    ConfirmationState.DOING -> "Hoạt động đang diễn ra"
-                    ConfirmationState.PLANNED -> "Hoạt động dự kiến"
-                    else -> "Xác nhận hoạt động"
+                    ConfirmationState.PENDING_CONFIRMATION -> tr("Đã tới giờ xác nhận", "Ready to confirm")
+                    ConfirmationState.DOING -> tr("Hoạt động đang diễn ra", "In progress")
+                    ConfirmationState.PLANNED -> tr("Hoạt động dự kiến", "Planned activity")
+                    else -> tr("Xác nhận hoạt động", "Confirm activity")
                 },
                 fontSize = 17.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -138,7 +141,6 @@ fun ActivityConfirmationDialog(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val tagPool = tags.filter { !it.isArchived }.ifEmpty { tagSuggestions.filter { !it.isArchived } }
                     val selectedTag = selectedTagId?.let { id -> (tags + tagSuggestions).firstOrNull { it.id == id } }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -147,12 +149,22 @@ fun ActivityConfirmationDialog(
                         CategoryBadge(category = selectedTag?.category ?: record.category, size = 28.dp)
                         Text(record.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = WalletInk)
                     }
-                    Text("Khung giờ: $rangeText · ${confState.labelVi}", fontSize = 12.sp, color = WalletMuted)
-                    if (selectedTag != null) {
-                        Text("Tag đang chọn: 🏷 ${selectedTag.name}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = WalletMintAccent)
-                    }
                     Text(
-                        "Đã tính thực tế hiện tại: ${LedgerAnalyticsCalculator.formatHoursMinutesFromSeconds(actualElapsed)}",
+                        tr("Khung giờ: $rangeText · ${confState.localizedLabel(appLocale)}", "Window: $rangeText · ${confState.localizedLabel(appLocale)}"),
+                        fontSize = 12.sp,
+                        color = WalletMuted
+                    )
+                    if (selectedTag != null) {
+                        Text(
+                            tr("Tag đang chọn: 🏷 ${selectedTag.name}", "Selected tag: 🏷 ${selectedTag.name}"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WalletMintAccent
+                        )
+                    }
+                    val elapsedFmt = AppTimeFormat.compactDuration(actualElapsed, appLocale)
+                    Text(
+                        tr("Đã tính thực tế hiện tại: $elapsedFmt", "Actual time logged so far: $elapsedFmt"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = WalletMintAccent
@@ -166,13 +178,13 @@ fun ActivityConfirmationDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Tag cá nhân", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = WalletMuted)
+                        Text(tr("Tag cá nhân", "Personal tags"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = WalletMuted)
                         if (selectedTagId != null) {
                             TextButton(
                                 onClick = { selectedTagId = null },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                             ) {
-                                Text("Bỏ Tag", fontSize = 11.5.sp, color = WalletDangerText, fontWeight = FontWeight.SemiBold)
+                                Text(tr("Bỏ Tag", "Clear tag"), fontSize = 11.5.sp, color = WalletDangerText, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -194,7 +206,7 @@ fun ActivityConfirmationDialog(
                                 onClick = onStartDoing,
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF185FA5), contentColor = Color.White),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            ) { Text("Bắt đầu thực hiện (Đang diễn ra)", fontWeight = FontWeight.Bold) }
+                            ) { Text(tr("Bắt đầu thực hiện (Đang diễn ra)", "Start now (In progress)"), fontWeight = FontWeight.Bold) }
                         }
                         if (hasStarted) {
                             Button(
@@ -207,36 +219,43 @@ fun ActivityConfirmationDialog(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            ) { Text("Xác nhận hoàn thành", fontWeight = FontWeight.Bold) }
+                            ) { Text(tr("Xác nhận hoàn thành", "Confirm completed"), fontWeight = FontWeight.Bold) }
                         }
                         OutlinedButton(
                             onClick = { subMode = "ADJUST" },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) { Text("Điều chỉnh giờ / kết quả thực tế") }
+                        ) { Text(tr("Điều chỉnh giờ / kết quả thực tế", "Adjust time / actual outcome")) }
                         if (hasStarted && record.startedAt != null) {
                             OutlinedButton(
                                 onClick = { subMode = "INTERRUPT" },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            ) { Text("Gián đoạn / Kết thúc sớm") }
+                            ) { Text(tr("Gián đoạn / Kết thúc sớm", "Interrupted / Ended early")) }
                         }
                         if (record.startedAt != null) {
                             OutlinedButton(
                                 onClick = { subMode = "CONTINUE" },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            ) { Text("Tiếp tục thêm thời gian") }
+                            ) { Text(tr("Tiếp tục thêm thời gian", "Extend end time")) }
                         }
                         OutlinedButton(
                             onClick = onCancelActivity,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) { Text("Hủy (không diễn ra)", color = WalletDangerText) }
+                        ) { Text(tr("Hủy (không diễn ra)", "Cancel (did not happen)"), color = WalletDangerText) }
                     }
 
                     "ADJUST" -> {
-                        Text("Điều chỉnh thời gian hoặc tên hoạt động (giữ lịch sử kế hoạch ban đầu):", fontSize = 12.sp, color = WalletMuted)
+                        Text(
+                            tr(
+                                "Điều chỉnh thời gian hoặc tên hoạt động (giữ lịch sử kế hoạch ban đầu):",
+                                "Adjust the time or activity title (keeps original planned details):"
+                            ),
+                            fontSize = 12.sp,
+                            color = WalletMuted
+                        )
                         OutlinedTextField(
                             value = editTitle,
                             onValueChange = { editTitle = it.take(110) },
-                            label = { Text("Tên hoạt động") },
+                            label = { Text(tr("Tên hoạt động", "Activity title")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -245,21 +264,21 @@ fun ActivityConfirmationDialog(
                                 OutlinedTextField(
                                     value = editStartHm,
                                     onValueChange = { editStartHm = it.trim() },
-                                    label = { Text("Bắt đầu (HH:mm)") },
+                                    label = { Text(tr("Bắt đầu (HH:mm)", "Start (HH:mm)")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 OutlinedTextField(
                                     value = editEndHm,
                                     onValueChange = { editEndHm = it.trim() },
-                                    label = { Text("Kết thúc (HH:mm)") },
+                                    label = { Text(tr("Kết thúc (HH:mm)", "End (HH:mm)")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = { subMode = "MAIN" }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Quay lại") }
+                            OutlinedButton(onClick = { subMode = "MAIN" }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(tr("Quay lại", "Back")) }
                             Button(
                                 onClick = {
                                     if (onAdjustWithTag != null) {
@@ -270,36 +289,54 @@ fun ActivityConfirmationDialog(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            ) { Text("Lưu điều chỉnh", fontWeight = FontWeight.Bold) }
+                            ) { Text(tr("Lưu điều chỉnh", "Save adjustment"), fontWeight = FontWeight.Bold) }
                         }
                     }
 
                     "INTERRUPT" -> {
-                        Text("Chọn mốc giờ đã dừng thực tế (giữ phần đã làm tới giờ dừng):", fontSize = 12.sp, color = WalletMuted)
+                        Text(
+                            tr(
+                                "Chọn mốc giờ đã dừng thực tế (giữ phần đã làm tới giờ dừng):",
+                                "Set the actual stop time (keeps time worked up to that point):"
+                            ),
+                            fontSize = 12.sp,
+                            color = WalletMuted
+                        )
                         OutlinedTextField(
                             value = earlyEndHm,
                             onValueChange = { earlyEndHm = it.trim() },
-                            label = { Text("Giờ dừng thực tế (HH:mm)") },
+                            label = { Text(tr("Giờ dừng thực tế (HH:mm)", "Actual stop time (HH:mm)")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = { subMode = "MAIN" }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Quay lại") }
+                            OutlinedButton(onClick = { subMode = "MAIN" }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(tr("Quay lại", "Back")) }
                             Button(
                                 onClick = { onInterrupt(earlyEndHm) },
                                 colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            ) { Text("Chốt gián đoạn", fontWeight = FontWeight.Bold) }
+                            ) { Text(tr("Chốt gián đoạn", "Confirm stop"), fontWeight = FontWeight.Bold) }
                         }
                     }
 
                     "CONTINUE" -> {
-                        Text("Đặt giờ kết thúc dự kiến mới (hoạt động tiếp tục ở trạng thái Đang diễn ra):", fontSize = 12.sp, color = WalletMuted)
+                        Text(
+                            tr(
+                                "Đặt giờ kết thúc dự kiến mới (hoạt động tiếp tục ở trạng thái Đang diễn ra):",
+                                "Set a new planned end time (keeps activity In progress):"
+                            ),
+                            fontSize = 12.sp,
+                            color = WalletMuted
+                        )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(30, 60, 120).forEach { addMins ->
                                 val nextHm = Instant.ofEpochMilli(maxOf(nowEpochMs, record.endedAt ?: nowEpochMs) + addMins * 60_000L)
                                     .atZone(zone).format(hmFmt)
-                                ChoiceChip("+$addMins phút ($nextHm)", continueEndHm == nextHm, "Thêm $addMins phút") {
+                                ChoiceChip(
+                                    tr("+$addMins phút ($nextHm)", "+${addMins}m ($nextHm)"),
+                                    continueEndHm == nextHm,
+                                    tr("Thêm $addMins phút", "Add $addMins minutes")
+                                ) {
                                     continueEndHm = nextHm
                                 }
                             }
@@ -307,17 +344,17 @@ fun ActivityConfirmationDialog(
                         OutlinedTextField(
                             value = continueEndHm,
                             onValueChange = { continueEndHm = it.trim() },
-                            label = { Text("Giờ kết thúc mới (HH:mm)") },
+                            label = { Text(tr("Giờ kết thúc mới (HH:mm)", "New end time (HH:mm)")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = { subMode = "MAIN" }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Quay lại") }
+                            OutlinedButton(onClick = { subMode = "MAIN" }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(tr("Quay lại", "Back")) }
                             Button(
                                 onClick = { onContinue(continueEndHm) },
                                 colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            ) { Text("Tiếp tục", fontWeight = FontWeight.Bold) }
+                            ) { Text(tr("Tiếp tục", "Continue"), fontWeight = FontWeight.Bold) }
                         }
                     }
                 }
@@ -325,7 +362,7 @@ fun ActivityConfirmationDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Để sau", color = WalletMuted) }
+            TextButton(onClick = onDismiss) { Text(tr("Để sau", "Later"), color = WalletMuted) }
         }
     )
 }
@@ -340,6 +377,7 @@ fun OverlapResolutionDialog(
     onDismissDiscard: () -> Unit,
     onResolve: (decision: BreakDecision, adjustedStartHm: String?, adjustedEndHm: String?) -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val incoming = conflict.incoming
     val zone = remember(incoming.timezone) { runCatching { ZoneId.of(incoming.timezone) }.getOrDefault(ZoneId.systemDefault()) }
     val hmFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
@@ -354,13 +392,15 @@ fun OverlapResolutionDialog(
     var adjEnd by remember(conflict) { mutableStateOf(inEndStr) }
 
     val hasActiveTimerConflict = conflict.conflicts.any { it.id == ActivityBreakEngine.ACTIVE_TIMER_CONFLICT_ID }
-    val breakPreview = remember(conflict) { ActivityBreakEngine.previewBreakSummaryVi(incoming, conflict.conflicts) }
+    val breakPreview = remember(conflict, appLocale) {
+        ActivityBreakEngine.previewBreakSummaryVi(incoming, conflict.conflicts, appLocale)
+    }
 
     AlertDialog(
         onDismissRequest = onDismissDiscard,
         containerColor = WalletCardBg,
         title = {
-            Text("Phát hiện chồng lấn thời gian", fontSize = 16.5.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
+            Text(tr("Phát hiện chồng lấn thời gian", "Time overlap detected"), fontSize = 16.5.sp, fontWeight = FontWeight.ExtraBold, color = WalletInk)
         },
         text = {
             Column(
@@ -376,15 +416,24 @@ fun OverlapResolutionDialog(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("Hoạt động mới: ${incoming.title} ($inStartStr–$inEndStr)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WalletInk)
+                    Text(
+                        tr("Hoạt động mới: ${incoming.title} ($inStartStr–$inEndStr)", "New activity: ${incoming.title} ($inStartStr–$inEndStr)"),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WalletInk
+                    )
                     conflict.conflicts.take(3).forEach { c ->
                         val cs = c.startedAt?.let { Instant.ofEpochMilli(it).atZone(zone).format(hmFmt) } ?: "?"
                         val ce = c.endedAt?.let { Instant.ofEpochMilli(it).atZone(zone).format(hmFmt) } ?: "?"
-                        Text("Trùng với: ${c.title} ($cs–$ce)", fontSize = 12.sp, color = WalletWarningText)
+                        Text(tr("Trùng với: ${c.title} ($cs–$ce)", "Overlaps with: ${c.title} ($cs–$ce)"), fontSize = 12.sp, color = WalletWarningText)
                     }
                     if (conflict.remainingChatDraftIds.isNotEmpty()) {
+                        val rem = conflict.remainingChatDraftIds.size
                         Text(
-                            "Còn ${conflict.remainingChatDraftIds.size} đề xuất kế tiếp trong lượt chat đang chờ xử lý sau bước này.",
+                            tr(
+                                "Còn $rem đề xuất kế tiếp trong lượt chat đang chờ xử lý sau bước này.",
+                                "$rem more proposal(s) from this chat turn are queued after this step."
+                            ),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = WalletMuted
@@ -400,7 +449,7 @@ fun OverlapResolutionDialog(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                Text("Đây là khoảng nghỉ xen giữa", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(tr("Đây là khoảng nghỉ xen giữa", "This was an inserted break"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 Text(breakPreview, fontSize = 11.sp, color = Color.White.copy(alpha = 0.9f))
                             }
                         }
@@ -408,28 +457,38 @@ fun OverlapResolutionDialog(
                             onClick = { onResolve(BreakDecision.PARALLEL_CONFIRMED, null, null) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
-                            Text("Diễn ra song song (giữ đủ giờ mỗi việc, không cộng trùng quỹ ngày)", fontSize = 12.sp)
+                            Text(
+                                tr(
+                                    "Diễn ra song song (giữ đủ giờ mỗi việc, không cộng trùng quỹ ngày)",
+                                    "Parallel activities (keep both durations, don't double-count daily clock)"
+                                ),
+                                fontSize = 12.sp
+                            )
                         }
                     }
                     OutlinedButton(
                         onClick = { adjustingTime = true },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) { Text("Chỉnh lại khoảng giờ") }
+                    ) { Text(tr("Chỉnh lại khoảng giờ", "Adjust time window")) }
                     OutlinedButton(
                         onClick = { onResolve(BreakDecision.BREAK_REJECTED, null, null) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) { Text("Không phải khoảng nghỉ (cần làm rõ sau)", fontSize = 12.sp) }
+                    ) { Text(tr("Không phải khoảng nghỉ (cần làm rõ sau)", "Not a break (review later)"), fontSize = 12.sp) }
                     OutlinedButton(
                         onClick = { onResolve(BreakDecision.PENDING, null, null) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) { Text("Để sau (giữ ở trạng thái chờ đối soát)", fontSize = 12.sp) }
+                    ) { Text(tr("Để sau (giữ ở trạng thái chờ đối soát)", "Decide later (keep pending review)"), fontSize = 12.sp) }
                 } else {
-                    Text("Chỉnh lại giờ bắt đầu / kết thúc cho \"${incoming.title}\":", fontSize = 12.sp, color = WalletMuted)
+                    Text(
+                        tr("Chỉnh lại giờ bắt đầu / kết thúc cho \"${incoming.title}\":", "Adjust start / end time for \"${incoming.title}\":"),
+                        fontSize = 12.sp,
+                        color = WalletMuted
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = adjStart,
                             onValueChange = { adjStart = it.trim() },
-                            label = { Text("Bắt đầu (HH:mm)") },
+                            label = { Text(tr("Bắt đầu (HH:mm)", "Start (HH:mm)")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                             modifier = Modifier.weight(1f)
@@ -437,26 +496,26 @@ fun OverlapResolutionDialog(
                         OutlinedTextField(
                             value = adjEnd,
                             onValueChange = { adjEnd = it.trim() },
-                            label = { Text("Kết thúc (HH:mm)") },
+                            label = { Text(tr("Kết thúc (HH:mm)", "End (HH:mm)")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                             modifier = Modifier.weight(1f)
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { adjustingTime = false }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Quay lại") }
+                        OutlinedButton(onClick = { adjustingTime = false }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(tr("Quay lại", "Back")) }
                         Button(
                             onClick = { onResolve(BreakDecision.TIME_ADJUSTED, adjStart, adjEnd) },
                             colors = ButtonDefaults.buttonColors(containerColor = WalletMint, contentColor = Color.White),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        ) { Text("Áp dụng giờ mới", fontWeight = FontWeight.Bold) }
+                        ) { Text(tr("Áp dụng giờ mới", "Apply new time"), fontWeight = FontWeight.Bold) }
                     }
                 }
             }
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismissDiscard) { Text("Hủy bỏ (không lưu)", color = WalletMuted) }
+            TextButton(onClick = onDismissDiscard) { Text(tr("Hủy bỏ (không lưu)", "Discard (do not save)"), color = WalletMuted) }
         }
     )
 }
