@@ -1352,6 +1352,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     fun clearAllObservedData() {
         val loc = _uiState.value.resolvedLocale
         viewModelScope.launch(safeHandler) {
+            settingsStore.setObservationClearedFloorMs(System.currentTimeMillis(), immediate = true)
             observationDao.clearAllObservedHistory()
             _uiState.update { it.copy(observationExperimentDays = 0) }
             showToast(

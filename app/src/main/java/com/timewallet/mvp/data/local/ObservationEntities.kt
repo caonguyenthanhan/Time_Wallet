@@ -202,11 +202,17 @@ interface ObservationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSyncWindow(window: ObservationSyncWindowEntity)
 
-    @Query("DELETE FROM observed_app_sessions WHERE startedAtMs >= :startMs AND startedAtMs <= :endMs")
-    suspend fun deleteAppSessionsStartingInRange(startMs: Long, endMs: Long)
+    @Query("SELECT MIN(startedAtMs) FROM observed_app_sessions WHERE startedAtMs < :boundaryMs AND endedAtMs > :boundaryMs")
+    suspend fun getMinCrossingAppStartMs(boundaryMs: Long): Long?
 
-    @Query("DELETE FROM observed_screen_sessions WHERE startedAtMs >= :startMs AND startedAtMs <= :endMs")
-    suspend fun deleteScreenSessionsStartingInRange(startMs: Long, endMs: Long)
+    @Query("SELECT MIN(startedAtMs) FROM observed_screen_sessions WHERE startedAtMs < :boundaryMs AND endedAtMs > :boundaryMs")
+    suspend fun getMinCrossingScreenStartMs(boundaryMs: Long): Long?
+
+    @Query("DELETE FROM observed_app_sessions WHERE endedAtMs > :startMs AND startedAtMs <= :endMs")
+    suspend fun deleteAppSessionsOverlappingRange(startMs: Long, endMs: Long)
+
+    @Query("DELETE FROM observed_screen_sessions WHERE endedAtMs > :startMs AND startedAtMs <= :endMs")
+    suspend fun deleteScreenSessionsOverlappingRange(startMs: Long, endMs: Long)
 
     @Transaction
     suspend fun replaceWindowSlices(
@@ -215,8 +221,8 @@ interface ObservationDao {
         appSessions: List<ObservedAppSessionEntity>,
         screenSessions: List<ObservedScreenSessionEntity>
     ) {
-        deleteAppSessionsStartingInRange(startMs, endMs)
-        deleteScreenSessionsStartingInRange(startMs, endMs)
+        deleteAppSessionsOverlappingRange(startMs, endMs)
+        deleteScreenSessionsOverlappingRange(startMs, endMs)
         if (appSessions.isNotEmpty()) upsertAppSessions(appSessions)
         if (screenSessions.isNotEmpty()) upsertScreenSessions(screenSessions)
     }

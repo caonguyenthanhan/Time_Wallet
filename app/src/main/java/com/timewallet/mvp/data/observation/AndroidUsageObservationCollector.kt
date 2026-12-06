@@ -138,11 +138,25 @@ object AndroidUsageObservationCollector {
 
             val lastOk = dao.getLastOkSyncWindow()
             val maxLookbackStart = nowMs - MAX_LOOKBACK_DAYS * 86_400_000L
-            val windowStartMs = if (lastOk != null) {
-                max(lastOk.windowEndMs - OVERLAP_BUFFER_MS, maxLookbackStart)
+            val clearedFloorMs = store.getObservationClearedFloorMs().coerceAtLeast(0L)
+            val lowerBoundMs = max(maxLookbackStart, clearedFloorMs)
+            val baseWindowStartMs = if (lastOk != null) {
+                max(lastOk.windowEndMs - OVERLAP_BUFFER_MS, lowerBoundMs)
             } else {
-                nowMs - INITIAL_LOOKBACK_DAYS * 86_400_000L
+                max(nowMs - INITIAL_LOOKBACK_DAYS * 86_400_000L, lowerBoundMs)
             }
+            // Nếu có phiên app/màn hình đang vắt ngang mốc baseWindowStartMs, lùi cửa sổ về đầu phiên đó
+            // để dựng lại trọn vẹn và thay thế sạch sẽ, tránh đếm trùng khi đồng bộ nối tiếp.
+            val minCrossingApp = dao.getMinCrossingAppStartMs(baseWindowStartMs)
+            val minCrossingScreen = dao.getMinCrossingScreenStartMs(baseWindowStartMs)
+            val windowStartMs = max(
+                minOf(
+                    baseWindowStartMs,
+                    minCrossingApp ?: baseWindowStartMs,
+                    minCrossingScreen ?: baseWindowStartMs
+                ),
+                lowerBoundMs
+            )
 
             if (nowMs <= windowStartMs) {
                 return@withContext ObservationSyncResult(ObservationSyncStatus.OK)
@@ -236,7 +250,7 @@ object AndroidUsageObservationCollector {
             )
 
             // Dọn dữ liệu quan sát cũ hơn 60 ngày để giữ gọn bộ nhớ máy
-            val cutoffDate = LocalDate.now(zoneId).minusDays(RETENTION_DB_DAYS).toString()
+            val cutoffDate = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate().minusDays(RETENTION_DB_DAYS).toString()
             val cutoffEpoch = Instant.ofEpochMilli(nowMs).minusSeconds(RETENTION_DB_DAYS * 86_400L).toEpochMilli()
             dao.pruneAppSessionsBefore(cutoffDate)
             dao.pruneScreenSessionsBefore(cutoffDate)

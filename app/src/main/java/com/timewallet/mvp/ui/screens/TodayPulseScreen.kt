@@ -541,7 +541,8 @@ fun TodayPulseScreen(
                     val matched = report.today.topApps.firstOrNull { it.packageName == targetPkg }
                         ?: ObservedAppSummary(
                             packageName = targetPkg,
-                            appLabel = targetPkg.substringAfterLast('.'),
+                            appLabel = sug.targetAppLabel?.takeIf { it.isNotBlank() }
+                                ?: com.timewallet.mvp.domain.observation.UsageEventsReconstructor.fallbackAppLabel(targetPkg),
                             group = ObservedGroup.OTHER,
                             classificationSource = ClassificationSource.SYSTEM_INFERRED,
                             durationSeconds = 0L,

@@ -308,4 +308,76 @@ class V240ZeroInputObservationTest {
             }
         }
     }
+
+    @Test
+    fun overlappingSyncBoundary_doesNotDoubleCountCrossingSessions() {
+        val day = "2026-12-06"
+        val t1000 = epochMs(day, 10, 0)
+        val t1008 = epochMs(day, 10, 8)
+        val t1015 = epochMs(day, 10, 15)
+        val t1020 = epochMs(day, 10, 20)
+        val t1025 = epochMs(day, 10, 25)
+
+        val allEvents = listOf(
+            RawUsageEvent(t1000, RawUsageEventType.SCREEN_INTERACTIVE),
+            RawUsageEvent(t1000 + 1_000L, RawUsageEventType.KEYGUARD_HIDDEN),
+            RawUsageEvent(t1008, RawUsageEventType.ACTIVITY_RESUMED, "com.android.chrome"),
+            RawUsageEvent(t1020, RawUsageEventType.SCREEN_NON_INTERACTIVE)
+        )
+
+        // Sync #1 at 10:15
+        val sync1 = UsageEventsReconstructor.reconstruct(allEvents, epochMs(day, 9, 0), t1015, vnZone)
+        assertEquals(1, sync1.screenSessions.size)
+        assertEquals(t1000, sync1.screenSessions[0].startedAtMs)
+        assertEquals(t1015, sync1.screenSessions[0].endedAtMs)
+
+        // Sync #2 at 10:25: baseWindowStart = 10:05, crossing screen session started at 10:00 -> pull back to 10:00
+        val baseStart = t1015 - 10L * 60_000L
+        val crossingStart = sync1.screenSessions.filter { it.startedAtMs < baseStart && it.endedAtMs > baseStart }
+            .minOfOrNull { it.startedAtMs } ?: baseStart
+        val effectiveStart = minOf(baseStart, crossingStart)
+        assertEquals(t1000, effectiveStart)
+
+        val sync2 = UsageEventsReconstructor.reconstruct(allEvents, effectiveStart, t1025, vnZone)
+        // Simulate overlap deletion WHERE endedAtMs > effectiveStart AND startedAtMs <= t1025
+        val remaining = sync1.screenSessions.filterNot { it.endedAtMs > effectiveStart && it.startedAtMs <= t1025 } + sync2.screenSessions
+        assertEquals(1, remaining.size)
+        assertEquals(20L * 60L, remaining[0].durationSeconds)
+    }
+
+    @Test
+    fun pulseEngine_dominantGroupStaysInferredWhenMixedAndCarriesTargetAppLabel() {
+        val today = "2026-12-06"
+        val nowMs = epochMs(today, 18, 0)
+        val sessions = listOf(
+            ObservedAppSession("a1", "com.google.android.youtube", "YouTube", today, epochMs(today, 10, 0), epochMs(today, 10, 30), 1800L),
+            ObservedAppSession("a2", "com.duolingo", "Duolingo", today, epochMs(today, 11, 0), epochMs(today, 11, 20), 1200L),
+            // 7-day-only uncategorized app (yesterday)
+            ObservedAppSession("a3", "com.example.foo", "Foo App", "2026-12-05", epochMs("2026-12-05", 15, 0), epochMs("2026-12-05", 15, 20), 1200L)
+        )
+        // Only YouTube is USER_CONFIRMED; Duolingo is SYSTEM_INFERRED (both in LEARNING_READING)
+        val rules = mapOf(
+            "com.google.android.youtube" to AppCategoryClassifier.applyUserOverride(
+                "com.google.android.youtube", "YouTube", ObservedGroup.LEARNING_READING, nowMs = nowMs
+            )
+        )
+        val report = ZeroInputPulseEngine.buildReport(
+            appSessions = sessions,
+            screenSessions = emptyList(),
+            rules = rules,
+            syncWindows = emptyList(),
+            ledgerRecords = emptyList(),
+            todayDateLocal = today,
+            nowEpochMs = nowMs,
+            zoneId = vnZone,
+            hasUsagePermission = true,
+            observationEnabled = true,
+            locale = AppLocale.EN
+        )
+        val dominant = report.notablePatterns.firstOrNull { it.id == "dominant_group_today" }
+        assertNotNull(dominant)
+        assertEquals(ObservationDataType.INFERRED, dominant?.dataType)
+        assertEquals("com.example.foo", report.suggestion?.targetPackageName)
+        assertEquals("Foo App", report.suggestion?.targetAppLabel)
+    }
 }

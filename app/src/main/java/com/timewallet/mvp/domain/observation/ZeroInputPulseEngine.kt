@@ -80,7 +80,8 @@ data class ActionableSuggestion(
     val title: String,
     val detail: String,
     val actionLabel: String?,
-    val targetPackageName: String? = null
+    val targetPackageName: String? = null,
+    val targetAppLabel: String? = null
 )
 
 data class ZeroInputPulseReport(
@@ -361,9 +362,11 @@ object ZeroInputPulseEngine {
         val topGroup = groupBreakdowns.firstOrNull()
         if (topGroup != null && observedPhoneSecs >= 30L * 60L && topGroup.sharePercent >= 45) {
             val topApp = topGroup.apps.firstOrNull()
+            val allConfirmedInGroup = topGroup.apps.isNotEmpty() &&
+                topGroup.apps.all { it.classificationSource == ClassificationSource.USER_CONFIRMED }
             patterns += NotableBehaviorInsight(
                 id = "dominant_group_today",
-                dataType = if (topApp?.classificationSource == ClassificationSource.USER_CONFIRMED) {
+                dataType = if (allConfirmedInGroup) {
                     ObservationDataType.CONFIRMED
                 } else {
                     ObservationDataType.INFERRED
@@ -477,7 +480,8 @@ object ZeroInputPulseEngine {
                     "This app is currently Uncategorized (Inferred). Pick a group once and Wally will reuse it automatically."
                 ),
                 actionLabel = locale.tr("Chọn nhóm", "Choose group"),
-                targetPackageName = uncategorizedTopApp.packageName
+                targetPackageName = uncategorizedTopApp.packageName,
+                targetAppLabel = uncategorizedTopApp.appLabel
             )
             biggestDriftPlan != null -> ActionableSuggestion(
                 title = locale.tr(
