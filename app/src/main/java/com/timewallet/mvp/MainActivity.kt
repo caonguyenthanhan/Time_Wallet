@@ -102,6 +102,8 @@ import com.timewallet.mvp.ui.screens.ManualEntrySheet
 import com.timewallet.mvp.ui.screens.MarkdownExportDialog
 import com.timewallet.mvp.ui.screens.TaskCompletionLogPromptDialog
 import com.timewallet.mvp.ui.screens.TasksHabitsScreen
+import com.timewallet.mvp.ui.screens.TodayPulseScreen
+import com.timewallet.mvp.ui.screens.walletClickable
 import com.timewallet.mvp.ui.screens.UniversalQuickCaptureDialog
 import com.timewallet.mvp.ui.screens.WallyAiOverlay
 import com.timewallet.mvp.ui.screens.AppIntroDialog
@@ -479,7 +481,63 @@ fun TimeWalletAppRoot(
                                 onSaveFullDailyReview = viewModel::saveFullDailyReview,
                                 onExportJsonClick = viewModel::prepareExportJson
                             )
+                        } else if (state.showTodayPulse) {
+                            val pulseReport = state.observationPulseReport ?: com.timewallet.mvp.domain.observation.ZeroInputPulseEngine.buildReport(
+                                appSessions = emptyList(),
+                                screenSessions = emptyList(),
+                                rules = emptyMap(),
+                                syncWindows = emptyList(),
+                                ledgerRecords = state.records,
+                                todayDateLocal = state.todayDateLocal,
+                                nowEpochMs = System.currentTimeMillis(),
+                                zoneId = ZoneId.systemDefault(),
+                                hasUsagePermission = state.hasUsageStatsPermission,
+                                observationEnabled = state.autoObservationEnabled,
+                                locale = state.resolvedLocale
+                            )
+                            TodayPulseScreen(
+                                report = pulseReport,
+                                isSyncing = state.isObservationSyncing,
+                                onSwitchToSchedule = { viewModel.setShowTodayPulse(false) },
+                                onRequestUsagePermission = {
+                                    val intent = com.timewallet.mvp.data.observation.AndroidUsageObservationCollector.buildUsageAccessSettingsIntent(context)
+                                    runCatching { context.startActivity(intent) }.onFailure {
+                                        viewModel.showToast(
+                                            state.resolvedLocale.tr(
+                                                "Không mở được màn hình cấp quyền Usage Access.",
+                                                "Couldn't open Usage Access settings."
+                                            )
+                                        )
+                                    }
+                                },
+                                onSyncNow = viewModel::syncObservationNow,
+                                onRecategorizeApp = viewModel::recategorizeObservedApp,
+                                onOpenSettings = viewModel::openProfileSettings
+                            )
                         } else {
+                            Row(
+                                modifier = Modifier
+                                    .padding(bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = com.timewallet.mvp.ui.theme.WalletMintTint,
+                                    border = BorderStroke(1.dp, com.timewallet.mvp.ui.theme.WalletMintAccent.copy(alpha = 0.35f)),
+                                    modifier = Modifier.walletClickable(
+                                        onClickLabel = state.resolvedLocale.tr("Mở Nhịp hôm nay", "Open Today Pulse"),
+                                        onClick = { viewModel.setShowTodayPulse(true) }
+                                    )
+                                ) {
+                                    Text(
+                                        text = state.resolvedLocale.tr("← Nhịp hôm nay (Quan sát)", "← Today Pulse (Observed)"),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = com.timewallet.mvp.ui.theme.WalletMintDark,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
                             HistoryScreen(
                                 todayDateLocal = state.todayDateLocal,
                                 records = state.records,
@@ -1014,6 +1072,24 @@ fun TimeWalletAppRoot(
             appLanguage = state.appLanguage,
             resolvedLocale = state.resolvedLocale,
             onSelectAppLanguage = viewModel::setAppLanguage,
+            autoObservationEnabled = state.autoObservationEnabled,
+            hasUsageStatsPermission = state.hasUsageStatsPermission,
+            observationExperimentDays = state.observationExperimentDays,
+            observationVoluntaryOpens = state.observationVoluntaryOpens,
+            observationRecategorizeCount = state.observationRecategorizeCount,
+            onToggleAutoObservation = viewModel::setAutoObservationEnabled,
+            onRequestUsagePermission = {
+                val intent = com.timewallet.mvp.data.observation.AndroidUsageObservationCollector.buildUsageAccessSettingsIntent(context)
+                runCatching { context.startActivity(intent) }.onFailure {
+                    viewModel.showToast(
+                        state.resolvedLocale.tr(
+                            "Không mở được màn hình cấp quyền Usage Access.",
+                            "Couldn't open Usage Access settings."
+                        )
+                    )
+                }
+            },
+            onClearObservedData = viewModel::clearAllObservedData,
             onRequestOverlayPermission = {
                 val pkgUri = Uri.parse("package:${context.packageName}")
                 val intent = Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri)

@@ -300,9 +300,9 @@ class V200ArchitectureAndFeatureTest {
         assertTrue(manifest.contains("android.permission.RECEIVE_BOOT_COMPLETED"))
         assertTrue(manifest.contains("android.permission.SYSTEM_ALERT_WINDOW"))
         assertTrue(manifest.contains("android.permission.FOREGROUND_SERVICE_SPECIAL_USE"))
+        assertTrue(manifest.contains("android.permission.PACKAGE_USAGE_STATS"))
         assertFalse(manifest.contains("BIND_ACCESSIBILITY_SERVICE"))
         assertFalse(manifest.contains("QUERY_ALL_PACKAGES"))
-        assertFalse(manifest.contains("PACKAGE_USAGE_STATS"))
         assertEquals(listOf(AppTab.SCHEDULE, AppTab.TASKS, AppTab.FOCUS, AppTab.MORE), AppTab.entries)
     }
 

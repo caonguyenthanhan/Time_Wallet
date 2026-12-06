@@ -19,9 +19,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TaskEntity::class,
         SubtaskEntity::class,
         HabitEntity::class,
-        HabitLogEntity::class
+        HabitLogEntity::class,
+        ObservedAppSessionEntity::class,
+        ObservedScreenSessionEntity::class,
+        AppCategoryRuleEntity::class,
+        ObservationSyncWindowEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true   // v1.1.0+: schema JSON trong app/schemas để test migration đối chiếu DDL với Room thật
 )
 abstract class TimeWalletDatabase : RoomDatabase() {
@@ -34,6 +38,7 @@ abstract class TimeWalletDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
     abstract fun taskDao(): TaskDao
     abstract fun habitDao(): HabitDao
+    abstract fun observationDao(): ObservationDao
 
     companion object {
         // v1.1.0 (3 -> 4). DDL phải KHỚP CHÍNH XÁC cái Room kỳ vọng (đã đối chiếu với schemas/…/4.json bằng test).
@@ -347,6 +352,82 @@ abstract class TimeWalletDatabase : RoomDatabase() {
             }
         }
 
+        // v2.4.0 (8 -> 9): Tầng quan sát thụ động Zero Input (tách hoàn toàn khỏi ledger_records).
+        const val SQL_CREATE_OBSERVED_APP_SESSIONS_TABLE = """
+            CREATE TABLE IF NOT EXISTS `observed_app_sessions` (
+                `id` TEXT NOT NULL,
+                `packageName` TEXT NOT NULL,
+                `appLabel` TEXT NOT NULL,
+                `dateLocal` TEXT NOT NULL,
+                `startedAtMs` INTEGER NOT NULL,
+                `endedAtMs` INTEGER NOT NULL,
+                `durationSeconds` INTEGER NOT NULL,
+                `screenSessionId` TEXT,
+                PRIMARY KEY(`id`)
+            )
+        """
+        const val SQL_CREATE_OBSERVED_APP_DATE_INDEX =
+            "CREATE INDEX IF NOT EXISTS `index_observed_app_sessions_dateLocal` ON `observed_app_sessions` (`dateLocal`)"
+        const val SQL_CREATE_OBSERVED_APP_START_INDEX =
+            "CREATE INDEX IF NOT EXISTS `index_observed_app_sessions_startedAtMs` ON `observed_app_sessions` (`startedAtMs`)"
+
+        const val SQL_CREATE_OBSERVED_SCREEN_SESSIONS_TABLE = """
+            CREATE TABLE IF NOT EXISTS `observed_screen_sessions` (
+                `id` TEXT NOT NULL,
+                `dateLocal` TEXT NOT NULL,
+                `startedAtMs` INTEGER NOT NULL,
+                `endedAtMs` INTEGER NOT NULL,
+                `durationSeconds` INTEGER NOT NULL,
+                `unlocked` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+        """
+        const val SQL_CREATE_OBSERVED_SCREEN_DATE_INDEX =
+            "CREATE INDEX IF NOT EXISTS `index_observed_screen_sessions_dateLocal` ON `observed_screen_sessions` (`dateLocal`)"
+        const val SQL_CREATE_OBSERVED_SCREEN_START_INDEX =
+            "CREATE INDEX IF NOT EXISTS `index_observed_screen_sessions_startedAtMs` ON `observed_screen_sessions` (`startedAtMs`)"
+
+        const val SQL_CREATE_APP_CATEGORY_RULES_TABLE = """
+            CREATE TABLE IF NOT EXISTS `app_category_rules` (
+                `packageName` TEXT NOT NULL,
+                `appLabel` TEXT NOT NULL,
+                `groupKey` TEXT NOT NULL,
+                `source` TEXT NOT NULL,
+                `androidCategory` INTEGER NOT NULL,
+                `updatedAtMs` INTEGER NOT NULL,
+                PRIMARY KEY(`packageName`)
+            )
+        """
+
+        const val SQL_CREATE_OBSERVATION_SYNC_WINDOWS_TABLE = """
+            CREATE TABLE IF NOT EXISTS `observation_sync_windows` (
+                `id` TEXT NOT NULL,
+                `windowStartMs` INTEGER NOT NULL,
+                `windowEndMs` INTEGER NOT NULL,
+                `status` TEXT NOT NULL,
+                `eventCount` INTEGER NOT NULL,
+                `syncedAtMs` INTEGER NOT NULL,
+                `note` TEXT NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+        """
+        const val SQL_CREATE_OBSERVATION_SYNC_END_INDEX =
+            "CREATE INDEX IF NOT EXISTS `index_observation_sync_windows_windowEndMs` ON `observation_sync_windows` (`windowEndMs`)"
+
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(SQL_CREATE_OBSERVED_APP_SESSIONS_TABLE.trimIndent())
+                db.execSQL(SQL_CREATE_OBSERVED_APP_DATE_INDEX)
+                db.execSQL(SQL_CREATE_OBSERVED_APP_START_INDEX)
+                db.execSQL(SQL_CREATE_OBSERVED_SCREEN_SESSIONS_TABLE.trimIndent())
+                db.execSQL(SQL_CREATE_OBSERVED_SCREEN_DATE_INDEX)
+                db.execSQL(SQL_CREATE_OBSERVED_SCREEN_START_INDEX)
+                db.execSQL(SQL_CREATE_APP_CATEGORY_RULES_TABLE.trimIndent())
+                db.execSQL(SQL_CREATE_OBSERVATION_SYNC_WINDOWS_TABLE.trimIndent())
+                db.execSQL(SQL_CREATE_OBSERVATION_SYNC_END_INDEX)
+            }
+        }
+
         @Volatile
         private var INSTANCE: TimeWalletDatabase? = null
 
@@ -357,7 +438,16 @@ abstract class TimeWalletDatabase : RoomDatabase() {
                     TimeWalletDatabase::class.java,
                     "time_wallet_ledger.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

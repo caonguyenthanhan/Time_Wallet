@@ -467,8 +467,8 @@ class V120ProductionReadinessTest {
         assertTrue(importBody.indexOf("verticalScroll") < importBody.indexOf("confirmButton"))
 
         val gradle = File("build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 28"))
-        assertTrue(gradle.contains("versionName = \"2.3.0\""))
+        assertTrue(gradle.contains("versionCode = 29"))
+        assertTrue(gradle.contains("versionName = \"2.4.0\""))
         assertTrue(gradle.contains("isMinifyEnabled = false"))
         assertTrue(gradle.contains("signingConfigs"))
         assertNotNull(gradle.indexOf("assembleRelease").takeIf { it >= 0 })

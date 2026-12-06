@@ -35,6 +35,7 @@ class WallySecurityStaticTest {
         val perms = Regex("""<uses-permission[^>]*android:name="([^"]+)"""").findAll(manifest).map { it.groupValues[1] }.toSet()
         val allowedPerms = setOf(
             "android.permission.INTERNET",
+            "android.permission.PACKAGE_USAGE_STATS",
             "android.permission.POST_NOTIFICATIONS",
             "android.permission.RECEIVE_BOOT_COMPLETED",
             "android.permission.REQUEST_INSTALL_PACKAGES",
@@ -42,9 +43,9 @@ class WallySecurityStaticTest {
             "android.permission.FOREGROUND_SERVICE",
             "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
         )
-        assertTrue("chỉ xin quyền hợp lệ tối thiểu cho mạng/thông báo/cài APK cập nhật/tiện ích nổi, phát hiện: $perms", perms.isNotEmpty() && perms.all { it in allowedPerms })
+        assertTrue("chỉ xin quyền hợp lệ tối thiểu cho mạng/quan sát thụ động/thông báo/cài APK cập nhật/tiện ích nổi, phát hiện: $perms", perms.isNotEmpty() && perms.all { it in allowedPerms })
         assertFalse("không dùng AccessibilityService đọc màn hình ngoài app", manifest.contains("BIND_ACCESSIBILITY_SERVICE"))
-        assertFalse("không xin quyền quét danh sách gói ứng dụng khác", manifest.contains("QUERY_ALL_PACKAGES") || manifest.contains("PACKAGE_USAGE_STATS"))
+        assertFalse("không xin quyền quét toàn bộ danh sách gói ứng dụng khác", manifest.contains("QUERY_ALL_PACKAGES"))
     }
 
     @Test

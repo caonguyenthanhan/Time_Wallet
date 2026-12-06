@@ -26,7 +26,18 @@ import com.timewallet.mvp.data.local.ManualEntryDraft
 import com.timewallet.mvp.data.local.SavedProposalDraft
 import com.timewallet.mvp.data.local.GoalEntity
 import com.timewallet.mvp.data.local.TagEntity
+import com.timewallet.mvp.data.local.AppCategoryRuleEntity
 import com.timewallet.mvp.data.local.TimeWalletDatabase
+import com.timewallet.mvp.data.observation.AndroidUsageObservationCollector
+import com.timewallet.mvp.data.observation.ObservationSyncScheduler
+import com.timewallet.mvp.domain.observation.AppCategoryClassifier
+import com.timewallet.mvp.domain.observation.AppCategoryRule
+import com.timewallet.mvp.domain.observation.ObservationSyncWindow
+import com.timewallet.mvp.domain.observation.ObservedAppSession
+import com.timewallet.mvp.domain.observation.ObservedGroup
+import com.timewallet.mvp.domain.observation.ObservedScreenSession
+import com.timewallet.mvp.domain.observation.ZeroInputPulseEngine
+import com.timewallet.mvp.domain.observation.ZeroInputPulseReport
 import com.timewallet.mvp.data.local.TimerAndSettingsStore
 import com.timewallet.mvp.data.local.TimerInputDraft
 import com.timewallet.mvp.data.local.WallyActionController
@@ -526,7 +537,15 @@ data class TimeWalletUiState(
     val dayPlanProposal: DayPlanProposal? = null,
     val dayPlanConfirming: Boolean = false,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
-    val resolvedLocale: AppLocale = AppLocale.VI
+    val resolvedLocale: AppLocale = AppLocale.VI,
+    val showTodayPulse: Boolean = true,
+    val autoObservationEnabled: Boolean = true,
+    val hasUsageStatsPermission: Boolean = false,
+    val isObservationSyncing: Boolean = false,
+    val observationPulseReport: ZeroInputPulseReport? = null,
+    val observationExperimentDays: Int = 0,
+    val observationVoluntaryOpens: Int = 0,
+    val observationRecategorizeCount: Int = 0
 )
 
 class TimeWalletViewModel(application: Application) : AndroidViewModel(application) {
@@ -540,7 +559,13 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
     private val projectDao = database.projectDao()
     private val taskDao = database.taskDao()
     private val habitDao = database.habitDao()
+    private val observationDao = database.observationDao()
     private val settingsStore = TimerAndSettingsStore(application)
+
+    private var observedAppSessions: List<ObservedAppSession> = emptyList()
+    private var observedScreenSessions: List<ObservedScreenSession> = emptyList()
+    private var observedCategoryRules: Map<String, AppCategoryRule> = emptyMap()
+    private var observedSyncWindows: List<ObservationSyncWindow> = emptyList()
     private val reminderScheduler: ReminderScheduler = AndroidCompletionReminderScheduler(application)
 
     private val confirmGuard = ChatAnalysisGuard()
@@ -683,9 +708,16 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 appUpdate = appUpdater.initialUiState(),
                 pausedTimer = runCatching { settingsStore.loadPausedTimer() }.getOrNull(),
                 floatingAssistantEnabled = runCatching { settingsStore.loadFloatingAssistantPrefs().enabled }.getOrDefault(false),
-                todoAiReport = runCatching { AiTodoEngine.deserializeReport(settingsStore.loadTodoAiAnalysisJson()) }.getOrNull()
+                todoAiReport = runCatching { AiTodoEngine.deserializeReport(settingsStore.loadTodoAiAnalysisJson()) }.getOrNull(),
+                autoObservationEnabled = runCatching { settingsStore.isAutoObservationEnabled() }.getOrDefault(true),
+                hasUsageStatsPermission = runCatching { AndroidUsageObservationCollector.hasUsageStatsPermission(application) }.getOrDefault(false),
+                observationVoluntaryOpens = runCatching { settingsStore.getVoluntaryAppOpenCount() }.getOrDefault(0),
+                observationRecategorizeCount = runCatching { settingsStore.getObservationRecategorizeCount() }.getOrDefault(0)
             )
         }
+        recomputeObservationPulse()
+        observePassiveObservationData()
+        syncObservationNow()
         appUpdater.checkOnStartupIfDue()
 
         // v1.0.6 (R01): app có thể bị tắt SAU khi phiên đo đã được ghi nhưng TRƯỚC khi phiên bị xóa. Khi mở lại, nếu sổ cái đã có
@@ -722,6 +754,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
                 val domainRecords = entities.map { it.toDomain() }
                 reminderScheduler.syncReminders(domainRecords, System.currentTimeMillis())
                 recomputeStats(records = domainRecords)
+                recomputeObservationPulse(recordsOverride = domainRecords)
             }
         }
 
@@ -1173,6 +1206,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
      * Đồng bộ ngay lập tức khi ứng dụng quay lại từ khóa màn hình / chạy nền.
      */
     fun onAppResumed() {
+        settingsStore.recordVoluntaryAppOpen()
         syncExternalHubState()
         val lang = runCatching { settingsStore.loadAppLanguage() }.getOrDefault(_uiState.value.appLanguage)
         val resolved = runCatching { TimerAndSettingsStore.resolveAppLocale(getApplication()) }.getOrDefault(_uiState.value.resolvedLocale)
@@ -1186,6 +1220,147 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         reminderScheduler.syncFocusPin(persistedFocusPin, _uiState.value.records, persistedTimer, nowMs)
         recomputeStats(_uiState.value.records)
         WallyActionController.notifyAllWidgets(getApplication())
+        val hasPerm = runCatching { AndroidUsageObservationCollector.hasUsageStatsPermission(getApplication()) }.getOrDefault(false)
+        _uiState.update {
+            it.copy(
+                hasUsageStatsPermission = hasPerm,
+                autoObservationEnabled = runCatching { settingsStore.isAutoObservationEnabled() }.getOrDefault(true),
+                observationVoluntaryOpens = runCatching { settingsStore.getVoluntaryAppOpenCount() }.getOrDefault(0),
+                observationRecategorizeCount = runCatching { settingsStore.getObservationRecategorizeCount() }.getOrDefault(0)
+            )
+        }
+        recomputeObservationPulse()
+        syncObservationNow()
+    }
+
+    private fun observePassiveObservationData() {
+        val minDate = LocalDate.now().minusDays(15).toString()
+        viewModelScope.launch(safeHandler) {
+            observationDao.observeAppSessionsSince(minDate).collect { list ->
+                observedAppSessions = list.map { it.toDomain() }
+                val days = runCatching { observationDao.countDistinctObservedDays() }.getOrDefault(0)
+                _uiState.update { it.copy(observationExperimentDays = days) }
+                recomputeObservationPulse()
+            }
+        }
+        viewModelScope.launch(safeHandler) {
+            observationDao.observeScreenSessionsSince(minDate).collect { list ->
+                observedScreenSessions = list.map { it.toDomain() }
+                recomputeObservationPulse()
+            }
+        }
+        viewModelScope.launch(safeHandler) {
+            observationDao.observeAllRules().collect { list ->
+                observedCategoryRules = list.associate { it.packageName to it.toDomain() }
+                recomputeObservationPulse()
+            }
+        }
+        viewModelScope.launch(safeHandler) {
+            observationDao.observeRecentSyncWindows().collect { list ->
+                observedSyncWindows = list.map { it.toDomain() }
+                recomputeObservationPulse()
+            }
+        }
+    }
+
+    private fun recomputeObservationPulse(
+        recordsOverride: List<LedgerRecord>? = null,
+        localeOverride: AppLocale? = null
+    ) {
+        val st = _uiState.value
+        val nowMs = System.currentTimeMillis()
+        val zoneId = ZoneId.systemDefault()
+        val todayStr = LocalDate.now(zoneId).toString()
+        val report = ZeroInputPulseEngine.buildReport(
+            appSessions = observedAppSessions,
+            screenSessions = observedScreenSessions,
+            rules = observedCategoryRules,
+            syncWindows = observedSyncWindows,
+            ledgerRecords = recordsOverride ?: st.records,
+            todayDateLocal = todayStr,
+            nowEpochMs = nowMs,
+            zoneId = zoneId,
+            hasUsagePermission = st.hasUsageStatsPermission,
+            observationEnabled = st.autoObservationEnabled,
+            locale = localeOverride ?: st.resolvedLocale
+        )
+        _uiState.update { it.copy(observationPulseReport = report) }
+    }
+
+    fun setShowTodayPulse(show: Boolean) {
+        _uiState.update { it.copy(showTodayPulse = show) }
+    }
+
+    fun syncObservationNow() {
+        if (_uiState.value.isObservationSyncing) return
+        viewModelScope.launch(safeHandler) {
+            _uiState.update { it.copy(isObservationSyncing = true) }
+            try {
+                AndroidUsageObservationCollector.syncNow(getApplication())
+            } finally {
+                val hasPerm = runCatching { AndroidUsageObservationCollector.hasUsageStatsPermission(getApplication()) }.getOrDefault(false)
+                val days = runCatching { observationDao.countDistinctObservedDays() }.getOrDefault(0)
+                _uiState.update {
+                    it.copy(
+                        isObservationSyncing = false,
+                        hasUsageStatsPermission = hasPerm,
+                        observationExperimentDays = days
+                    )
+                }
+                recomputeObservationPulse()
+            }
+        }
+    }
+
+    fun setAutoObservationEnabled(enabled: Boolean) {
+        val loc = _uiState.value.resolvedLocale
+        settingsStore.setAutoObservationEnabled(enabled, immediate = true)
+        ObservationSyncScheduler.syncSchedule(getApplication())
+        _uiState.update { it.copy(autoObservationEnabled = enabled) }
+        recomputeObservationPulse()
+        if (enabled) {
+            syncObservationNow()
+            showToast(loc.tr("Đã bật quan sát tự động (local-first).", "Automatic observation enabled (local-first)."))
+        } else {
+            showToast(loc.tr("Đã tắt quan sát tự động.", "Automatic observation turned off."))
+        }
+    }
+
+    fun recategorizeObservedApp(packageName: String, appLabel: String, newGroup: ObservedGroup) {
+        val loc = _uiState.value.resolvedLocale
+        viewModelScope.launch(safeHandler) {
+            val existing = observedCategoryRules[packageName]
+            val confirmed = AppCategoryClassifier.applyUserOverride(
+                packageName = packageName,
+                appLabel = appLabel,
+                newGroup = newGroup,
+                androidCategory = existing?.androidCategory ?: AppCategoryClassifier.ANDROID_CATEGORY_UNDEFINED,
+                nowMs = System.currentTimeMillis()
+            )
+            observationDao.upsertRule(AppCategoryRuleEntity.fromDomain(confirmed))
+            settingsStore.recordObservationRecategorize()
+            _uiState.update { it.copy(observationRecategorizeCount = settingsStore.getObservationRecategorizeCount()) }
+            showToast(
+                loc.tr(
+                    "Đã lưu \"$appLabel\" → ${newGroup.localizedLabel(loc)} (Đã xác nhận).",
+                    "Saved \"$appLabel\" → ${newGroup.localizedLabel(loc)} (Confirmed)."
+                )
+            )
+        }
+    }
+
+    fun clearAllObservedData() {
+        val loc = _uiState.value.resolvedLocale
+        viewModelScope.launch(safeHandler) {
+            observationDao.clearAllObservedHistory()
+            _uiState.update { it.copy(observationExperimentDays = 0) }
+            showToast(
+                loc.tr(
+                    "Đã xóa toàn bộ lịch sử quan sát (Sổ cái 24h & dữ liệu cũ vẫn nguyên vẹn).",
+                    "Cleared all observed history (your 24h ledger & existing data remain intact)."
+                )
+            )
+        }
     }
 
     fun toggleFocusPin(enabled: Boolean) {
@@ -4791,6 +4966,7 @@ class TimeWalletViewModel(application: Application) : AndroidViewModel(applicati
         reminderScheduler.syncFocusPin(snap.focusPinEnabled, snap.records, snap.activeTimer, nowMs)
         WallyFloatingService.syncLocaleIfRunning(getApplication())
         WallyActionController.notifyAllWidgets(getApplication())
+        recomputeObservationPulse(localeOverride = resolved)
         showToast(
             when (language) {
                 AppLanguage.SYSTEM -> resolved.tr(

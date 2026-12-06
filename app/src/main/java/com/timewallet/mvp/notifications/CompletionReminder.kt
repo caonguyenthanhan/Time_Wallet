@@ -483,6 +483,7 @@ class CompletionBootReceiver : BroadcastReceiver() {
                 if (floatingPrefs?.enabled == true && android.provider.Settings.canDrawOverlays(appContext)) {
                     runCatching { com.timewallet.mvp.overlay.WallyFloatingService.start(appContext) }
                 }
+                com.timewallet.mvp.data.observation.ObservationSyncScheduler.syncSchedule(appContext)
             } finally {
                 pendingResult.finish()
             }

@@ -17,5 +17,6 @@ class TimeWalletApp : Application() {
             null
         }
         CrashRecorder.install(File(filesDir, "last_crash.txt"), appVersion = installedVersion)
+        com.timewallet.mvp.data.observation.ObservationSyncScheduler.syncSchedule(this)
     }
 }

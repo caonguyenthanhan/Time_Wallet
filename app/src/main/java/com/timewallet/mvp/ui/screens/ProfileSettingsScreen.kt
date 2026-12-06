@@ -121,6 +121,14 @@ fun ProfileSettingsScreen(
     appLanguage: AppLanguage = AppLanguage.SYSTEM,
     resolvedLocale: AppLocale = AppLocale.VI,
     onSelectAppLanguage: (AppLanguage) -> Unit = {},
+    autoObservationEnabled: Boolean = true,
+    hasUsageStatsPermission: Boolean = false,
+    observationExperimentDays: Int = 0,
+    observationVoluntaryOpens: Int = 0,
+    observationRecategorizeCount: Int = 0,
+    onToggleAutoObservation: (Boolean) -> Unit = {},
+    onRequestUsagePermission: () -> Unit = {},
+    onClearObservedData: () -> Unit = {},
     onRequestOverlayPermission: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -442,6 +450,53 @@ fun ProfileSettingsScreen(
                                     ).show()
                                 }
                             }
+                        )
+                    }
+                }
+
+                SettingsGroupSection(title = tr("Quan sát tự động (Zero Input)", "Automatic Observation (Zero Input)")) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SettingsSwitchRow(
+                            title = tr("Tự động quan sát ứng dụng trên Android", "Passive Android app observation"),
+                            subtitle = tr(
+                                "Local-first qua UsageStats · Chỉ đọc tên app & thời lượng · Không đọc nội dung màn hình/tin nhắn",
+                                "Local-first via UsageStats · App & duration only · Never reads screen or message content"
+                            ),
+                            checked = autoObservationEnabled,
+                            onCheckedChange = onToggleAutoObservation
+                        )
+                        HorizontalDivider(color = WalletDivider)
+                        SettingsRowItem(
+                            glyph = WalletGlyph.SETTINGS,
+                            title = tr("Quyền Usage Access", "Usage Access permission"),
+                            subtitle = if (hasUsageStatsPermission) {
+                                tr("Đã cấp quyền · Tự đồng bộ nền mỗi 6 giờ và khi mở app", "Granted · Syncs every 6h in background and on app open")
+                            } else {
+                                tr("Chạm để bật Usage Access trong Cài đặt Android", "Tap to enable Usage Access in Android Settings")
+                            },
+                            badgeText = if (hasUsageStatsPermission) tr("Đã bật", "Granted") else tr("Cấp quyền", "Grant"),
+                            onClick = onRequestUsagePermission
+                        )
+                        HorizontalDivider(color = WalletDivider)
+                        Text(
+                            text = tr(
+                                "Chỉ số thử nghiệm cục bộ: $observationExperimentDays ngày có dữ liệu · $observationVoluntaryOpens lượt mở · $observationRecategorizeCount lần hiệu chỉnh nhóm.",
+                                "Local experiment metrics: $observationExperimentDays day(s) with data · $observationVoluntaryOpens opens · $observationRecategorizeCount recategorizations."
+                            ),
+                            fontSize = 11.sp,
+                            color = WalletMuted
+                        )
+                        SettingsRowItem(
+                            glyph = WalletGlyph.BOOK,
+                            title = tr("Xóa toàn bộ dữ liệu quan sát", "Clear all observed history"),
+                            subtitle = tr("Chỉ xóa lịch sử quan sát tự động; sổ cái 24h & dữ liệu xác nhận vẫn giữ nguyên", "Removes passive observation only; keeps your 24h ledger intact"),
+                            badgeText = tr("Xóa", "Clear"),
+                            onClick = onClearObservedData
                         )
                     }
                 }

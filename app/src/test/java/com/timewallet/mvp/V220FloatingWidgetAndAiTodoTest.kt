@@ -388,9 +388,9 @@ class V220FloatingWidgetAndAiTodoTest {
         assertTrue(manifest.contains("WallyFloatingService"))
         assertTrue(manifest.contains("android.permission.SYSTEM_ALERT_WINDOW"))
         assertTrue(manifest.contains("android.permission.FOREGROUND_SERVICE_SPECIAL_USE"))
+        assertTrue(manifest.contains("android.permission.PACKAGE_USAGE_STATS"))
         assertFalse(manifest.contains("BIND_ACCESSIBILITY_SERVICE"))
         assertFalse(manifest.contains("QUERY_ALL_PACKAGES"))
-        assertFalse(manifest.contains("PACKAGE_USAGE_STATS"))
 
         assertTrue(projectFile("app/src/main/res/layout/wally_widget_small.xml").exists())
         assertTrue(projectFile("app/src/main/res/layout/wally_widget_medium.xml").exists())

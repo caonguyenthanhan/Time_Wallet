@@ -1218,6 +1218,38 @@ class TimerAndSettingsStore(
         if (immediate) edit.commit() else edit.apply()
     }
 
+    fun isAutoObservationEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_OBSERVATION_ENABLED, true)
+
+    fun setAutoObservationEnabled(enabled: Boolean, immediate: Boolean = false) {
+        val edit = prefs.edit().putBoolean(KEY_AUTO_OBSERVATION_ENABLED, enabled)
+        if (enabled && prefs.getLong(KEY_OBS_EXPERIMENT_START_MS, 0L) <= 0L) {
+            edit.putLong(KEY_OBS_EXPERIMENT_START_MS, System.currentTimeMillis())
+        }
+        if (immediate) edit.commit() else edit.apply()
+    }
+
+    fun recordVoluntaryAppOpen(nowMs: Long = System.currentTimeMillis()) {
+        val last = prefs.getLong(KEY_OBS_LAST_OPEN_MS, 0L)
+        if (nowMs - last < 60_000L) return
+        val edit = prefs.edit()
+            .putInt(KEY_OBS_VOLUNTARY_OPENS, prefs.getInt(KEY_OBS_VOLUNTARY_OPENS, 0) + 1)
+            .putLong(KEY_OBS_LAST_OPEN_MS, nowMs)
+        if (prefs.getLong(KEY_OBS_EXPERIMENT_START_MS, 0L) <= 0L) {
+            edit.putLong(KEY_OBS_EXPERIMENT_START_MS, nowMs)
+        }
+        edit.apply()
+    }
+
+    fun getVoluntaryAppOpenCount(): Int = prefs.getInt(KEY_OBS_VOLUNTARY_OPENS, 0)
+
+    fun recordObservationRecategorize() {
+        prefs.edit().putInt(KEY_OBS_RECATEGORIZE_COUNT, prefs.getInt(KEY_OBS_RECATEGORIZE_COUNT, 0) + 1).apply()
+    }
+
+    fun getObservationRecategorizeCount(): Int = prefs.getInt(KEY_OBS_RECATEGORIZE_COUNT, 0)
+
+    fun getObservationExperimentStartedAtMs(): Long = prefs.getLong(KEY_OBS_EXPERIMENT_START_MS, 0L)
+
     companion object {
         const val PREFS_NAME = "time_wallet_prefs_v1"
         private const val KEY_APP_LANGUAGE = "app_language_v1"
@@ -1258,6 +1290,11 @@ class TimerAndSettingsStore(
         private const val KEY_UPDATE_CHECK_INTERVAL = "app_update_check_interval_v1"
         private const val KEY_TIMER_PAUSED_JSON = "timer_paused_continuation_v1"
         private const val KEY_FLOATING_ENABLED = "wally_floating_enabled_v1"
+        private const val KEY_AUTO_OBSERVATION_ENABLED = "wally_auto_observation_enabled_v1"
+        private const val KEY_OBS_VOLUNTARY_OPENS = "wally_obs_voluntary_opens_v1"
+        private const val KEY_OBS_LAST_OPEN_MS = "wally_obs_last_open_ms_v1"
+        private const val KEY_OBS_RECATEGORIZE_COUNT = "wally_obs_recategorize_count_v1"
+        private const val KEY_OBS_EXPERIMENT_START_MS = "wally_obs_experiment_start_ms_v1"
         private const val KEY_FLOATING_EDGE_LEFT = "wally_floating_edge_left_v1"
         private const val KEY_FLOATING_Y_FRACTION = "wally_floating_y_fraction_v1"
         private const val KEY_TODO_AI_ANALYSIS_JSON = "wally_todo_ai_analysis_v1"
